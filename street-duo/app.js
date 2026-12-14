@@ -65,11 +65,13 @@ function header(){
  return `<header class="mast"><div class="wrap bar">${cocoMark()}<nav>${links}</nav><div class="tools">${langSelect()}${button('cart',ic('bag',18)+`<span>${bag}</span>`+(cart.length?`<b>${cart.reduce((n,i)=>n+i.qty,0)}</b>`:''),'cartlink','aria-label="'+bag+'"')}${iconBtn('nav','bars',t('Navigasjon','Navigation','ناوبری'),'plain mobile')}</div></div><nav hidden id="small">${links}<a href="#manage">${management()}</a></nav></header>`
 }
 const tallScreen=typeof matchMedia==='function'&&matchMedia('(max-aspect-ratio: 4/5)');
+const classicScreen=typeof matchMedia==='function'&&matchMedia('(min-aspect-ratio: 11/10) and (max-aspect-ratio: 17/10)');
 const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)');
 const saveData=typeof navigator!=='undefined'&&navigator.connection?.saveData;
 let stopped=!!(reducedMotion?.matches||saveData);
 const cut=()=>tallScreen?.matches
  ? {poster:'assets/portrait.webp',src:'assets/coco-portrait.mp4'}
+ : classicScreen?.matches ? {poster:'assets/coco-classic.webp',src:'assets/coco-classic.mp4'}
  : {poster:'assets/coco-loop.webp',src:'assets/coco-loop.mp4'};
 function hero(){
  const {poster,src}=cut();
@@ -97,6 +99,7 @@ function mountFilm(){
  }
  function resizeFilm(){
   const {poster,src}=cut(),at=v.currentTime;
+  if(v.getAttribute('poster')===poster)return;
   v.poster=poster;
   if(v.hasAttribute('src')){
    v.src=src;
@@ -115,14 +118,14 @@ function mountFilm(){
  observer.observe(root);
  const modalWatch=new MutationObserver(sync);modalWatch.observe(sheet,{attributes:true,attributeFilter:['open']});
  const scrolled=()=>document.body.classList.toggle('scrolled',scrollY>32);
- tallScreen?.addEventListener?.('change',resizeFilm);
+ for(const media of [tallScreen,classicScreen])media?.addEventListener?.('change',resizeFilm);
  reducedMotion?.addEventListener?.('change',preference);
  document.addEventListener('visibilitychange',sync);
  document.addEventListener('keydown',key);
  addEventListener('scroll',scrolled,{passive:true});scrolled();sync();
  return ()=>{
   disposed=true;observer.disconnect();modalWatch.disconnect();v.pause();
-  tallScreen?.removeEventListener?.('change',resizeFilm);
+  for(const media of [tallScreen,classicScreen])media?.removeEventListener?.('change',resizeFilm);
   reducedMotion?.removeEventListener?.('change',preference);
   document.removeEventListener('visibilitychange',sync);
   document.removeEventListener('keydown',key);
