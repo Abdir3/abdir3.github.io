@@ -71,7 +71,7 @@ const saveData=typeof navigator!=='undefined'&&navigator.connection?.saveData;
 let stopped=!!(reducedMotion?.matches||saveData);
 const cut=()=>tallScreen?.matches
  ? {poster:'assets/portrait.webp',src:'assets/coco-portrait.mp4'}
- : classicScreen?.matches ? {poster:'assets/coco-classic.webp',src:'assets/coco-classic.mp4'}
+ : classicScreen?.matches ? {poster:'assets/coco-classic.webp',src:'assets/coco-air.mp4'}
  : {poster:'assets/coco-loop.webp',src:'assets/coco-loop.mp4'};
 function hero(){
  const {poster,src}=cut();
@@ -89,8 +89,34 @@ function hero(){
 let shutScene=()=>{};
 function mountFilm(){
  const root=$('.opening'),v=$('.take');
- let visible=true,disposed=false;
+ let visible=true,disposed=false,stallTimer,recovery,localURL;
  v.muted=true;
+ // On a stalled range request, retry once with a complete file at the same timestamp.
+ function release(){
+  clearTimeout(stallTimer);
+  recovery?.abort();recovery=null;
+  if(localURL)URL.revokeObjectURL(localURL);
+  localURL=null
+ }
+ function waiting(){
+  clearTimeout(stallTimer);
+  if(disposed||recovery||!v.currentTime||v.seeking)return;
+  const src=cut().src;
+  stallTimer=setTimeout(async()=>{
+   if(disposed||recovery||v.paused||v.readyState>=3)return;
+   const request=recovery=new AbortController();
+   try{
+    const r=await fetch(src,{signal:request.signal});
+    if(!r.ok||r.status===206)return;
+    const movie=await r.blob();
+    if(disposed||request.signal.aborted||v.readyState>=3||src!==cut().src)return;
+    const at=v.currentTime;
+    localURL=URL.createObjectURL(movie);
+    v.src=localURL;v.currentTime=at;sync()
+   }catch{/* The native player continues buffering. */}
+  },1500)
+ }
+ v.addEventListener('waiting',waiting);
  function sync(){
   if(disposed)return;
   if(stopped||!visible||document.hidden||sheet.open){v.pause();return}
@@ -100,7 +126,7 @@ function mountFilm(){
  function resizeFilm(){
   const {poster,src}=cut(),at=v.currentTime;
   if(v.getAttribute('poster')===poster)return;
-  v.poster=poster;
+  release();v.poster=poster;
   if(v.hasAttribute('src')){
    v.src=src;
    if(at)v.currentTime=at;
@@ -125,6 +151,7 @@ function mountFilm(){
  addEventListener('scroll',scrolled,{passive:true});scrolled();sync();
  return ()=>{
   disposed=true;observer.disconnect();modalWatch.disconnect();v.pause();
+  v.removeEventListener('waiting',waiting);release();
   for(const media of [tallScreen,classicScreen])media?.removeEventListener?.('change',resizeFilm);
   reducedMotion?.removeEventListener?.('change',preference);
   document.removeEventListener('visibilitychange',sync);
