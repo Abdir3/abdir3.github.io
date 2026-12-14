@@ -86,7 +86,7 @@ function editTruck(id){
  })
 }
 function confirmTruckRemoval(id){
- modal(`<h3>${removeTruckLabel()}?</h3><p><b dir="auto">${esc(truckName(id))}</b></p><p>${t('Vognen fjernes fra meny og booking. Retter og historikk beholdes. Du kan gjenopprette den senere.','The truck will leave the menu and booking form. Its dishes and history are kept so you can restore it.','ماشین از منو و رزروها حذف می‌شود. غذاها و سوابق آن برای بازگردانی حفظ می‌شوند.')}</p><div class="flex">${button('truckArchive:'+id,removeTruckLabel(),'btn pink')+button('close',t('Avbryt','Cancel','لغو'),'btn')}</div><div class="err" role="alert"></div>`,'sheetbody')
+ modal(`<h3>${removeTruckLabel()}${t('?','?','؟')}</h3><p><b dir="auto">${esc(truckName(id))}</b></p><p>${t('Vognen fjernes fra meny og booking. Retter og historikk beholdes. Du kan gjenopprette den senere.','The truck will leave the menu and booking form. Its dishes and history are kept so you can restore it.','ماشین از منو و رزروها حذف می‌شود. غذاها و سوابق آن برای بازگردانی حفظ می‌شوند.')}</p><div class="flex">${button('truckArchive:'+id,removeTruckLabel(),'btn pink')+button('close',t('Avbryt','Cancel','لغو'),'btn')}</div><div class="err" role="alert"></div>`,'sheetbody')
 }
 async function archiveTruck(id,archived){
  if(archived&&queue.some(o=>o.truck===id&&o.status<3))throw problem(t('Fullfør aktive ordrer først.','Finish active tickets first.','اول سفارش‌های فعال را تمام کنید.'));
@@ -161,7 +161,8 @@ async function preparePhoto(file){
 function editDish(id){
  const fresh=id==='new',p=fresh?{truck:menuTruck==='both'?fleet()[0]?.id:menuTruck,id:uid(),price:99}:itemBy(id);
  if(!p?.truck)return;
- let image=isDishImage(p.image)?p.image:'',busy=false;
+ const stock=menu0.some(d=>d.id===p.id);
+ let image=isDishImage(p.image)?p.image:'',hiddenPhoto=!!p.noPhoto,busy=false;
  const label=t('Bilde av retten','Dish photo','عکس غذا');
  modal(`<h3>${fresh?addDishLabel():t('Rediger rett','Edit dish','ویرایش غذا')}</h3><form id="dishform">
  <div class="photoedit"><div id="dish-preview"></div><div class="photo-options"><b>${label}</b>
@@ -174,17 +175,19 @@ function editDish(id){
  ${submitButton(txtSave())}${fresh?'':button('archive:'+id,t('Fjern fra menyen','Remove from menu','حذف از منو'),'textlink danger')}</form>`,'sheetbody');
  const form=$('#dishform'),input=$('#dish-file'),clear=$('#clear-image'),status=$('#pic-status'),box=$('#dish-preview'),pick=$('#pick-label'),save=form.querySelector('button:not([type=button])');
  const draw=()=>{
-  box.innerHTML=image||!fresh?photo({...p,image,truck:form.elements.truck.value}):ic('camera',33);
-  pick.textContent=image?t('Bytt bilde','Change photo','تغییر عکس'):t('Legg til bilde','Add photo','افزودن عکس');
-  clear.hidden=!image
+  const hasPicture=!!image||stock&&!hiddenPhoto;
+  box.innerHTML=hasPicture?photo({...p,image,noPhoto:hiddenPhoto,truck:form.elements.truck.value}):ic('camera',33);
+  pick.textContent=hasPicture?t('Bytt bilde','Change photo','تغییر عکس'):t('Legg til bilde','Add photo','افزودن عکس');
+  clear.hidden=!hasPicture&&!stock;
+  clear.innerHTML=hasPicture?ic('trash',16)+t('Fjern bilde','Remove photo','حذف عکس'):ic('undo',16)+t('Bruk originalen','Restore original','بازگردانی عکس اصلی')
  };
  draw();form.elements.truck.onchange=draw;
- clear.onclick=()=>{image='';input.value='';status.textContent='';draw()};
+ clear.onclick=()=>{hiddenPhoto=!!image||!hiddenPhoto;image='';input.value='';status.textContent='';draw()};
  input.onchange=async()=>{
   const file=input.files?.[0];if(!file||busy)return;
   busy=input.disabled=clear.disabled=save.disabled=true;
   status.textContent=t('Klargjør bilde …','Preparing photo…','در حال آماده‌سازی عکس…');
-  try{image=await preparePhoto(file);status.textContent='';draw()}
+  try{image=await preparePhoto(file);hiddenPhoto=false;status.textContent='';draw()}
   catch{status.textContent=pictureError()}
   finally{busy=input.disabled=clear.disabled=save.disabled=false;input.value=''}
  };
@@ -192,6 +195,7 @@ function editDish(id){
   if(busy)return;
   const n={...p,...d,price:+d.price};
   if(image)n.image=image;else delete n.image;
+  if(stock&&hiddenPhoto&&!image)n.noPhoto=true;else delete n.noPhoto;
   for(let [key,val] of [['title',nameOf(p)],['allergens',allergens(p)],['description',descOf(p)]])if(d[key]===val&&!p[key])delete n[key];
   const old=menuTruck;
   if(menuTruck!=='both')menuTruck=n.truck;

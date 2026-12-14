@@ -320,3 +320,4 @@ html[lang=fa] .eyeline{letter-spacing:0}
  .shop .switches .pill,.shop .switches .marktab{padding:9px 13px;font-size:.9rem}
  .manage input,.manage select{padding-block:10px}
 }
+.dish.no-photo{display:grid;place-items:center;background:linear-gradient(130deg,#fff2bf,#ffe6bd);color:#815237}

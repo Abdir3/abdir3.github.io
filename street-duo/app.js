@@ -231,7 +231,7 @@ function mountFilm(){
 const isDishImage=s=>typeof s==='string'&&s.length<105000&&/^data:image\/(?:webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(s);
 const photo=p=>{
  if(isDishImage(p.image))return `<div class="dish newpic uploaded"><img src="${p.image}" alt="${esc(nameOf(p))}" decoding="async"></div>`;
- let i=menu0.findIndex(d=>d.id===p.id);return i>=0?`<div class="dish" style="background-position:${i%3*50}% ${i<3?0:100}%" role="img" aria-label="${esc(nameOf(p))}"></div>`:`<div class="dish newpic" style="background-image:url('${truckPoster(p.truck) }')"></div>`};
+ let i=menu0.findIndex(d=>d.id===p.id);return i>=0&&!p.noPhoto?`<div class="dish" style="background-position:${i%3*50}% ${i<3?0:100}%" role="img" aria-label="${esc(nameOf(p))}"></div>`:`<div class="dish newpic no-photo" aria-hidden="true">${ic('fork',32)}</div>`};
 const sectionTitle=(s)=>`<h2>${s}</h2>`;
 const sold=()=>t('Utsolgt','Sold out','تمام شده');
 function menuHTML(){
