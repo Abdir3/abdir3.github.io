@@ -18,7 +18,7 @@ function exitFocus(){
  if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null
 }
 function enterMode(m){mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
-function kbar(){return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">SD</span>${button('mode',truckName(mode)+ic('down'),'kselect')}<span class="connection" id="connection"></span></div>
+function kbar(){return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO</span>${button('mode',truckName(mode)+ic('down'),'kselect')}<span class="connection" id="connection"></span></div>
  <div class="ktools">
  ${config.live?'':button('sample',ic('plus',18)+'<span>'+t('Testordre','Test ticket','تست')+'</span>','kbutton','aria-label="'+t('Testordre','Test ticket','تست')+'"')}
  ${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'kbutton bright')}

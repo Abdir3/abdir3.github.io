@@ -9,7 +9,7 @@ const problem=m=>Object.assign(Error(m),{friendly:m});
 const stale=()=>t('Noe ble endret. Oppdater siden og prøv igjen.','Something changed. Refresh and try again.','اطلاعات تغییر کرد. صفحه را تازه کنید.');
 const linksBar=()=>`<div class="wrap bar">${logo()}<div class="tools">${langSelect()}<a href="#home">${iconBtn('home','close',t('Tilbake','Close','بازگشت'))}</a></div></div>`;
 function login(){
- app.innerHTML=linksBar()+`<div class="receipt login"><div class="eyebrow"><span class="checks"></span>Street Duo</div><h2>${management()}</h2>
+ app.innerHTML=linksBar()+`<div class="receipt login"><div class="eyebrow"><span class="checks"></span>Coco</div><h2>${management()}</h2>
  <p>${t('Privat tilgang for teamet. Bruk e-postadressen til Supabase-kontoen din.','Private team access. Use your Supabase account email.','دسترسی خصوصی تیم. از ایمیل حساب سوپابیس خود استفاده کنید.')}</p>
  <form id="signin">${field(t('E-post','Email','ایمیل'),'email','email')+submitButton(t('Send innloggingslenke','Send sign-in link','ارسال لینک ورود'))}</form>
  ${googleReady?button('google','Google','btn full'):''}
@@ -54,10 +54,10 @@ function panel(){
  case 'markets':return button('record:market',ic('plus')+t('Nytt marked','New market','بازار جدید'),'btn sun')+cardsList('market',markets);
  case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
  case 'finance':return finances();
- case 'qr':return `<div class="qr"><div>${select(t('Lenke','Destination','مقصد'),'destination',[['home','Street Duo'],['taco','Taco Truck'],['crepe','Crêpe Truck'],['menu-taco','Taco · '+titleSet().menu],['menu-crepe','Crêpe · '+titleSet().menu],['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]],'menu-taco')}<a class="textlink" id="target"></a><a class="btn dark full" id="download" download="StreetDuo.png">${t('Last ned QR-kode','Download QR','دانلود QR')}</a></div><canvas id="qr"></canvas></div>`;
+ case 'qr':return `<div class="qr"><div>${select(t('Lenke','Destination','مقصد'),'destination',[['home','Coco'],['taco','Taco Truck'],['crepe','Crêpe Truck'],['menu-taco','Taco · '+titleSet().menu],['menu-crepe','Crêpe · '+titleSet().menu],['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]],'menu-taco')}<a class="textlink" id="target"></a><a class="btn dark full" id="download" download="Coco.png">${t('Last ned QR-kode','Download QR','دانلود QR')}</a></div><canvas id="qr"></canvas></div>`;
  case 'settings':return `<div class="notice">${tests()}</div><form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK'],['SEK','SEK']],config.currency)}
  ${['taco','crepe'].map(s=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${truckName(s)}</label>`).join('')}
- ${submitButton(txtSave())}</form><br><h3>${t('Firma','Company','شرکت')}</h3><form id="company">${field(t('Navn','Name','نام'),'name','text',records('profile')[0]?.data.name||'Street Duo')+field(t('Kontakt','Contact','تماس'),'contact','text',records('profile')[0]?.data.contact||'',false)+notesField(records('profile')[0]?.data.notes)+submitButton(txtSave())}</form>`
+ ${submitButton(txtSave())}</form><br><h3>${t('Firma','Company','شرکت')}</h3><form id="company">${field(t('Navn','Name','نام'),'name','text',records('profile')[0]?.data.name||'Coco')+field(t('Kontakt','Contact','تماس'),'contact','text',records('profile')[0]?.data.contact||'',false)+notesField(records('profile')[0]?.data.notes)+submitButton(txtSave())}</form>`
  }
 }
 async function changeCfg(next){
@@ -136,7 +136,7 @@ async function managementAction(k,v,x,b){
  case 'record':return recordEdit(v,x);
  case 'edit':return editDish(v);
  case 'sold':case 'archive':{let next=structuredClone(config);let p=next.menu.find(i=>i.id===v);if(k==='sold')p.sold=!p.sold;else {p.hidden=true;p.sold=true}await changeCfg(next);close();return}
- case 'csv':{let rows=[['Date','Truck','Type','Amount','Currency','Market','Label'],...ledger().map(e=>[e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label])];let csv=rows.map(a=>a.map(x=>'"'+String(x||'').replace(/^[=+@\-\t]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='StreetDuo-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return}
+ case 'csv':{let rows=[['Date','Truck','Type','Amount','Currency','Market','Label'],...ledger().map(e=>[e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label])];let csv=rows.map(a=>a.map(x=>'"'+String(x||'').replace(/^[=+@\-\t]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='Coco-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return}
  case 'entry':return entryForm();
  default:return kitchenAction(k,v,x,b)
  }

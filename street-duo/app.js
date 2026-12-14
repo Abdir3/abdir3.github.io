@@ -23,7 +23,7 @@ const icons={bag:'M4 7h16l1 14H3L4 7ZM8 9V6a4 4 0 1 1 8 0v3',globe:'M22 12a10 10
 const ic=(id,size=21)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[id]}"/></svg>`;
 const button=(cmd,label,cls='btn',attrs='')=>`<button type="button" class="${cls}" data-do="${cmd}" ${attrs}>${label}</button>`;
 const iconBtn=(cmd,id,label,cls='circle')=>button(cmd,ic(id),cls,`aria-label="${esc(label)}" title="${esc(label)}"`);
-const logo=()=>`<a href="#home" class="logo" aria-label="Street Duo" dir="ltr"><i></i>STREET<span>DUO</span></a>`;
+const logo=()=>`<a href="#home" class="logo" aria-label="Coco" dir="ltr"><i></i>CO<span>CO</span></a>`;
 const langSelect=()=>`<label class="language">${ic('globe',20)}<span>${t('NO','EN','FA')}</span>${ic('down',16)}<select aria-label="Language" data-lang>${['nb','en','fa'].map((l,i)=>`<option value="${l}" ${lang===l?'selected':''}>${['Norsk','English','فارسی'][i]}</option>`).join('')}</select></label>`;
 const say=(m,delay=3700)=>{let el=$('#toast');el.textContent=m;el.className='show';clearTimeout(notifier);notifier=setTimeout(()=>el.className='',delay)};
 function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('close','close',t('Lukk','Close','بستن'),'circle x')+content;if(!sheet.open)sheet.showModal();sheet.scrollTop=0}
