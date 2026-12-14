@@ -259,3 +259,15 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .mark{position:relative}
 .mast .cartlink{color:#fff8ee}
 .mast #small[hidden]{display:none}
+@media(min-width:761px) and (min-aspect-ratio:9/10){
+ .reel:has(.current:not(:first-child)):before{background:linear-gradient(90deg,#ffdd6b 0%,#ffdd6bfa 20%,#ffdd6bee 25%,#ffdd6b30 35%,transparent 43%)}
+}
+@media(max-width:569px) and (orientation:portrait){
+ .opening{--poster:min(82vw,50svh);--film-top:clamp(48px,7.5svh,88px)}
+ .reel,.take{object-position:97% center;background-position:97% center}
+ .pitch h1{font-size:clamp(56px,min(18.2vw,9.2svh),87px)}
+ .pitch p{font-size:1.025rem}
+}
+@media(max-width:365px){
+ .pitch p{font-size:.92rem}.mast .tools{gap:10px}.calls{gap:15px}
+}

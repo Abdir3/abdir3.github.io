@@ -175,7 +175,7 @@ function mountTruck(){
   if(!e.isIntersecting||loading)return;
   loading=true;
   try{
-   const m=await import('./garage.js?v=fly2');
+   const m=await import('./garage.js?v=fly3');
    if(gone)return;
    viewer=m.show(host,truck,!stopped);
   }catch(err){

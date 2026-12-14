@@ -268,23 +268,39 @@ function raster(canvas){
  }
 }
 export function show(host,type,moving){
- const canvas=document.createElement('canvas'),gl=canvas.getContext('webgl',{alpha:true,antialias:true});
- const engine=gl?gpu(canvas,gl):raster(canvas);
+ const canvas=document.createElement('canvas'),surface=document.createElement('canvas');
+ const out=canvas.getContext('2d',{alpha:true,willReadFrequently:true});
+ let gl=surface.getContext('webgl',{alpha:true,antialias:true,preserveDrawingBuffer:true});
+ let engine;
+ try{if(gl)engine=gpu(surface,gl)}catch{gl=null}
+ if(!gl)engine=raster(canvas);
+ // Present through a regular canvas. Test the actual first frame before retiring the cover.
+ function present(a,b,verify=false){
+  engine.draw(a,b);
+  if(!gl)return;
+  out.clearRect(0,0,canvas.width,canvas.height);
+  out.drawImage(surface,0,0);
+  if(gl.isContextLost()||(verify&&!out.getImageData(canvas.width>>1,canvas.height>>1,1,1).data[3])){
+   engine.dispose();gl=null;engine=raster(canvas);engine.paint(type);engine.draw(a,b)
+  }
+ }
  let yaw=.59,pitch=.117,goal=yaw,up=pitch,drag=null,auto=moving,on=true,raf,then=0,touched=0,gone=false;
  const resize=()=>{
-  const scale=gl?min(2,devicePixelRatio):min(1.2,850/host.clientWidth);
-  canvas.width=Math.round(host.clientWidth*scale);canvas.height=Math.round(host.clientHeight*scale);engine.draw(yaw,pitch)
+  const scale=gl?min(1.5,devicePixelRatio,1080/host.clientWidth):min(1.2,850/host.clientWidth);
+  canvas.width=Math.round(host.clientWidth*scale);canvas.height=Math.round(host.clientHeight*scale);
+  if(!canvas.width||!canvas.height)return;
+  surface.width=canvas.width;surface.height=canvas.height;present(yaw,pitch,true)
  };
  function loop(now){
   if(gone||!on)return;
   raf=requestAnimationFrame(loop);
-  if(now-then<(gl?23:59))return;
+  if(now-then<(gl?31:59))return;
   let idle=auto&&!drag&&now>touched;
   if(!idle&&abs(goal-yaw)+abs(up-pitch)<.0002)return;
   then=now;
   let target=idle?goal+.23*sin((now-touched)*.00069):goal;
   yaw+=(target-yaw)*(gl?.16:.32);pitch+=(up-pitch)*.24;
-  engine.draw(yaw,pitch);
+  present(yaw,pitch);
  }
  function spin(n){goal+=n*.79;touched=performance.now()+5000}
  canvas.onpointerdown=e=>{
@@ -299,7 +315,7 @@ export function show(host,type,moving){
  let observer=new ResizeObserver(resize);observer.observe(host);raf=requestAnimationFrame(loop);
  return {
   spin,motion(val){auto=val;if(!val)goal=yaw},
-  paint(type){engine.paint(type);engine.draw(yaw,pitch);if(auto){goal+=tau;touched=performance.now()+1800}},
+  paint(next){type=next;engine.paint(next);present(yaw,pitch,true);if(auto){goal+=tau;touched=performance.now()+1800}},
   visible(val){if(on===val)return;on=val;cancelAnimationFrame(raf);if(on)raf=requestAnimationFrame(loop)},
   dispose(){gone=true;cancelAnimationFrame(raf);observer.disconnect();engine.dispose()}
  }
