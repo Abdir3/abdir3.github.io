@@ -44,7 +44,7 @@ async function auth(path,data){
 function setSession(s){session=s;put('session',s);if(!s){role=null;desk={records:[],sales:[]};queue=[]}}
 async function catalog(){
  const d=await rpc('catalog');let changed=d.rev!==rev||role!==d.role;rev=d.rev;config=d.config;role=d.role;online=true;
- if(!role&&!config.live&&preview){let local=get('trial',{});config={...config,...local,live:false}}
+ if(!role&&!config.live&&preview&&['manage','kitchen'].includes(active)){let local=get('trial',{});config={...config,...local,live:false}}
  return changed
 }
 function header(){
@@ -59,7 +59,7 @@ function hero(){
  <div class="burst"></div><div class="dots"></div><div class="wrap stage">
  <div class="copy"><div class="eyebrow"><span class="checks"></span>${taco?t('Meksikansk street food','Mexican street food','غذای خیابانی مکزیکی'):t('Fransk street food','French street food','غذای خیابانی فرانسوی')}</div>
  <h1 dir="ltr" aria-label="${label} Truck"><span>${label}</span><span>Truck</span>${rays}</h1>
- <p>${taco?t('Saftige tacos, hjemmelaget salsa og et skvis lime. Rett fra grillen, rett i hånda.','Juicy tacos, homemade salsa and a squeeze of lime. Straight off the grill and into your hands.','تاکوی تازه، سالسای خانگی و کمی لیمو. مستقیم از گریل به دست شما.'):t('Nystekte crêpes med friske bær, smeltet sjokolade og akkurat passe sprø kanter.','Warm crêpes with fresh berries, melted chocolate and perfectly crisp edges.','کرپ گرم و تازه با توت‌های تازه، شکلات آب‌شده و لبه‌های ترد.')}</p>
+ <p>${taco?t('Saftige tacos, hjemmelaget salsa og en skvis lime. Rett fra grillen, rett i hånda.','Juicy tacos, homemade salsa and a squeeze of lime. Straight off the grill and into your hands.','تاکوی تازه، سالسای خانگی و کمی لیمو. مستقیم از گریل به دست شما.'):t('Nystekte crêpes med friske bær, smeltet sjokolade og akkurat passe sprø kanter.','Warm crêpes with fresh berries, melted chocolate and perfectly crisp edges.','کرپ گرم و تازه با توت‌های تازه، شکلات آب‌شده و لبه‌های ترد.')}</p>
  <div class="actions"><a class="btn dark" href="#menu-${truck}">${ic('fork')}${t('Se menyen','View menu','دیدن منو')}</a><a class="btn outline" href="#book">${ic('calendar')}${t('Book en vogn','Book a truck','رزرو ماشین')}</a></div></div>
  <div class="art" dir="ltr"><div class="shadow"></div>
  <div class="sticker"><img alt="${label} Truck" width="1254" height="1254" src="assets/${truck}.webp" fetchpriority="high" draggable="false"></div>
@@ -135,7 +135,7 @@ function addCart(id,extra,replace=false){const p=itemBy(id);
  saveCart();cartView()
 }
 async function place(el){
- if(!cart.length||el.disabled)return;
+ if(!cart.length||el.disabled)return;if(!rev){try{await catalog()}catch{cartView();$('#note').insertAdjacentHTML('afterend','<small>'+errorMsg()+'</small>');return}}
  el.disabled=true;
  const p={truck:cart[0].truck,items:cart,note:$('#note').value,amount:total(),rev,device,demo:!config.live};
  const key=JSON.stringify(p);let old=get('pending',{});let token=old.key===key?old.token:uid();put('pending',{key,token});
@@ -177,6 +177,8 @@ const go=s=>{if(location.hash==='#'+s)route();else location.hash=s};
 function setLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==='fa'?'rtl':'ltr'}
 function replaceLang(l){lang=l;put('lang',lang);close();route(true)}
 function publicRoute(hash,stay){
+ if(preview&&!role){preview=false;rev=0;lastFetch=0;catalog().then(()=>{if(active==='shop'&&!sheet.open)shop()}).catch(()=>{});}
+ if(!get('receipt',null))receipt=null;
  if(['taco','crepe'].includes(hash)){truck=tab=hash}
  if(hash.startsWith('menu-'))tab=hash==='menu-crepe'?'crepe':'taco';
  active='shop';shop();
@@ -187,7 +189,7 @@ function publicRoute(hash,stay){
 async function route(stay=false){
  close();setLang();const hash=location.hash.slice(1)||'home';active=hash;
  if(!['kitchen','display'].includes(hash))exitFocus();
- if(!stay&&active!=='shop')window.scrollTo({top:0,behavior:'instant'});
+ if(!stay)window.scrollTo({top:0,behavior:'instant'});
  document.body.className=['manage','kitchen','display','order'].includes(hash)?hash:'';
  if(!['manage','kitchen','display','order'].includes(hash)){publicRoute(hash,stay);return}
  app.innerHTML=`<div class="loading">${logo()}<p>${t('Laster …','Loading …','در حال بارگذاری…')}</p></div>`;

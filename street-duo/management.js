@@ -136,7 +136,7 @@ async function managementAction(k,v,x,b){
  case 'record':return recordEdit(v,x);
  case 'edit':return editDish(v);
  case 'sold':case 'archive':{let next=structuredClone(config);let p=next.menu.find(i=>i.id===v);if(k==='sold')p.sold=!p.sold;else {p.hidden=true;p.sold=true}await changeCfg(next);close();return}
- case 'csv':{let rows=[['Date','Truck','Type','Amount','Currency','Market','Label'],...ledger().map(e=>[e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label])];let csv=rows.map(a=>a.map(x=>'"'+String(x||'').replace(/^[=+@\-\\t]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='StreetDuo-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return}
+ case 'csv':{let rows=[['Date','Truck','Type','Amount','Currency','Market','Label'],...ledger().map(e=>[e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label])];let csv=rows.map(a=>a.map(x=>'"'+String(x||'').replace(/^[=+@\-\t]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='StreetDuo-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return}
  case 'entry':return entryForm();
  default:return kitchenAction(k,v,x,b)
  }

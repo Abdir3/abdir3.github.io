@@ -20,11 +20,11 @@ function exitFocus(){
 function enterMode(m){mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
 function kbar(){return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">SD</span>${button('mode',truckName(mode)+ic('down'),'kselect')}<span class="connection" id="connection"></span></div>
  <div class="ktools">
- ${config.live?'':button('sample',ic('plus',18)+' '+t('Testordre','Test ticket','تست'),'kbutton')}
+ ${config.live?'':button('sample',ic('plus',18)+'<span>'+t('Testordre','Test ticket','تست')+'</span>','kbutton','aria-label="'+t('Testordre','Test ticket','تست')+'"')}
  ${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'kbutton bright')}
  ${iconBtn('undo','undo',t('Angre','Undo','بازگردانی'),'kbutton undo')}
  ${iconBtn('sound',sound?'sound':'mute',t('Lyd','Sound','صدا'),'kbutton')}
- ${iconBtn('pause',isPaused()?'start':'pause',isPaused()?t('Åpne','Resume','ادامه'):paused(),'kbutton '+(isPaused()?'stopped':''))}
+ ${iconBtn('pause',isPaused()?'start':'pause',isPaused()?t('Åpne','Resume','ادامه'):t('Sett på pause','Pause orders','توقف سفارش‌ها'),'kbutton '+(isPaused()?'stopped':''))}
  ${iconBtn('adjust','settings',titleSet().settings,'kbutton')}
  ${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton expand')}
  ${iconBtn('quit','close',t('Avslutt','Exit','خروج'),'kbutton')}</div></div>`}
@@ -41,7 +41,7 @@ function column(s){
 function drawKitchen(){
  if(active!=='kitchen')return;
  let scrolls=$$('.stack').map(s=>s.scrollTop),x=$('.lanes')?.scrollLeft||0;
- app.innerHTML=kbar()+`<div class="lanes">${[0,1,2].map(column).join('')}</div>`;
+ app.innerHTML=kbar()+`<div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b>${queue.filter(o=>o.status===s&&selected(o)).length}</b>`,"lane"+s)).join("")}</div><div class="lanes">${[0,1,2].map(column).join('')}</div>`;
  $$('.stack').forEach((s,i)=>s.scrollTop=scrolls[i]||0);$('.lanes').scrollLeft=x;$('.undo').disabled=!lastMove;connection();timers()
 }
 function timers(){
@@ -62,7 +62,7 @@ async function kitchen(){
 async function moveTicket(num,from,status,undo=false){
  if(editingMove)return;editingMove=true;
  try{
- await rpc('move',{num,from,status,device});lastMove=undo?null:{num,from:status,status:from};close();await syncQueue();drawKitchen()
+ await rpc('move',{num,from,status,device});lastMove=undo?null:{num,from:status,status:status===4?0:from};close();await syncQueue();drawKitchen()
  }catch(e){await syncQueue();throw problem(e.message==='stale'?stale():errorMsg())}finally{editingMove=false}
 }
 async function sample(){
@@ -148,6 +148,7 @@ function parseVoice(){
 async function confirmVoice(){let tasks=pending;pending=[];for(let a of tasks)await a.fn();close();if(active==='kitchen')drawKitchen();say(t('Utført','Done','انجام شد'))}
 async function kitchenAction(k,v,x,b){
  switch(k){
+ case 'jump':return $('.lane')[+v]?.scrollIntoView({behavior:'smooth',block:'nearest',inline:'start'});
  case 'mode':return chooseMode();
  case 'focus':return enterMode(v);
  case 'full':focused=true;initAudio();toggleFull();return;
@@ -172,6 +173,9 @@ async function poll(){
  polling=true;
  try{
  if(active==='kitchen')await syncQueue();else if(active==='display')await display();else if(active==='order')await track();
+ if(active==='shop'&&receipt&&Date.now()-lastFetch>12000){
+ const o=await rpc('track',{token:receipt.token});if(!o||o.status>=3){receipt=null;put('receipt',null);$('.tracker')?.remove()}
+ }
  if(Date.now()-lastFetch>12000&&!sheet.open&&active!=='manage'){lastFetch=Date.now();let changed=await catalog();if(changed&&active==='shop'&&!sheet.open)shop();if(changed&&active==='kitchen'){if(!role&&config.live)return go('manage');drawKitchen()}}
  online=true;queueStatus='ok';connection()
  }catch{online=false;queueStatus='offline';connection();if(active==='display'||active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
