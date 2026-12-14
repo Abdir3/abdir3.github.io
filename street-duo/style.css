@@ -271,3 +271,6 @@ html[lang=fa] .eyeline{letter-spacing:0}
 @media(max-width:365px){
  .pitch p{font-size:.92rem}.mast .tools{gap:10px}.calls{gap:15px}
 }
+.take.leaving{transition:none;opacity:1;z-index:0}
+#orbit canvas{animation:reveal .5s ease-out backwards}
+#orbit:focus:not(:focus-visible){outline:0}

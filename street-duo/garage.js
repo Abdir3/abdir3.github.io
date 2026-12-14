@@ -18,9 +18,9 @@ function geometry(type,lite){
  }
  function box(x,y,z,w,h,d,color,r=0,shine=.43,tilt=0){
   const half=[w/2,h/2,d/2],c=[x,y,z],ct=cos(tilt),st=sin(tilt);
-  r=lite?0:min(r,...half.map(a=>a*.997));
+  r=lite&&r<.045?0:min(r,...half.map(a=>a*.997));
   const rot=([a,b,c])=>[a,b*ct-c*st,b*st+c*ct];
-  const steps=r===0?1:r>.07?4:2;
+  const steps=r===0?1:lite?2:r>.07?4:2;
   function cuts(s){let a=[-s,s];if(!r)return a;for(let n=1;n<=steps;n++)a.push(-s+r*n/steps,s-r*n/steps);return a.sort((a,b)=>a-b)}
   for(let k=0;k<3;k++)for(let sign of [-1,1]){
    let u=(k+1)%3,t=(k+2)%3,rows=cuts(half[u]),cols=cuts(half[t]),last;
@@ -40,7 +40,7 @@ function geometry(type,lite){
  }
  function pipe(a,b,r,color,shine=.3,n=16,r2=r){
   const axis=unit(sub(b,a)),u=unit(cross(axis,abs(axis[1])>.9?[1,0,0]:[0,1,0])),w=cross(axis,u);
-  if(lite)n=Math.max(5,Math.floor(n*.52));
+  if(lite)n=Math.max(5,Math.floor(n*.69));
   let p,q,N;
   for(let i=0;i<=n;i++){
    let t=tau*i/n,D=u.map((x,j)=>x*cos(t)+w[j]*sin(t)),f=a.map((x,j)=>x+r*D[j]),g=b.map((x,j)=>x+r2*D[j]);
@@ -251,16 +251,42 @@ function raster(canvas){
     const dx=x1-x,dy=y1-y,u=x2-x,v=y2-y,area=dx*v-dy*u;
     if(abs(area)<.002)continue;
     const nx=C*verts[i+3]-S*verts[i+5],ny=D*verts[i+4]-E*(S*verts[i+3]+C*verts[i+5]),nz=E*verts[i+4]+D*(S*verts[i+3]+C*verts[i+5]);
-    if(nz<-.15)continue;
-    const k=.63+.55*max(0,-.35*nx+.81*ny+.61*nz)+.18*max(0,nx),shine=verts[i+9]*86*max(0,ny*.6+nz*.8)**16;
-    const ch=j=>limit(verts[i+j]*255*k+shine,0,255)|0;
-    const color=0xff000000|ch(6)|(ch(7)<<8)|(ch(8)<<16);
+    if(nz<-.49)continue;
+    const gloss=verts[i+9],red=verts[i+6]*255,green=verts[i+7]*255,blue=verts[i+8]*255;
+    const k=.62+.58*max(0,-.42*nx+.72*ny+.53*nz)+.125*max(0,nx)+.14*ny;
+    const shine=gloss*(165*max(0,ny*.49+nz*.86-nx*.13)**24+100*(1-max(0,nz))**4);
+    const band=ny*nz*2;
     const l=max(0,Math.floor(min(x,x1,x2))),r=min(w-1,Math.ceil(max(x,x1,x2))),top=max(0,Math.floor(min(y,y1,y2))),end=min(h-1,Math.ceil(max(y,y1,y2)));
     for(let Y=top;Y<=end;Y++)for(let X=l;X<=r;X++){
      let q=((X-x)*v-(Y-y)*u)/area,t=((Y-y)*dx-(X-x)*dy)/area;
      if(q<-.0001||t<-.0001||q+t>1.0001)continue;
      const depth=z+q*(z1-z)+t*(z2-z),off=Y*w+X;
-     if(depth>zbuf[off]){zbuf[off]=depth;dst[off]=color}
+     if(depth<=zbuf[off])continue;
+     zbuf[off]=depth;
+     let height=verts[i+1]+q*(verts[i+11]-verts[i+1])+t*(verts[i+21]-verts[i+1]);
+     let lx=(X-w*.5)/m,slope=height-lx*.15;
+     let lightness=k*(.84+.085*height);
+     let glow=shine+gloss*55*max(0,1-abs(slope-2.25)*5);
+     let R=red*lightness+glow,G=green*lightness+glow,B=blue*lightness+glow;
+     if(gloss>.80&&gloss<=.90){
+      let sky=limit((height-1.47)*1.4,0,1),spec=limit(1-abs(lx-.58*slope+.35)*7,0,1)*.46;
+      let lane=(lx-.54*height+4.2)*1.2%1;
+      if(lane<.08||lane>.94)spec+=.18;
+      const L=sky*.92+spec*1.1;
+      R=11+L*66;G=34+L*124;B=57+L*136
+     }else if(gloss>.90&&gloss<1.3){
+      const t=height*6-lx*.6+band*2;
+      let line=t-Math.floor(t);
+      const sky=limit((line-.42)*8,0,1);
+      const L=99+91*sky+82*max(0,1-abs(line-.29)*6)+64*max(0,1-abs(line-.58)*6);
+      R=L+13-36*sky+glow*.45;G=L-17+glow*.5;B=L-30+38*sky+glow*.5
+     }else if(gloss>1.3){
+      R=255;G=244;B=158
+     }else if(abs(red-83)<.1&&green<43){
+      let lamp=limit(.98-(1.89-height)*2,0,1);
+      R=85+140*lamp;G=31+70*lamp;B=20+18*lamp
+     }
+     dst[off]=0xff000000|(limit(R,0,255)|0)|((limit(G,0,255)|0)<<8)|((limit(B,0,255)|0)<<16)
     }
    }
    ctx.putImageData(pixels,0,0)
@@ -286,7 +312,7 @@ export function show(host,type,moving){
  }
  let yaw=.59,pitch=.117,goal=yaw,up=pitch,drag=null,auto=moving,on=true,raf,then=0,touched=0,gone=false;
  const resize=()=>{
-  const scale=gl?min(1.5,devicePixelRatio,1080/host.clientWidth):min(1.2,850/host.clientWidth);
+  const scale=gl?min(1.5,devicePixelRatio,1080/host.clientWidth):min(1.85,1024/host.clientWidth);
   canvas.width=Math.round(host.clientWidth*scale);canvas.height=Math.round(host.clientHeight*scale);
   if(!canvas.width||!canvas.height)return;
   surface.width=canvas.width;surface.height=canvas.height;present(yaw,pitch,true)

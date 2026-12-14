@@ -94,8 +94,8 @@ function mountFilm(){
  function update(){
   ctrl.title=playback();ctrl.setAttribute('aria-label',ctrl.title);ctrl.innerHTML=ic(stopped?'start':'pause');
   $('.count b').textContent='0'+(shot+1);
-  bars.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===shot));b.style.setProperty('--progress',i<shot?'1':'0')});
-  videos.forEach((v,i)=>{v.classList.toggle('current',i===shot);if(i!==shot)v.pause()})
+  bars.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===shot));b.style.setProperty('--progress',i<shot?'1':i===shot&&current().duration?String(current().currentTime/current().duration):'0')});
+  videos.forEach((v,i)=>{if(i!==shot)v.classList.toggle('leaving',v.classList.contains('current'));else v.classList.remove('leaving');v.classList.toggle('current',i===shot);if(i!==shot)v.pause()})
  }
  function draw(){
   const v=current();
@@ -175,7 +175,7 @@ function mountTruck(){
   if(!e.isIntersecting||loading)return;
   loading=true;
   try{
-   const m=await import('./garage.js?v=fly3');
+   const m=await import('./garage.js?v=fly4');
    if(gone)return;
    viewer=m.show(host,truck,!stopped);
   }catch(err){
@@ -285,7 +285,7 @@ function publicRoute(hash,stay){
  if(preview&&!role){preview=false;rev=0;lastFetch=0;catalog().then(()=>{if(active==='shop'&&!sheet.open)shop()}).catch(()=>{});}
  if(!get('receipt',null))receipt=null;
  if(['taco','crepe'].includes(hash)){truck=tab=hash;shot=hash==='crepe'?2:0}
- if(hash.startsWith('menu-'))tab=hash==='menu-crepe'?'crepe':'taco';
+ if(hash.startsWith('menu-')){tab=hash==='menu-crepe'?'crepe':'taco';if($('.opening')&&truck!==tab)changeTruck(tab);else truck=tab}
  active='shop';let initial=!$('.opening');shop();
  if(['taco','crepe'].includes(hash)&&!initial){$$('.segment')[shot].click();changeTruck(truck)}
  if(!stay){
