@@ -267,3 +267,56 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .mast #small[hidden]{display:none}
 #orbit canvas{animation:reveal .5s ease-out backwards}
 #orbit:focus:not(:focus-visible){outline:0}
+/* Editable fleet and dish photos */
+.manage .deskhead h2,.manage .login h2{font-size:clamp(2.3rem,4.2vw,3.5rem)}
+.manage .desknav{flex-wrap:wrap}
+.manage .paneltitle,.manage .dishfilter{flex-wrap:wrap;gap:12px}
+.paneltitle h3 small{font:inherit;font-size:.75em;color:#736c62}
+.fleetgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(265px,100%),1fr));gap:16px;margin-top:20px}
+.truckcard{border:1px solid #dedad0;border-radius:19px;padding:18px;background:linear-gradient(150deg,#fffdfa,#fff6da);display:flex;flex-direction:column;gap:12px}
+.truckcard h3{font-size:1.35rem;font-family:inherit;text-align:match-parent;letter-spacing:-.03em;overflow-wrap:anywhere}
+.truck-symbol{display:block;width:78px;line-height:0}.truck-symbol svg{width:100%}
+.state{display:inline-flex;background:#d0f5dd;color:#195438;font-size:.83rem;font-weight:700;padding:5px 12px;border-radius:30px}
+.state.draft{background:#f0ebe1;color:#6a5a40}
+.truckactions{margin-top:auto;gap:9px}.truckactions .pill,.dishfilter .pill{display:inline-flex;align-items:center;gap:7px;font-size:.94rem;padding:9px 14px}
+.truckactions .pill{margin-inline-end:auto}
+.truckactions .circle,.dishrow .circle{width:41px;height:41px;border:1px solid #d2c8b7;color:var(--ink);background:white}
+.truckactions .remove,.danger,#clear-image{color:#ac2037}
+.removed{margin-top:18px}.removed summary{cursor:pointer;font-weight:680}
+#paint-preview .truck-symbol{width:128px;margin:auto}
+.paints{border:0;padding:0;margin:18px 0 0;display:flex;flex-wrap:wrap;gap:clamp(5px,2vw,14px)}
+.paints legend{font-weight:700}.paints label,.pick-photo{position:relative;cursor:pointer}
+.paints input,.pick-photo input{position:absolute;inset:0;opacity:0;cursor:pointer;height:100%;padding:0}
+.paints span{width:36px;height:36px;border:2px solid #0001;border-radius:50%}
+.paints input:checked+span{box-shadow:0 0 0 2px var(--cream),0 0 0 4px var(--ink)}
+.paints label:focus-within,.pick-photo:focus-within{outline:3px solid #176fdb;outline-offset:4px}
+.dishfilter{margin:12px 0 4px}.dishfilter label{flex:1;max-width:310px}
+.dish-open{display:flex;align-items:center;gap:16px;text-align:start;min-width:0;overflow-wrap:anywhere}
+.dish-open b,.dish-open small{display:block}
+.dish-open .dish{flex-shrink:0}
+.dish.uploaded{position:relative;overflow:hidden;background:#fff4d1}
+.dish.uploaded img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .5s}
+.food:hover .dish.uploaded img{transform:scale(1.05)}
+.photoedit{display:flex;align-items:center;gap:18px;padding:13px;border-radius:18px;background:#ffedbc;margin-bottom:14px}
+#dish-preview{display:grid;place-items:center;flex:0 0 40%;aspect-ratio:1.3;overflow:hidden;border-radius:12px;background:#fffaf1;color:#9d6b37}
+#dish-preview .dish{height:100%;width:100%;aspect-ratio:auto;border:0}
+.photo-options{display:grid;justify-items:start;gap:6px;flex:1;min-width:0}
+.photo-options .pick-photo,#clear-image{display:inline-flex;align-items:center;gap:7px;font-size:.93rem;font-weight:700}
+.photo-options .pick-photo{border-radius:12px;background:#fffdf8;border:1px solid #201a14;overflow:hidden;padding:10px 14px;margin:0}
+#clear-image{padding:5px 2px}#pic-status:empty{display:none}#pic-status{color:#892433}
+.shop .sectionrow{flex-wrap:wrap;gap:16px}.shop .switches{max-width:100%;flex-wrap:wrap}
+.shop .switches button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.preview-back{display:inline-flex;gap:5px;align-items:center;text-decoration:underline;margin-inline-end:15px}
+.kselect{overflow-wrap:anywhere}
+@media(max-width:640px){
+ .manage .desknav{gap:5px}.manage .desknav .pill{font-size:.95rem;padding:7px 10px}
+ .paneltitle .btn{min-height:44px;font-size:.95rem;padding:10px 15px}
+ .dishfilter label{min-width:115px}.dishfilter .pill{font-size:.88rem;padding:10px}
+ .dishrow{gap:10px}.dishrow .flex{margin-inline-start:auto}.dishrow .pill{font-size:.9rem;padding:8px 13px}
+ .manage dialog.sheetbody{padding:22px 18px}.manage .sheetbody form{margin-top:12px}
+ .photoedit{padding:10px;gap:12px}.photo-options .pick-photo{padding:9px 12px}
+ .paints span{width:32px;height:32px}.paints{gap:10px}
+ .manage .twocol{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
+ .shop .switches .pill,.shop .switches .marktab{padding:9px 13px;font-size:.9rem}
+ .manage input,.manage select{padding-block:10px}
+}

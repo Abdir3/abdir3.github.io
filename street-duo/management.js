@@ -1,5 +1,5 @@
 let section='overview',savedConfig,localDesk=get('localDesk',{records:[],sales:[]}),financeCur='NOK',financialTruck='both',filterPeriod='all',isListening=false,sr,voiceLang=get('voiceLang','fa-IR'),googleReady=false;
-const titleSet=()=>({overview:t('Oversikt','Overview','مرور'),menu:t('Meny','Menu','منو'),markets:t('Markeder','Markets','بازارها'),bookings:t('Booking','Bookings','رزروها'),finance:t('Økonomi','Finance','مالی'),qr:t('QR-koder','QR codes','کد QR'),settings:t('Innstillinger','Settings','تنظیمات')});
+const titleSet=()=>({overview:t('Oversikt','Overview','مرور'),menu:t('Meny','Menu','منو'),trucks:t('Vogner','Trucks','ماشین‌ها'),markets:t('Markeder','Markets','بازارها'),bookings:t('Booking','Bookings','رزروها'),finance:t('Økonomi','Finance','مالی'),qr:t('QR-koder','QR codes','کد QR'),settings:t('Innstillinger','Settings','تنظیمات')});
 const orderMode=()=>t('Ordremodus','Order Mode','حالت سفارش');
 const txtSave=()=>t('Lagre','Save','ذخیره');
 const trialTxt=()=>t('Prøvemodus','Demo workspace','محیط آزمایشی');
@@ -45,24 +45,83 @@ const metrics=items=>`<div class="metrics">${items.map(([label,n])=>`<div><span>
 const empty=m=>`<div class="empty">${m}</div>`;
 const statusMarket=()=>[['plan',t('Vurderes','Considering','در بررسی')],['apply',t('Søknad klar','Ready to apply','آماده درخواست')],['sent',t('Søkt','Applied','درخواست شد')],['confirmed',t('Bekreftet','Confirmed','تأیید شد')],['done',t('Fullført','Completed','انجام شد')],['declined',t('Avslått','Declined','رد شد')]];
 const statusBooking=()=>[['new',t('Ny','New','جدید')],['quoted',t('Tilbud sendt','Quoted','پیشنهاد ارسال شد')],...statusMarket().slice(3)];
-const cardsList=(type,items)=>items.length?items.map(r=>{let d=r.data;return `<div class="record"><div><b>${esc(d.title||d.event)} · ${esc(d.location)}</b><p>${dateStr(d.date)} · ${truckName(d.truck)} · ${esc(d.hours||d.start||'')}</p><small>${esc((type==='booking'?statusBooking():statusMarket()).find(a=>a[0]===d.status)?.[1]||'')} ${d.deadline?' · '+t('Frist','Deadline','مهلت')+' '+dateStr(d.deadline):''}</small></div>${iconBtn('record:'+type+':'+r.id,'edit',t('Rediger','Edit','ویرایش'))}</div>`}).join(''):empty(t('Ingen registrert ennå.','No records yet.','هنوز چیزی ثبت نشده است.'));
+const cardsList=(type,items)=>items.length?items.map(r=>{let d=r.data;return `<div class="record"><div><b>${esc(d.title||d.event)} · ${esc(d.location)}</b><p>${dateStr(d.date)} · ${esc(truckName(d.truck))} · ${esc(d.hours||d.start||'')}</p><small>${esc((type==='booking'?statusBooking():statusMarket()).find(a=>a[0]===d.status)?.[1]||'')} ${d.deadline?' · '+t('Frist','Deadline','مهلت')+' '+dateStr(d.deadline):''}</small></div>${iconBtn('record:'+type+':'+r.id,'edit',t('Rediger','Edit','ویرایش'))}</div>`}).join(''):empty(t('Ingen registrert ennå.','No records yet.','هنوز چیزی ثبت نشده است.'));
+
+let menuTruck='both';
+const draftLabel=()=>t('Utkast','Draft','پیش‌نویس');
+const dishLabel=()=>t('Retter','Dishes','غذاها');
+const viewMenu=()=>t('Forhåndsvis meny','Preview menu','پیش‌نمایش منو');
+const addDishLabel=()=>t('Legg til rett','Add dish','افزودن غذا');
+const addTruckLabel=()=>t('Legg til vogn','Add truck','افزودن ماشین');
+const truckLabel=()=>t('Vogn','Truck','ماشین');
+const removeTruckLabel=()=>t('Fjern vogn','Remove truck','حذف ماشین');
+const activeDishes=id=>config.menu.filter(p=>!p.hidden&&p.truck===id);
+const truckIcon=paint=>`<span class="truck-symbol" style="--paint:${paintColors[paint]||paintColors.aqua}" aria-hidden="true"><svg viewBox="0 0 76 50" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"><path fill="var(--paint)" d="M5 39V10Q5 5 11 5H46Q51 5 51 10V13H61L71 26V39Z"/><path fill="#fff7d7" d="M52 17H59L66 26H52ZM11 14H44V30H11Z"/><path fill="#ff4982" d="M9 10H46L48 19Q44 24 40 19Q36 24 32 19Q28 24 24 19Q20 24 16 19Q12 24 8 19Z"/><path d="M51 13V38"/><g fill="#fff"><circle cx="18" cy="39" r="7"/><circle cx="59" cy="39" r="7"/></g><path d="M16 39H20M57 39H61"/></svg></span>`;
+function fleetPanel(){
+ const current=fleet(),removed=allTrucks().filter(v=>v.archived);
+ return `<div class="row paneltitle"><h3>${t('Vognparken','Fleet','ناوگان')} <small>${current.length.toLocaleString(locale())}</small></h3>${button('truckEdit:new',ic('plus')+addTruckLabel(),'btn sun')}</div>
+ <div class="fleetgrid">${current.map(v=>{
+ const id=v.id,name=esc(truckName(id)),n=activeDishes(id).length;
+ return `<article class="truckcard"><div class="row">${truckIcon(truckPaint(id))}<span class="state ${v.draft?'draft':''}">${v.draft?draftLabel():t('Publisert','Published','منتشرشده')}</span></div>
+ <h3 dir="auto">${name}</h3><div class="row truckactions">${button('truckMenu:'+id,ic('fork',16)+dishLabel()+' · '+n.toLocaleString(locale()),'pill')+iconBtn('truckEdit:'+id,'edit',t('Rediger','Edit','ویرایش')+' '+truckName(id))+iconBtn('truckRemove:'+id,'trash',removeTruckLabel()+' · '+truckName(id),'circle remove')}</div></article>`
+ }).join('')}</div>
+ ${removed.length?`<details class="removed"><summary>${t('Fjernede vogner','Removed trucks','ماشین‌های حذف‌شده')} (${removed.length})</summary>${removed.map(v=>`<div class="record"><b dir="auto">${esc(truckName(v.id))}</b>${button('truckRestore:'+v.id,t('Gjenopprett','Restore','بازگردانی'),'pill')}</div>`).join('')}</details>`:''}`
+}
+function editTruck(id){
+ const fresh=id==='new',v=fresh?{id:'v'+uid().replaceAll('-','').slice(0,16),name:'',paint:'aqua',draft:true}:truckBy(id);
+ const colors=[t('Turkis','Aqua','فیروزه‌ای'),t('Rosa','Pink','صورتی'),t('Gul','Gold','طلایی'),t('Grønn','Green','سبز'),t('Lilla','Violet','بنفش'),t('Korall','Coral','مرجانی')];
+ modal(`<h3>${fresh?addTruckLabel():t('Rediger vogn','Edit truck','ویرایش ماشین')}</h3><form id="truckform">
+ <div id="paint-preview">${truckIcon(v.paint)}</div>
+ ${field(t('Navn på vognen','Truck name','نام ماشین'),'name','text',v.name,true,'maxlength="46" dir="auto"')}
+ <fieldset class="paints"><legend>${t('Farge på 3D-vognen','3D truck color','رنگ ماشین سه‌بعدی')}</legend>${Object.keys(paintColors).map((paint,i)=>`<label title="${colors[i]}"><input type="radio" aria-label="${colors[i]}" name="paint" value="${paint}" ${v.paint===paint?'checked':''}><span style="background:${paintColors[paint]}"></span></label>`).join('')}</fieldset>
+ <label class="checkline"><input type="checkbox" name="publish" ${v.draft?'':'checked'}>${t('Vis på nettsiden og i booking','Show on website and in bookings','نمایش در سایت و رزروها')}</label>
+ ${submitButton(txtSave())}${fresh?'':button('truckRemove:'+id,removeTruckLabel(),'textlink danger')}</form>`,'sheetbody');
+ $('#truckform').onchange=e=>{if(e.target.name==='paint')$('#paint-preview').innerHTML=truckIcon(e.target.value)};
+ formHandler('#truckform',async d=>{
+  const name=d.name.trim();
+  if(!name||fleet().some(other=>other.id!==id&&truckName(other.id).toLowerCase()===name.toLowerCase()))throw problem(t('Velg et unikt navn.','Enter a unique truck name.','یک نام متفاوت وارد کنید.'));
+  const next={...v,name,paint:d.paint||'aqua',draft:!d.publish};
+  await changeCfg({...config,trucks:fresh?[...allTrucks(),next]:allTrucks().map(x=>x.id===id?next:x)});
+  close();say(txtSave()+' ✓')
+ })
+}
+function confirmTruckRemoval(id){
+ modal(`<h3>${removeTruckLabel()}?</h3><p><b dir="auto">${esc(truckName(id))}</b></p><p>${t('Vognen fjernes fra meny og booking. Retter og historikk beholdes. Du kan gjenopprette den senere.','The truck will leave the menu and booking form. Its dishes and history are kept so you can restore it.','ماشین از منو و رزروها حذف می‌شود. غذاها و سوابق آن برای بازگردانی حفظ می‌شوند.')}</p><div class="flex">${button('truckArchive:'+id,removeTruckLabel(),'btn pink')+button('close',t('Avbryt','Cancel','لغو'),'btn')}</div><div class="err" role="alert"></div>`,'sheetbody')
+}
+async function archiveTruck(id,archived){
+ if(archived&&queue.some(o=>o.truck===id&&o.status<3))throw problem(t('Fullfør aktive ordrer først.','Finish active tickets first.','اول سفارش‌های فعال را تمام کنید.'));
+ const trucks=allTrucks().map(v=>v.id===id?{...v,archived,draft:true}:v);
+ await changeCfg({...config,trucks,pause:config.pause.filter(v=>v!==id)});
+ if(mode===id){mode='both';put('mode',mode)}
+ close()
+}
+function dishesPanel(){
+ if(!fleet().some(v=>v.id===menuTruck))menuTruck='both';
+ const list=config.menu.filter(p=>!p.hidden&&truckBy(p.truck)&&!truckBy(p.truck).archived&&(menuTruck==='both'||p.truck===menuTruck));
+ const options=truckOptions();
+ return `<div class="row paneltitle"><h3>${dishLabel()}</h3>${fleet().length?button('edit:new',ic('plus')+addDishLabel(),'btn sun'):button('truckEdit:new',addTruckLabel(),'btn sun')}</div>
+ <div class="row dishfilter">${select(truckLabel(),'menuTruck',options,menuTruck)}${(listed(menuTruck)||menuTruck==='both'&&fleet(true).length)?button('previewMenu',viewMenu()+ic('upRight',17),'pill'):''}</div>
+ ${list.map(p=>`<div class="record dishrow"><button type="button" class="dish-open" data-do="edit:${esc(p.id)}">${photo(p)}<span><b dir="auto">${esc(nameOf(p))}</b><small>${money(p.price)} · ${esc(truckName(p.truck))}</small></span></button><div class="flex">${button('sold:'+p.id,p.sold?sold():t('Tilgjengelig','Available','موجود'),'pill '+(p.sold?'pink':''))}${iconBtn('edit:'+p.id,'edit',t('Rediger','Edit','ویرایش')+' '+nameOf(p))}</div></div>`).join('')||empty(t('Ingen retter ennå.','No dishes yet.','هنوز غذایی اضافه نشده است.'))}`
+}
+
 function panel(){
  const markets=records('market').sort((a,b)=>a.data.date.localeCompare(b.data.date)),bookings=records('booking');
  switch(section){
  case 'overview':return `<div class="voicehero"><div><h3>${t('Hva vil du gjøre?','What would you like to do?','چه کاری انجام بدهم؟')}</h3><p>${t('Si «ordremodus» eller «sett ventetid til 15 minutter».','Say “Order Mode” or “set wait time to 15 minutes”.','بگویید «حالت سفارش» یا «زمان انتظار ۱۵ دقیقه».')}</p></div>${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'bigmic circle')}</div>`+metrics([[t('Aktive ordrer','Active orders','سفارش‌های فعال'),queue.filter(o=>o.status<3).length],[t('Ventetid','Wait time','زمان انتظار'),config.eta+' min'],[titleSet().bookings,bookings.filter(o=>o.data.status==='new').length],[titleSet().markets,markets.filter(r=>r.data.end>=today()).length]])+`<div class="row"><h3>${t('Kommende markeder','Upcoming markets','بازارهای آینده')}</h3>${iconBtn('record:market','plus',titleSet().markets)}</div>`+cardsList('market',markets.filter(r=>r.data.end>=today()).slice(0,5));
- case 'menu':return `<div class="row"><h3>${t('Retter','Dishes','غذاها')}</h3>${button('edit:new',ic('plus')+t('Legg til','Add dish','افزودن'),'btn sun')}</div>`+config.menu.filter(p=>!p.hidden).map(p=>`<div class="record"><div class="flex">${photo(p)}<div><b>${esc(nameOf(p))}</b><p>${money(p.price)} · ${truckName(p.truck)}</p></div></div><div class="flex">${button('sold:'+p.id,p.sold?sold():t('Tilgjengelig','Available','موجود'),'pill '+(p.sold?'pink':''))}${iconBtn('edit:'+p.id,'edit',nameOf(p))}</div></div>`).join('');
+ case 'menu':return dishesPanel();
+ case 'trucks':return fleetPanel();
  case 'markets':return button('record:market',ic('plus')+t('Nytt marked','New market','بازار جدید'),'btn sun')+cardsList('market',markets);
  case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
  case 'finance':return finances();
- case 'qr':return `<div class="qr"><div>${select(t('Lenke','Destination','مقصد'),'destination',[['home','Coco'],['taco','Taco Truck'],['crepe','Crêpe Truck'],['menu-taco','Taco · '+titleSet().menu],['menu-crepe','Crêpe · '+titleSet().menu],['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]],'menu-taco')}<a class="textlink" id="target"></a><a class="btn dark full" id="download" download="Coco.png">${t('Last ned QR-kode','Download QR','دانلود QR')}</a></div><canvas id="qr"></canvas></div>`;
+ case 'qr':return `<div class="qr"><div>${select(t('Lenke','Destination','مقصد'),'destination',[['home','Coco'],...fleet(true).map(v=>['menu-'+v.id,truckName(v.id)+' · '+titleSet().menu]),['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]],'menu-taco')}<a class="textlink" id="target"></a><a class="btn dark full" id="download" download="Coco.png">${t('Last ned QR-kode','Download QR','دانلود QR')}</a></div><canvas id="qr"></canvas></div>`;
  case 'settings':return `<div class="notice">${tests()}</div><form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK'],['SEK','SEK']],config.currency)}
- ${['taco','crepe'].map(s=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${truckName(s)}</label>`).join('')}
+ ${fleet().map(({id:s})=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${esc(truckName(s))}</label>`).join('')}
  ${submitButton(txtSave())}</form><br><h3>${t('Firma','Company','شرکت')}</h3><form id="company">${field(t('Navn','Name','نام'),'name','text',records('profile')[0]?.data.name||'Coco')+field(t('Kontakt','Contact','تماس'),'contact','text',records('profile')[0]?.data.contact||'',false)+notesField(records('profile')[0]?.data.notes)+submitButton(txtSave())}</form>`
  }
 }
 async function changeCfg(next){
  if(role){try{rev=await rpc('config',{rev,config:next})}catch(e){if(e.message==='refresh')throw problem(stale());throw e}}
- else if(demo()&&preview){put('trial',next)}else throw problem(t('Logg inn','Sign in','وارد شوید'));
+ else if(demo()&&preview){try{put('trial',next)}catch{throw problem(t('Nettleseren er full. Fjern et bilde før du prøver igjen.','Browser storage is full. Remove a photo and try again.','فضای مرورگر پر است. یک عکس را حذف کنید و دوباره تلاش کنید.'))}}else throw problem(t('Logg inn','Sign in','وارد شوید'));
  savedConfig=config;config=next;if(active==='manage')renderDesk()
 }
 async function saveRecord(kind,id,data){
@@ -73,24 +132,80 @@ async function saveRecord(kind,id,data){
  if(active==='manage')renderDesk();return record
 }
 function settingsForm(){
- formHandler('#settings',async d=>{await changeCfg({...config,eta:+d.eta,currency:d.currency,pause:['taco','crepe'].filter(k=>d[k])});say(txtSave()+' ✓')});
+ formHandler('#settings',async d=>{await changeCfg({...config,eta:+d.eta,currency:d.currency,pause:fleet().map(v=>v.id).filter(k=>d[k])});say(txtSave()+' ✓')});
  formHandler('#company',async d=>{await saveRecord('profile',records('profile')[0]?.id,d);say(txtSave()+' ✓')})
 }
+icons.camera='M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z';
+
+const pictureError=()=>t('Velg et lesbart JPG-, PNG- eller WebP-bilde på maks 16 MB.','Choose a readable JPG, PNG or WebP up to 16 MB.','عکس سالم با فرمت JPG، PNG یا WebP و حداکثر حجم ۱۶ مگابایت انتخاب کنید.');
+async function preparePhoto(file){
+ if(!file||!file.size||file.size>16*1024*1024||!['image/jpeg','image/png','image/webp','image/heic','image/heif'].includes(file.type))throw problem(pictureError());
+ const image=new Image(),url=URL.createObjectURL(file);
+ try{
+  image.src=url;await image.decode();
+  const w=image.naturalWidth,h=image.naturalHeight;
+  if(!w||!h||w*h>60000000)throw problem(pictureError());
+  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+  for(const size of [920,760,600,440,320]){
+   const factor=Math.min(1,size/Math.max(w,h));
+   canvas.width=Math.max(1,Math.round(w*factor));canvas.height=Math.max(1,Math.round(h*factor));
+   ctx.fillStyle='#fff4d1';ctx.fillRect(0,0,canvas.width,canvas.height);
+   ctx.imageSmoothingQuality='high';ctx.drawImage(image,0,0,canvas.width,canvas.height);
+   let data=canvas.toDataURL('image/webp',size>=760 ? .82 : .73);
+   if(!data.startsWith('data:image/webp;'))data=canvas.toDataURL('image/jpeg',.78);
+   if(isDishImage(data))return data
+  }
+  throw problem(pictureError())
+ }finally{URL.revokeObjectURL(url)}
+}
 function editDish(id){
- let p=itemBy(id)||{truck:'taco',id:uid(),price:99};
- modal(`<h3>${titleSet().menu}</h3><form id="dishform">
- ${select(t('Vogn','Truck','ماشین'),'truck',truckOptions().slice(1),p.truck)+field(t('Navn','Name','نام'),'title','text',nameOf(p)==='–'?'':nameOf(p),true,'maxlength="70"')+field(t('Pris','Price','قیمت'),'price','number',p.price,true,'min="1" max="9999"')+field(t('Beskrivelse','Description','توضیحات'),'description','text',descOf(p),true,'maxlength="200"')+field(t('Allergener','Allergens','حساسیت'),'allergens','text',allergens(p),true,'maxlength="150"')}
- ${submitButton(txtSave())}${id==='new'?'':button('archive:'+id,t('Fjern fra menyen','Remove from menu','حذف از منو'),'textlink')}</form>`,'sheetbody');
+ const fresh=id==='new',p=fresh?{truck:menuTruck==='both'?fleet()[0]?.id:menuTruck,id:uid(),price:99}:itemBy(id);
+ if(!p?.truck)return;
+ let image=isDishImage(p.image)?p.image:'',busy=false;
+ const label=t('Bilde av retten','Dish photo','عکس غذا');
+ modal(`<h3>${fresh?addDishLabel():t('Rediger rett','Edit dish','ویرایش غذا')}</h3><form id="dishform">
+ <div class="photoedit"><div id="dish-preview"></div><div class="photo-options"><b>${label}</b>
+ <label class="pick-photo">${ic('camera',18)}<span id="pick-label"></span><input type="file" id="dish-file" aria-label="${label}" accept="image/jpeg,image/png,image/webp,image/heic,image/heif"></label>
+ <button type="button" id="clear-image">${ic('trash',16)}${t('Fjern bilde','Remove photo','حذف عکس')}</button>
+ <small id="pic-status" role="status"></small></div></div>
+ ${field(t('Navn','Name','نام'),'title','text',fresh?'':nameOf(p),true,'maxlength="70" dir="auto"')}
+ <div class="twocol">${select(truckLabel(),'truck',truckOptions().slice(1),p.truck)+field(t('Pris','Price','قیمت')+' ('+config.currency+')','price','number',p.price,true,'min="1" max="9999"')}</div>
+ ${field(t('Beskrivelse','Description','توضیحات'),'description','text',descOf(p),true,'maxlength="200" dir="auto"')+field(t('Allergener','Allergens','مواد حساسیت‌زا'),'allergens','text',fresh?'':allergens(p),true,'maxlength="150" dir="auto"')}
+ ${submitButton(txtSave())}${fresh?'':button('archive:'+id,t('Fjern fra menyen','Remove from menu','حذف از منو'),'textlink danger')}</form>`,'sheetbody');
+ const form=$('#dishform'),input=$('#dish-file'),clear=$('#clear-image'),status=$('#pic-status'),box=$('#dish-preview'),pick=$('#pick-label'),save=form.querySelector('button:not([type=button])');
+ const draw=()=>{
+  box.innerHTML=image||!fresh?photo({...p,image,truck:form.elements.truck.value}):ic('camera',33);
+  pick.textContent=image?t('Bytt bilde','Change photo','تغییر عکس'):t('Legg til bilde','Add photo','افزودن عکس');
+  clear.hidden=!image
+ };
+ draw();form.elements.truck.onchange=draw;
+ clear.onclick=()=>{image='';input.value='';status.textContent='';draw()};
+ input.onchange=async()=>{
+  const file=input.files?.[0];if(!file||busy)return;
+  busy=input.disabled=clear.disabled=save.disabled=true;
+  status.textContent=t('Klargjør bilde …','Preparing photo…','در حال آماده‌سازی عکس…');
+  try{image=await preparePhoto(file);status.textContent='';draw()}
+  catch{status.textContent=pictureError()}
+  finally{busy=input.disabled=clear.disabled=save.disabled=false;input.value=''}
+ };
  formHandler('#dishform',async d=>{
- let n={...p,...d,price:+d.price};for(let [key,val] of [['title',nameOf(p)],['allergens',allergens(p)],['description',descOf(p)]])if(d[key]===val&&!p[key])delete n[key];
- await changeCfg({...config,menu:id==='new'?[...config.menu,n]:config.menu.map(i=>i.id===id?n:i)});close()})
+  if(busy)return;
+  const n={...p,...d,price:+d.price};
+  if(image)n.image=image;else delete n.image;
+  for(let [key,val] of [['title',nameOf(p)],['allergens',allergens(p)],['description',descOf(p)]])if(d[key]===val&&!p[key])delete n[key];
+  const old=menuTruck;
+  if(menuTruck!=='both')menuTruck=n.truck;
+  try{await changeCfg({...config,menu:fresh?[...config.menu,n]:config.menu.map(i=>i.id===id?n:i)})}
+  catch(e){menuTruck=old;throw e}
+  close();say(txtSave()+' ✓')
+ })
 }
 function recordEdit(type,id){
  const d=desk.records.find(r=>r.id===id)?.data||{},market=type==='market';
  modal(`<h3>${market?titleSet().markets:titleSet().bookings}</h3><form id="rec">
  ${field(market?t('Marked','Market','بازار'):t('Arrangement','Event','مراسم'),market?'title':'event','text',d.title||d.event)+field(t('Sted','Location','مکان'),'location','text',d.location)}
  <div class="twocol">${field(t('Fra','From','از'),'date','date',d.date||today())+field(t('Til','Until','تا'),'end','date',d.end||d.date||today())}</div>
- ${select(t('Vogn','Truck','ماشین'),'truck',truckOptions(),d.truck)+select(t('Status','Status','وضعیت'),'status',market?statusMarket():statusBooking(),d.status)}
+ ${select(t('Vogn','Truck','ماشین'),'truck',truckOptions(false,d.truck),d.truck)+select(t('Status','Status','وضعیت'),'status',market?statusMarket():statusBooking(),d.status)}
  ${market?field(t('Åpningstider','Hours','ساعات کار'),'hours','text',d.hours||'11:00 – 20:00')+field(t('Søknadsfrist','Application deadline','مهلت درخواست'),'deadline','date',d.deadline,false)+field(t('Avgift','Fee','هزینه'),'fee','number',d.fee,false,'min="0"')+field(t('Arrangør / søknad','Organiser / link','برگزارکننده و پیوند'),'contact','text',d.contact,false)+`<label class="checkline"><input type="checkbox" name="publish" ${d.publish?'checked':''}>${t('Vis offentlig når bekreftet','Publish when confirmed','انتشار پس از تأیید')}</label>`:
  field(t('Kunde','Customer','مشتری'),'name','text',d.name)+field(t('E-post','Email','ایمیل'),'email','email',d.email,false)+field(t('Telefon','Phone','تلفن'),'phone','tel',d.phone,false)+field(t('Gjester','Guests','مهمان'),'guests','number',d.guests,true,'min="1"')+field(t('Start','Start','شروع'),'start','time',d.start,false)+field(t('Timer','Hours','ساعت'),'duration','number',d.duration,false,'min="1"')+field(t('Tilbud','Quote','پیشنهاد قیمت'),'quote','number',d.quote,false,'min="0"')}
  ${notesField(d.notes)+submitButton(txtSave())}</form>`,'sheetbody');
@@ -121,7 +236,7 @@ function makeQR(){
 }
 function managementChange(e){
  if(active!=='manage')return;
- if(e.target.name==='cur')financeCur=e.target.value;else if(e.target.name==='period')filterPeriod=e.target.value;else if(e.target.name==='ft')financialTruck=e.target.value;else return;
+ if(e.target.name==='menuTruck')menuTruck=e.target.value;else if(e.target.name==='cur')financeCur=e.target.value;else if(e.target.name==='period')filterPeriod=e.target.value;else if(e.target.name==='ft')financialTruck=e.target.value;else return;
  renderDesk()
 }
 document.addEventListener('change',managementChange);
@@ -130,12 +245,18 @@ async function managementAction(k,v,x,b){
  case 'home':return go('home');
  case 'demo':preview=true;return route();
  case 'quick':preview=true;return chooseMode();
- case 'logout':preview=false;setSession(null);section='overview';return go('home');
+ case 'logout':preview=false;setSession(null);section='overview';menuTruck='both';savedConfig=null;rev=0;lastFetch=0;config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:false};go('home');return;
  case 'google':location.href=endpoint+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(siteBase())+'&code_challenge_method=s256&code_challenge='+await pkce();return;
- case 'section':section=v;return manage();
+ case 'section':section=v;if(v==='menu')menuTruck='both';return manage();
+ case 'truckEdit':return editTruck(v);
+ case 'truckRemove':return confirmTruckRemoval(v);
+ case 'truckArchive':return archiveTruck(v,true);
+ case 'truckRestore':return archiveTruck(v,false);
+ case 'truckMenu':menuTruck=v;section='menu';return renderDesk();
+ case 'previewMenu':return go('menu-'+(menuTruck==='both'?fleet(true)[0]?.id:menuTruck));
  case 'record':return recordEdit(v,x);
  case 'edit':return editDish(v);
- case 'sold':case 'archive':{let next=structuredClone(config);let p=next.menu.find(i=>i.id===v);if(k==='sold')p.sold=!p.sold;else {p.hidden=true;p.sold=true}await changeCfg(next);close();return}
+ case 'sold':case 'archive':{let next=structuredClone(config);let p=next.menu.find(i=>i.id===v);if(k==='sold')p.sold=!p.sold;else {p.hidden=true;p.sold=true;delete p.image}await changeCfg(next);close();return}
  case 'csv':{let rows=[['Date','Truck','Type','Amount','Currency','Market','Label'],...ledger().map(e=>[e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label])];let csv=rows.map(a=>a.map(x=>'"'+String(x||'').replace(/^[=+@\-\t]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='Coco-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return}
  case 'entry':return entryForm();
  default:return kitchenAction(k,v,x,b)

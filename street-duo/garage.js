@@ -5,7 +5,7 @@ const unit=v=>{const m=Math.hypot(...v)||1;return v.map(t=>t/m)};
 const cross=(a,b)=>a.map((_,i)=>a[(i+1)%3]*b[(i+2)%3]-a[(i+2)%3]*b[(i+1)%3]);
 const sub=(a,b)=>a.map((v,i)=>v-b[i]);
 function geometry(type,lite){
- const cr=type==='crepe',body=cr?0xff5496:0x10cbca,trim=cr?0x19e5dd:0xff1464,
+ const cr=type==='crepe'||type==='pink',body=cr?0xff5496:({gold:0xffb321,lime:0x8cd553,lilac:0xae8afa,coral:0xff725a})[type]||0x10cbca,trim=cr?0x19e5dd:0xff1464,
  frame=0x10474c,light=0xffedc3,glass=0x144551,rubber=0x201825,steel=0xb8bfce,black=0x231821,yellow=0xffbe16;
  const v=[];
  function face(a,b,c,rgb,spec,n1,n2,n3){
