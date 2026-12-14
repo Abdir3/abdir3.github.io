@@ -64,79 +64,70 @@ function header(){
  const bag=cart.length?t('Handlekurv','Your order','سبد من'):t('Bestill mat','Order food','سفارش غذا');
  return `<header class="mast"><div class="wrap bar">${cocoMark()}<nav>${links}</nav><div class="tools">${langSelect()}${button('cart',ic('bag',18)+`<span>${bag}</span>`+(cart.length?`<b>${cart.reduce((n,i)=>n+i.qty,0)}</b>`:''),'cartlink','aria-label="'+bag+'"')}${iconBtn('nav','bars',t('Navigasjon','Navigation','ناوبری'),'plain mobile')}</div></div><nav hidden id="small">${links}<a href="#manage">${management()}</a></nav></header>`
 }
-const films=['sun','tropical','sweet'];
-let shot=0,stopped=typeof matchMedia!=='undefined'&&(matchMedia('(prefers-reduced-motion: reduce)').matches||navigator.connection?.saveData);
-const shotNames=()=>['Coco',t('Tacos','Tacos','تاکو'),t('Crêpes','Crêpes','کرپ')];
-const playback=()=>stopped?t('Spill av video','Play video','پخش ویدیو'):t('Sett video på pause','Pause video','توقف ویدیو');
+const tallScreen=typeof matchMedia==='function'&&matchMedia('(max-aspect-ratio: 4/5)');
+const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)');
+const saveData=typeof navigator!=='undefined'&&navigator.connection?.saveData;
+let stopped=!!(reducedMotion?.matches||saveData);
+const cut=()=>tallScreen?.matches
+ ? {poster:'assets/portrait.webp',src:'assets/coco-portrait.mp4'}
+ : {poster:'assets/coco-loop.webp',src:'assets/coco-loop.mp4'};
 function hero(){
+ const {poster,src}=cut();
  return `<section id="home" class="opening">
- <div class="reel" aria-hidden="true">${films.map((f,i)=>`<video class="take ${i===shot?'current':''}" data-file="assets/${f}.mp4" ${i===shot?'poster="assets/'+f+'.webp"':''} playsinline muted ${i===shot&&!stopped?'autoplay preload="auto" src="assets/'+f+'.mp4"':'preload="none"'}></video>`).join('')}</div>
+ <div class="reel" aria-hidden="true">
+ <video class="take" poster="${poster}" muted loop playsinline disablepictureinpicture disableremoteplayback ${stopped?'preload="none"':'autoplay preload="auto" src="'+src+'"'}></video>
+ </div>
  <div class="wrap frame">
  <div class="pitch">
- <div class="eyeline"><i></i>${t('Norge & Sverige','Norway & Sweden','نروژ و سوئد')}<span></span>Street food</div>
  <h1>${t('Tacos &','Tacos &','تاکو و')}<br><em>${t('crêpes.','crêpes.','کرپ.')}</em></h1>
- <p>${t('Grillede tacos og lune crêpes. Finn oss på markedet, eller book oss til festen.','Grilled tacos and warm crêpes. Find us at the market or book us for your party.','تاکوی کبابی و کرپ داغ و تازه. در بازار ما را پیدا کنید یا برای مهمانی‌تان رزرو کنید.')}</p>
  <div class="calls"><a class="peach" href="#menu">${menuLabel()}${ic('arrow',20)}</a><a class="under" href="#book">${bookLabel()} ${ic('upRight',17)}</a></div>
- </div>
- <div class="filmfoot">
- <div class="playbar" dir="ltr">${iconBtn('film',stopped?'start':'pause',playback(),'transport')}
- <div class="chapters">${films.map((f,i)=>button('shot:'+i,'<i></i>','segment',`title="${shotNames()[i]}" aria-label="${shotNames()[i]}" aria-pressed="${i===shot}"`)).join('')}</div>
- <span class="count"><b>0${shot+1}</b> / 03</span></div>
- <a class="discover" href="#trucks">${ic('cube',22)}${t('Se vognene i 3D','View trucks in 3D','نمای سه‌بعدی')} ${ic('down',16)}</a>
  </div>
  </div></section>`
 }
 let shutScene=()=>{};
 function mountFilm(){
- const root=$('.opening'),videos=$$('.take'),bars=$$('.segment'),ctrl=$('.transport');
- let visible=false,frameId,disposed=false;
- function current(){return videos[shot]}
- function update(){
-  ctrl.title=playback();ctrl.setAttribute('aria-label',ctrl.title);ctrl.innerHTML=ic(stopped?'start':'pause');
-  $('.count b').textContent='0'+(shot+1);
-  bars.forEach((b,i)=>{b.setAttribute('aria-pressed',String(i===shot));b.style.setProperty('--progress',i<shot?'1':i===shot&&current().duration?String(current().currentTime/current().duration):'0')});
-  videos.forEach((v,i)=>{if(i!==shot)v.classList.toggle('leaving',v.classList.contains('current'));else v.classList.remove('leaving');v.classList.toggle('current',i===shot);if(i!==shot)v.pause()})
- }
- function draw(){
-  const v=current();
-  if(v.duration)bars[shot].style.setProperty('--progress',v.currentTime/v.duration);
-  if(!v.paused&&!disposed)frameId=requestAnimationFrame(draw)
- }
+ const root=$('.opening'),v=$('.take');
+ let visible=true,disposed=false;
+ v.muted=true;
  function sync(){
-  cancelAnimationFrame(frameId);
-  const v=current();
-  if(!v.poster)v.poster='assets/'+films[shot]+'.webp';
+  if(disposed)return;
   if(stopped||!visible||document.hidden||sheet.open){v.pause();return}
-  if(!v.getAttribute('src')){v.src=v.dataset.file;v.muted=true}
-  v.play().then(()=>{if(!disposed&&v===current()){cancelAnimationFrame(frameId);draw()}}).catch(e=>{
-   if(e.name!=='AbortError'&&v===current()&&!disposed){stopped=true;update()}
-  })
+  if(!v.hasAttribute('src'))v.src=cut().src;
+  if(v.paused)v.play().catch(()=>{/* Keep the poster if autoplay is blocked. */})
  }
- function select(i){
-  shot=i;let v=current();if(v.readyState)v.currentTime=0;
-  update();sync()
+ function resizeFilm(){
+  const {poster,src}=cut(),at=v.currentTime;
+  v.poster=poster;
+  if(v.hasAttribute('src')){
+   v.src=src;
+   if(at)v.currentTime=at;
+  }
+  sync()
  }
- ctrl.onclick=()=>{stopped=!stopped;viewer?.motion(!stopped);update();sync()};
- videos.forEach((v,i)=>{
-  v.onended=()=>{if(i===shot&&!stopped)select((i+1)%films.length)};
-  bars[i].onclick=()=>select(i);
-  v.ontimeupdate=()=>{if(i===shot&&v.duration-v.currentTime<2&&!navigator.connection?.saveData){
-   const n=(i+1)%videos.length;
-   if(!videos[n].poster)videos[n].poster='assets/'+films[n]+'.webp';
-   if(!videos[n].getAttribute('src')){videos[n].preload='auto';videos[n].src=videos[n].dataset.file}
-  }}
- });
- let x;root.ontouchstart=e=>x=e.touches[0];root.ontouchend=e=>{
-  const a=e.changedTouches[0];if(!x||Math.abs(a.clientY-x.clientY)>45||Math.abs(a.clientX-x.clientX)<60)return;
-  select((shot+(a.clientX<x.clientX?1:2))%3)
+ function motion(paused){
+  stopped=paused;viewer?.motion(!stopped);sync()
+ }
+ const preference=e=>motion(e.matches||!!saveData);
+ const key=e=>{
+  if(e.target===document.body&&visible&&!sheet.open&&!e.repeat&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&e.key==='k')motion(!stopped)
  };
- if(!stopped){visible=true;sync()}
- const observer=new IntersectionObserver(([e])=>{visible=e.isIntersecting;sync()});observer.observe(root);
+ const observer=new IntersectionObserver(([e])=>{visible=e.isIntersecting;sync()});
+ observer.observe(root);
  const modalWatch=new MutationObserver(sync);modalWatch.observe(sheet,{attributes:true,attributeFilter:['open']});
- document.addEventListener('visibilitychange',sync);
  const scrolled=()=>document.body.classList.toggle('scrolled',scrollY>32);
- addEventListener('scroll',scrolled,{passive:true});scrolled();
- return ()=>{disposed=true;observer.disconnect();modalWatch.disconnect();removeEventListener('scroll',scrolled);document.removeEventListener('visibilitychange',sync);cancelAnimationFrame(frameId);videos.forEach(v=>{v.pause();v.onended=v.ontimeupdate=null})}
+ tallScreen?.addEventListener?.('change',resizeFilm);
+ reducedMotion?.addEventListener?.('change',preference);
+ document.addEventListener('visibilitychange',sync);
+ document.addEventListener('keydown',key);
+ addEventListener('scroll',scrolled,{passive:true});scrolled();sync();
+ return ()=>{
+  disposed=true;observer.disconnect();modalWatch.disconnect();v.pause();
+  tallScreen?.removeEventListener?.('change',resizeFilm);
+  reducedMotion?.removeEventListener?.('change',preference);
+  document.removeEventListener('visibilitychange',sync);
+  document.removeEventListener('keydown',key);
+  removeEventListener('scroll',scrolled)
+ }
 }
 const photo=p=>{let i=menu0.findIndex(d=>d.id===p.id);return i>=0?`<div class="dish" style="background-position:${i%3*50}% ${i<3?0:100}%" role="img" aria-label="${esc(nameOf(p))}"></div>`:`<div class="dish newpic" style="background-image:url('assets/${p.truck}.webp')"></div>`};
 const sectionTitle=(s)=>`<h2>${s}</h2>`;
@@ -181,7 +172,6 @@ function mountTruck(){
   }catch(err){
    if(!gone){
     host.removeAttribute('tabindex');host.removeAttribute('aria-label');$('.orbitbar').hidden=true;
-    $('.discover').innerHTML=ic('down',18)+t('Se vognene','Explore trucks','ماشین‌ها')
    }
   }
  },{rootMargin:'280px'});obs.observe(host);
@@ -284,10 +274,10 @@ function replaceLang(l){lang=l;put('lang',lang);close();route(true)}
 function publicRoute(hash,stay){
  if(preview&&!role){preview=false;rev=0;lastFetch=0;catalog().then(()=>{if(active==='shop'&&!sheet.open)shop()}).catch(()=>{});}
  if(!get('receipt',null))receipt=null;
- if(['taco','crepe'].includes(hash)){truck=tab=hash;shot=hash==='crepe'?2:0}
+ if(['taco','crepe'].includes(hash)){truck=tab=hash}
  if(hash.startsWith('menu-')){tab=hash==='menu-crepe'?'crepe':'taco';if($('.opening')&&truck!==tab)changeTruck(tab);else truck=tab}
  active='shop';let initial=!$('.opening');shop();
- if(['taco','crepe'].includes(hash)&&!initial){$$('.segment')[shot].click();changeTruck(truck)}
+ if(['taco','crepe'].includes(hash)&&!initial){changeTruck(truck)}
  if(!stay){
   const id=hash.startsWith('menu')?'menu':hash;
   const target=['menu','trucks','locations'].includes(id)?id:'home';
@@ -313,7 +303,6 @@ async function route(stay=false){
 async function action(cmd,b){let [k,v,x]=cmd.split(':');
  switch(k){
  case 'retry':return route();
- case 'film':case 'shot':return;
  case 'spin':return viewer?.spin(v==='left'?-1:1);
  case 'model':return changeTruck(v);
  case 'taco':case 'crepe':return changeTruck(k);
