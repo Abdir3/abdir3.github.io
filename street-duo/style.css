@@ -274,3 +274,19 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .take.leaving{transition:none;opacity:1;z-index:0}
 #orbit canvas{animation:reveal .5s ease-out backwards}
 #orbit:focus:not(:focus-visible){outline:0}
+/* Keep the menu links on clear space when the landscape frame narrows. */
+@media(min-width:761px) and (min-aspect-ratio:9/10){
+ .reel:has(.current:not(:first-child)):before{background:linear-gradient(90deg,#ffdd6b 0%,#ffdd6bfa 24%,#ffdd6bd9 29%,#ffdd6b30 37%,transparent 44%)}
+}
+@media(min-width:761px) and (max-width:1200px) and (min-aspect-ratio:9/10){
+ .reel{width:88%;height:min(96%,49.5vw)}
+ .pitch p{max-width:29vw}.pitch .calls{gap:2vw}
+ .pitch .peach{padding-inline:1.85vw;gap:1.4vw}
+ .pitch .peach,.pitch .under{font-size:clamp(.88rem,1.51vw,1rem)}
+ .pitch .under{gap:5px}
+}
+@media(min-width:761px) and (max-width:1040px) and (min-aspect-ratio:9/10){
+ .reel{width:84.5%;height:min(96%,47.6vw)}
+ .pitch p{max-width:32vw}
+ .pitch .eyeline{letter-spacing:.12em;gap:10px}
+}
