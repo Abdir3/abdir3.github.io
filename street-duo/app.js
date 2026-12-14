@@ -1,0 +1,228 @@
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)], app=$('#app'),sheet=$('#sheet');
+const get=(k,f)=>{try{return JSON.parse(localStorage.getItem('sd.'+k))??f}catch{return f}},put=(k,v)=>localStorage.setItem('sd.'+k,JSON.stringify(v)),uid=()=>crypto.randomUUID();
+const esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+let lang=get('lang','nb'), device=get('device',uid()), cart=get('cart',[]),receipt=get('receipt',null),session=get('session',null);
+put('device',device);
+const t=(n,e,f)=>({nb:n,en:e,fa:f})[lang]??n;
+const locale=()=>t('nb-NO','en-GB','fa-IR'), money=(n,c=config.currency)=>Number(n).toLocaleString(locale(),{maximumFractionDigits:2})+' '+(c==='NOK'&&lang==='nb'?'kr':c);
+const dateStr=x=>new Date(x).toLocaleDateString(locale(),{day:'numeric',month:'short',year:'numeric'}),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'});
+const endpoint='https://lkqjzsjpmlqiunhvhgtj.supabase.co', apikey='sb_publishable_F-3IjGNWPfl4IA3WrikVyg_1BIaqFv4';
+const menu0=[['pollo','taco',129],['birria','taco',149],['verde','taco',119],['berry','crepe',99],['choco','crepe',109],['lemon','crepe',79]].map(([id,truck,price])=>({id,truck,price}));
+const details={
+ pollo:[['Pollo Asado','Pollo Asado','تاکو مرغ گریل'],['Grillet kylling, mango, koriander og lime.','Grilled chicken, mango, coriander and lime.','مرغ گریل، انبه، گشنیز و لیمو.'],['Spør oss','Ask us','از ما بپرسید']],
+ birria:[['Birria','Birria','بیریا'],['Langtidskokt oksekjøtt, smeltet ost og kraft til å dyppe i.','Slow-cooked beef, melted cheese and a rich dipping broth.','گوشت آرام‌پز، پنیر آب‌شده و عصارهٔ گوشت.'],['Melk','Milk','شیر']],
+ verde:[['Verde','Verde','ورده'],['Svarte bønner, grillet mais, avokado og tomatsalsa.','Black beans, charred corn, avocado and tomato salsa.','لوبیا سیاه، ذرت، آووکادو و سس گوجه.'],['Spør oss','Ask us','از ما بپرسید']],
+ berry:[['Berry Bliss','Berry Bliss','کرپ توت‌فرنگی'],['Friske jordbær, bringebær, krem og et dryss melis.','Strawberries, raspberries, cream and powdered sugar.','توت‌فرنگی، تمشک، خامه و پودر قند.'],['Hvete, melk, egg','Wheat, milk, eggs','گندم، شیر، تخم مرغ']],
+ choco:[['Choco Banana','Choco Banana','شکلات و موز'],['Sjokolade, hasselnøtter og skivet banan.','Chocolate, hazelnuts and sliced banana.','شکلات، فندق و موز.'],['Hvete, melk, egg, hasselnøtter','Wheat, milk, eggs, hazelnuts','گندم، شیر، تخم مرغ، فندق']],
+ lemon:[['Citron','Citron','لیمو'],['Klassisk fransk crêpe med smør, sukker og fersk sitron.','A French classic with butter, sugar and fresh lemon.','کرپ فرانسوی با کره، شکر و لیموی تازه.'],['Hvete, melk, egg','Wheat, milk, eggs','گندم، شیر، تخم مرغ']]
+};
+let config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:false},rev=0,role=null,online=false,truck='taco',tab='taco',desk={records:[],sales:[]},queue=[],active='',polling=false,refreshing,notifier,qty=1,mode='both',preview=false;
+const nameOf=p=>p.title||t(...(details[p.id]?.[0]||['–'])), descOf=p=>p.description||t(...(details[p.id]?.[1]||[''])), allergens=p=>p.allergens||t(...(details[p.id]?.[2]||['–'])),itemBy=id=>config.menu.find(p=>p.id===id), truckName=s=>s==='crepe'?'Crêpe Truck':s==='taco'?'Taco Truck':t('Begge vogner','Both trucks','هر دو ماشین');
+const icons={bag:'M4 7h16l1 14H3L4 7ZM8 9V6a4 4 0 1 1 8 0v3',globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20Z',down:'m6 9 6 6 6-6',prev:'m15 5-7 7 7 7',next:'m9 5 7 7-7 7',menu:'M3 6h18M3 12h18M3 18h18',fork:'M3 3v5a4 4 0 0 0 8 0V3M7 3v18M20 21V3c-4 1-5 6-5 11h5',calendar:'M3 5h18v16H3ZM7 3v4m10-4v4M3 10h18M8 15h1m5 0h1',pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',close:'m5 5 14 14M19 5 5 19',plus:'M4 12h16M12 4v16',minus:'M4 12h16',check:'m4 12 5 5L20 6',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2',mic:'M9 5a3 3 0 1 1 6 0v7a3 3 0 0 1-6 0ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3',sound:'M11 4 5 9H2v6h3l6 5ZM15 8q4 4 0 8m3-11q7 7 0 14',mute:'M11 4 5 9H2v6h3l6 5Zm4 5 6 6m0-6-6 6',expand:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',undo:'M4 11h10a6 6 0 0 1 0 12M9 5l-6 6 6 6',settings:'M3 6h4m4 0h10M3 12h9m4 0h5M3 18h4m4 0h10M7 4v4h4V4zm5 6v4h4v-4zm-5 6v4h4v-4z',screen:'M2 4h20v13H2zM8 21h8m-4-4v4',pause:'M8 5v14m8-14v14',start:'m6 4 13 8-13 8Z',edit:'M4 16 17 3l4 4-13 13H4zM14 6l4 4',trash:'M4 6h16M9 3h6M6 6l1 15h10l1-15M10 10v7m4-7v7',user:'M4 21v-2a8 6 0 0 1 16 0v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z'};
+const ic=(id,size=21)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.15" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[id]}"/></svg>`;
+const button=(cmd,label,cls='btn',attrs='')=>`<button type="button" class="${cls}" data-do="${cmd}" ${attrs}>${label}</button>`;
+const iconBtn=(cmd,id,label,cls='circle')=>button(cmd,ic(id),cls,`aria-label="${esc(label)}" title="${esc(label)}"`);
+const logo=()=>`<a href="#home" class="logo" aria-label="Street Duo" dir="ltr"><i></i>STREET<span>DUO</span></a>`;
+const langSelect=()=>`<label class="language">${ic('globe',20)}<span>${t('NO','EN','FA')}</span>${ic('down',16)}<select aria-label="Language" data-lang>${['nb','en','fa'].map((l,i)=>`<option value="${l}" ${lang===l?'selected':''}>${['Norsk','English','فارسی'][i]}</option>`).join('')}</select></label>`;
+const say=(m,delay=3700)=>{let el=$('#toast');el.textContent=m;el.className='show';clearTimeout(notifier);notifier=setTimeout(()=>el.className='',delay)};
+function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('close','close',t('Lukk','Close','بستن'),'circle x')+content;if(!sheet.open)sheet.showModal();sheet.scrollTop=0}
+const close=()=>{sheet.close();sheet.innerHTML=''};
+const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
+async function rpc(action,p={}){
+ if(session&&session.expires_at*1000<Date.now()+45000){
+  refreshing??=auth('token?grant_type=refresh_token',{refresh_token:session.refresh_token}).then(setSession).catch(e=>{if(e.status===400)setSession(null);else throw e}).finally(()=>refreshing=null);
+  await refreshing
+ }
+ const res=await fetch(endpoint+'/rest/v1/rpc/duo',{method:'POST',headers:{apikey,'Content-Type':'application/json',...(session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(12000)});
+ if(!res.ok){let e=await res.json().catch(()=>({}));if(res.status===401)setSession(null);throw Error(e.message||'network')}
+ return res.json()
+}
+async function auth(path,data){
+ let r=await fetch(endpoint+'/auth/v1/'+path,{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify(data)});let body=await r.json();if(!r.ok)throw Object.assign(new Error(body.msg||'auth'),{status:r.status});return body
+}
+function setSession(s){session=s;put('session',s);if(!s){role=null;desk={records:[],sales:[]};queue=[]}}
+async function catalog(){
+ const d=await rpc('catalog');let changed=d.rev!==rev||role!==d.role;rev=d.rev;config=d.config;role=d.role;online=true;
+ if(!role&&!config.live&&preview){let local=get('trial',{});config={...config,...local,live:false}}
+ return changed
+}
+function header(){
+ let links=`<a class="chosen" href="#home">${t('Våre vogner','Our trucks','ماشین‌های ما')}</a><a href="#menu">${t('Meny','Menu','منو')}</a><a href="#locations">${t('Finn oss','Find us','آدرس ما')}</a><a href="#book">${t('Booking','Bookings','رزرو')}</a>`;
+ return `<header><div class="wrap bar">${logo()}<nav>${links}</nav><div class="tools">${langSelect()}${button('cart',ic('bag')+`<span>${cart.length?t('Handlekurv','My order','سبد من'):t('Bestill mat','Order food','سفارش غذا')}</span>`+(cart.length?`<b>${cart.reduce((n,i)=>n+i.qty,0)}</b>`:''),'btn dark bag','aria-label="'+t('Bestill mat','Order food','سفارش غذا')+'"')}${iconBtn('nav','menu',t('Navigasjon','Navigation','ناوبری'),'plain mobile')}</div></div><nav id="small" hidden>${links}<a href="#manage">${management()}</a></nav></header>`
+}
+function spark(x){return `<svg class="spark ${x}" viewBox="0 0 64 70" aria-hidden="true"><path d="M31 3Q29 30 3 35Q30 38 32 67Q35 40 61 34Q34 31 31 3Z" fill="currentColor" stroke="#171612" stroke-width="3.6" stroke-linejoin="round"/></svg>`}
+const rays=`<svg aria-hidden="true" class="rays" viewBox="0 0 90 90" fill="currentColor"><path d="M38 66Q-5 49 4 39Q9 29 38 66M50 52Q9 2 29 5Q41 5 50 52M61 48Q61 0 76 5Q85 8 61 48"/></svg>`;
+function hero(){
+ const taco=truck==='taco',label=taco?'Taco':'Crêpe';
+ return `<section id="home" class="hero ${truck}">
+ <div class="burst"></div><div class="dots"></div><div class="wrap stage">
+ <div class="copy"><div class="eyebrow"><span class="checks"></span>${taco?t('Meksikansk street food','Mexican street food','غذای خیابانی مکزیکی'):t('Fransk street food','French street food','غذای خیابانی فرانسوی')}</div>
+ <h1 dir="ltr" aria-label="${label} Truck"><span>${label}</span><span>Truck</span>${rays}</h1>
+ <p>${taco?t('Saftige tacos, hjemmelaget salsa og et skvis lime. Rett fra grillen, rett i hånda.','Juicy tacos, homemade salsa and a squeeze of lime. Straight off the grill and into your hands.','تاکوی تازه، سالسای خانگی و کمی لیمو. مستقیم از گریل به دست شما.'):t('Nystekte crêpes med friske bær, smeltet sjokolade og akkurat passe sprø kanter.','Warm crêpes with fresh berries, melted chocolate and perfectly crisp edges.','کرپ گرم و تازه با توت‌های تازه، شکلات آب‌شده و لبه‌های ترد.')}</p>
+ <div class="actions"><a class="btn dark" href="#menu-${truck}">${ic('fork')}${t('Se menyen','View menu','دیدن منو')}</a><a class="btn outline" href="#book">${ic('calendar')}${t('Book en vogn','Book a truck','رزرو ماشین')}</a></div></div>
+ <div class="art" dir="ltr"><div class="shadow"></div>
+ <div class="sticker"><img alt="${label} Truck" width="1254" height="1254" src="assets/${truck}.webp" fetchpriority="high" draggable="false"></div>
+ ${spark('a')+spark('b')+spark('c')+spark('d')}
+ <svg class="sketch" viewBox="0 0 120 85" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round"><path d="m8 40 77-4M40 17l53 3M17 65l52-9"/></svg>
+ <svg class="zip" viewBox="0 0 64 82" aria-hidden="true"><path d="M41 4 5 43l23-1-10 35 41-48-23 2Z" fill="var(--accent)" stroke="#13120f" stroke-linejoin="round" stroke-width="4"/></svg>
+ </div>
+ <div class="selector" dir="ltr">${iconBtn('switch','prev',t('Forrige vogn','Previous truck','ماشین قبلی'))}<div class="pager">${['taco','crepe'].map(s=>button(s,'','page '+(s===truck?'on':''),'aria-label="'+truckName(s)+'" aria-pressed="'+(s===truck)+'"')).join('')}</div>${iconBtn('switch','next',t('Neste vogn','Next truck','ماشین بعدی'))}</div>
+ </div></section>`
+}
+const photo=p=>{let i=menu0.findIndex(d=>d.id===p.id);return i>=0?`<div class="dish" style="background-position:${i%3*50}% ${i<3?0:100}%" role="img" aria-label="${esc(nameOf(p))}"></div>`:`<div class="dish newpic" style="background-image:url('assets/${p.truck}.webp')"></div>`};
+const sectionTitle=(s)=>`<h2>${s}</h2>`;
+const sold=()=>t('Utsolgt','Sold out','تمام شده');
+function menuHTML(){
+ return `<section class="wrap menu" id="menu"><div class="sectionrow">${sectionTitle(t('På menyen','On the menu','منوی ما'))}<div class="switches">${['taco','crepe'].map(s=>button('tab:'+s,truckName(s),'pill '+(tab===s?'active':''),'aria-pressed="'+(tab===s)+'"')).join('')}</div></div>
+ <div class="cards">${config.menu.filter(p=>p.truck===tab&&!p.hidden).map(p=>`<button class="food" data-do="dish:${esc(p.id)}">${photo(p)}<div class="foodinfo"><h3>${esc(nameOf(p))}</h3><p>${esc(descOf(p))}</p><strong>${p.sold?sold():money(p.price)}</strong><span class="circle">${ic(p.sold?'minus':'plus')}</span></div></button>`).join('')}</div>
+ <small class="caption">${config.live?t('Si fra om allergier før du bestiller.','Tell us about allergies before ordering.','پیش از سفارش دربارهٔ حساسیت‌ها بپرسید.'):t('Prøvemeny · Eksempelpriser og illustrasjonsbilder. Ingen ekte kjøp.','Test menu · Sample prices and illustrative photos. No real purchases.','منوی آزمایشی با قیمت و تصویر نمونه. خرید واقعی انجام نمی‌شود.')}</small></section>`
+}
+const management=()=>t('Drift','Management','مدیریت');
+function stops(){
+ let places=config.stops.filter(s=>s.end>=today()).sort((a,b)=>a.date.localeCompare(b.date));
+ return `<section id="locations"><div class="wrap stops"><div>${sectionTitle(t('Finn oss','Find us','ما کجاییم؟'))}<p>${t('Markeder og festivaler i Norge og Sverige.','Markets and festivals across Norway and Sweden.','بازارها و جشنواره‌های نروژ و سوئد.')}</p></div><div class="schedule">${places.length?places.map(s=>`<a rel="noopener" target="_blank" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.location)}">${ic('pin',32)}<div><b>${esc(s.title)} · ${esc(s.location)}</b><br>${dateStr(s.date)}${s.end!==s.date?' – '+dateStr(s.end):''} · ${esc(s.hours)}<br>${truckName(s.truck)}</div></a>`).join(''):`<div>${ic('calendar',32)}${t('Neste stopp annonseres snart.','Next stop to be announced.','مقصد بعدی به‌زودی اعلام می‌شود.')}</div>`}</div></div></section>`
+}
+function footer(){
+ return `<section id="book"><div class="wrap book"><img loading="lazy" src="assets/taco.webp" alt="Taco Truck"><div>${sectionTitle(t('Book en vogn','Book a truck','رزرو ماشین'))}<p>${t('Bryllup, firmafest eller bursdag? Vi kommer med tacos, crêpes eller begge deler.','Wedding, office party or birthday? Pick tacos, crêpes or bring both trucks.','عروسی، جشن شرکت یا تولد؟ تاکو، کرپ یا هر دو را انتخاب کنید.')}</p>${button('booking',ic('calendar')+t('Send forespørsel','Request a booking','درخواست رزرو'),'btn dark')}</div><img loading="lazy" src="assets/crepe.webp" alt="Crêpe Truck"></div></section>
+ <footer><div class="wrap bar">${logo()}<a href="#manage">${ic('user',18)} ${management()}</a><a href="#display">${ic('screen',18)} ${t('Henteskjerm','Pickup screen','نمایش سفارش')}</a>${langSelect()}</div></footer>`
+}
+function shop(){
+ app.innerHTML=header()+hero()+'<div class="checker"></div>'+menuHTML()+stops()+footer()+(receipt?`<a class="btn dark tracker" href="#order">${ic('bag')} #${receipt.num} · ${t('Følg ordre','Track order','پیگیری')}</a>`:'');
+ bindArt()
+}
+function bindArt(){let a=$('.art');if(!a)return;
+ a.onpointermove=e=>{if(e.pointerType!=='mouse')return;let box=a.getBoundingClientRect();a.style.setProperty('--x',((e.clientX-box.left)/box.width-.5)*13+'deg');a.style.setProperty('--y',(.5-(e.clientY-box.top)/box.height)*11+'deg')};
+ a.onpointerleave=()=>{a.style.setProperty('--x','0deg');a.style.setProperty('--y','0deg')};
+ let start; a.ontouchstart=e=>start=e.touches[0].clientX; a.ontouchend=e=>{if(Math.abs(e.changedTouches[0].clientX-start)>60)changeTruck()}
+}
+function changeTruck(s){truck=s|| (truck==='taco'?'crepe':'taco');tab=truck;$('#home').outerHTML=hero();$('#menu').outerHTML=menuHTML();bindArt();history.replaceState(null,'','#'+truck)}
+
+const tests=()=>t('Testmodus · Ingen betaling eller mat blir bestilt.','Test mode · No charge or food order.','حالت آزمایشی · سفارش واقعی یا پرداختی انجام نمی‌شود.');
+const demoNote=()=>config.live?'':`<p class="notice">${tests()}</p>`;
+const total=()=>cart.reduce((n,i)=>n+((itemBy(i.id)?.price||0)+(i.extra?15:0))*i.qty,0);
+const extraName=s=>s==='taco'?t('Ekstra guacamole','Extra guacamole','گواکاموله اضافه'):t('Ekstra krem','Extra cream','خامه اضافه');
+const stepper=(a,n,b)=>`<div class="flex stepper">${iconBtn(a,'minus',t('Færre','Less','کمتر'))}<strong>${n}</strong>${iconBtn(b,'plus',t('Flere','More','بیشتر'))}</div>`;
+function dish(id,reset=true){
+ const p=itemBy(id);if(!p)return;
+ if(reset)qty=1;
+ modal(`${photo(p)}<div class="sheetbody"><h3>${esc(nameOf(p))}</h3><p>${esc(descOf(p))}</p>
+ <p><strong>${t('Allergener','Allergens','حساسیت‌ها')}</strong> · ${esc(allergens(p))}</p>
+ <label class="checkline"><input type="checkbox" id="extra">${extraName(p.truck)} + ${money(15)}</label>
+ <div class="row">${stepper('q:-1',qty,'q:1')}<b id="sum">${money(p.price*qty)}</b></div>
+ ${p.sold||config.pause.includes(p.truck)?`<p class="notice">${p.sold?sold():paused()}</p>`:button('add:'+id,ic('bag')+t('Legg i kurven','Add to bag','افزودن به سبد'),'btn dark full')}</div>`,'detail');
+ $('#extra').onchange=()=>$('#sum').textContent=money((p.price+($('#extra').checked?15:0))*qty)
+}
+const paused=()=>t('Bestilling er midlertidig stengt','Orders temporarily paused','سفارش موقتاً متوقف است');
+function cartView(){
+ if(!cart.length){close();go('menu-'+tab);return}
+ const truck=cart[0].truck,can=cart.every(i=>itemBy(i.id)&&!itemBy(i.id).hidden&&!itemBy(i.id).sold)&&!config.pause.includes(truck);
+ modal(`<h3>${t('Din bestilling','Your order','سفارش شما')}</h3><p>${truckName(truck)} · ${config.eta} min</p>
+ ${cart.map((i,n)=>`<div class="row line"><div><b>${esc(nameOf(itemBy(i.id)||i))}</b>${i.extra?'<br>'+extraName(truck):''}<br>${money(((itemBy(i.id)?.price||0)+(i.extra?15:0))*i.qty)}</div>${stepper('less:'+n,i.qty,'more:'+n)}</div>`).join('')}
+ <div class="row line"><b>${t('Totalt','Total','مجموع')}</b><b>${money(total())}</b></div>
+ <label>${t('Merknad til kjøkkenet','Kitchen note','یادداشت آشپزخانه')}<textarea id="note" rows="2" maxlength="240" placeholder="${t('F.eks. uten løk','e.g. no onion','مثلاً بدون پیاز')}">${esc(get('note',''))}</textarea></label>
+ ${demoNote()}${!can?`<p>${t('Sjekk utsolgte varer og åpningstid.','Review availability and opening hours.','موجودی و ساعت کار را بررسی کنید.')}</p>`:''}
+ ${button('place',config.live?t('Bestill og betal ved henting','Order and pay at pickup','سفارش و پرداخت هنگام دریافت'):t('Send testordre','Send test order','ارسال سفارش آزمایشی'),'btn dark full',can?'':'disabled') }
+ ${button('continue',t('Legg til mer','Add more','افزودن موارد بیشتر'),'textlink')}`,'sheetbody');
+ $('#note').oninput=e=>put('note',e.target.value)
+}
+function saveCart(){put('cart',cart);if($('header'))$('header').outerHTML=header()}
+function addCart(id,extra,replace=false){const p=itemBy(id);
+ if(replace)cart=[];
+ if(cart.length&&cart[0].truck!==p.truck){modal(`<h3>${t('Bytte vogn?','Switch trucks?','تغییر ماشین؟')}</h3><p>${t('Hver vogn har egen kø. Tøm kurven for å bytte.','Each truck has its own queue. Clear the bag to switch.','هر ماشین صف جداگانه دارد. برای تغییر، سبد را خالی کنید.')}</p>${button('replace:'+id+':'+Number(extra),t('Tøm og bytt','Clear and switch','تغییر و حذف سبد'),'btn dark full')}${button('cart',t('Tilbake til kurven','Return to bag','برگشت به سبد'),'textlink')}`,'sheetbody');return}
+ const match=cart.find(i=>i.id===id&&i.extra===extra);
+ if(match)match.qty=Math.min(20,match.qty+qty);else cart.push({id,extra,qty,truck:p.truck});
+ saveCart();cartView()
+}
+async function place(el){
+ if(!cart.length||el.disabled)return;
+ el.disabled=true;
+ const p={truck:cart[0].truck,items:cart,note:$('#note').value,amount:total(),rev,device,demo:!config.live};
+ const key=JSON.stringify(p);let old=get('pending',{});let token=old.key===key?old.token:uid();put('pending',{key,token});
+ try{const o=await rpc('place',{...p,token});receipt={token,num:o.num};put('receipt',receipt);put('pending',null);cart=[];put('note','');saveCart();close();go('order')}
+ catch(e){el.disabled=false;if(['refresh','unavailable','price','paused'].includes(e.message)){await catalog();cartView();$('.sheetbody h3').insertAdjacentHTML('afterend',`<p class="notice">${t('Menyen er endret. Sjekk bestillingen.','Menu changed. Please review.','منو تغییر کرده، دوباره بررسی کنید.')}</p>`)}else $('#note').insertAdjacentHTML('afterend','<small>'+errorMsg()+'</small>')}
+}
+const statusName=s=>[t('Ny','New','جدید'),t('Tilberedes','Preparing','در حال آماده‌سازی'),t('Klar','Ready','آماده'),t('Hentet','Collected','تحویل شده'),t('Kansellert','Cancelled','لغو شد')][s];
+const lines=(o,prices=false)=>o.items.map(i=>`<div class="row"><span><b>${i.qty}×</b> ${esc(nameOf(i))}${i.extra?`<small> + ${extraName(o.truck)}</small>`:''}</span>${prices?money((i.price+(i.extra?15:0))*i.qty,o.currency):''}</div>`).join('');
+function orderHTML(o){return `<div class="receipt"><div class="eyebrow">${truckName(o.truck)}</div><h2>#${o.num}</h2><h3 class="s${o.status}">${statusName(o.status)}</h3><p>${o.status===2?t('Maten din kan hentes nå!','Your food is ready to collect!','سفارش شما آماده تحویل است!'):o.status<2?t('Forventet ventetid','Estimated wait','زمان تقریبی')+' · '+config.eta+' min':''}</p><div class="ticketlines">${lines(o,true)}</div><b>${money(o.amount,o.currency)}</b> · ${o.demo?t('Testordre','Test order','سفارش آزمایشی'):t('Betaling i vogna','Pay at truck','پرداخت حضوری')}<p>${esc(o.note)}</p><div class="flex"><a class="btn dark" href="#home">${t('Til forsiden','Back home','صفحه اصلی')}</a>${o.demo?`<a class="btn" href="#kitchen">${t('Prøv ordremodus','Try Order Mode','تست حالت سفارش')}</a>`:''}</div></div>`}
+async function track(){
+ if(!receipt)return go('home');
+ let o=await rpc('track',{token:receipt.token});
+ if(active!=='order')return;
+ if(!o){put('receipt',null);receipt=null;return go('home')}
+ if(o.status>2){put('receipt',null)}
+ app.innerHTML=header()+orderHTML(o)
+}
+const field=(label,k,type='text',val='',req=true,more='')=>`<label>${label}<input type="${type}" name="${k}" value="${esc(val)}" ${req?'required':''} ${more}></label>`;
+const select=(label,k,items,v)=>`<label>${label}<select name="${k}">${items.map(([id,n])=>`<option value="${esc(id)}" ${v===id?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
+const truckOptions=()=>['both','taco','crepe'].map(k=>[k,truckName(k)]);
+const submitButton=s=>`<div class="err" role="alert"></div><button class="btn dark full">${s}</button>`;
+const notesField=(value='')=>`<label>${t('Merknad','Notes','یادداشت')}<textarea name="notes" maxlength="500" rows="3">${esc(value)}</textarea></label>`;
+function booking(){
+ modal(`<h3>${t('Book en vogn','Book a truck','رزرو ماشین')}</h3>
+ ${!config.live?`<p class="notice">${t('Prøveskjema. Bruk eksempeldata. Ingenting sendes.','Test form. Use sample details. Nothing will be sent.','فرم آزمایشی است. اطلاعات شخصی وارد نکنید. پیامی ارسال نمی‌شود.')}</p>`:''}
+ <form id="booking">${select(t('Matvogn','Truck','ماشین'),'truck',truckOptions(),truck)}
+ ${field(t('Arrangement','Event type','نوع مراسم'),'event') }
+ <div class="twocol">${field(t('Dato','Date','تاریخ'),'date','date','',true,'min="'+today()+'"')+field(t('Start','Start','شروع'),'start','time')}</div>
+ <div class="twocol">${field(t('Timer','Hours','ساعت'),'duration','number',3,true,'min="1" max="72"')+field(t('Gjester','Guests','مهمان'),'guests','number',40,true,'min="1" max="100000"')}</div>
+ ${field(t('Sted','Location','آدرس'),'location')+field(t('Navn','Name','نام'),'name')+field(t('E-post','Email','ایمیل'),'email','email')+field(t('Telefon','Phone','تلفن'),'phone','tel','',false)+notesField()}
+ ${submitButton(config.live?t('Send forespørsel','Send request','ارسال درخواست'):t('Se prøveforespørsel','Review test booking','پیش‌نمایش درخواست'))}</form>`,'sheetbody');
+ let id=uid();
+ formHandler('#booking',async d=>{if(config.live)await rpc('book',{...d,id});modal(`<h3>${config.live?t('Forespørsel sendt','Request sent','درخواست ارسال شد'):t('Kun forhåndsvisning','Preview only','فقط پیش‌نمایش')}</h3><p>${truckName(d.truck)} · ${esc(d.event)}</p><p>${esc(d.location)} · ${dateStr(d.date)} · ${d.start}</p><p>${config.live?t('Avventer bekreftelse.','Awaiting confirmation.','منتظر تأیید.'):t('Ikke sendt.','Not submitted.','ارسال نشده است.')}</p>${button('close','OK','btn dark')}`,'sheetbody')})
+}
+function formHandler(selector,cb){
+ const form=$(selector);form.onsubmit=async e=>{e.preventDefault();let btn=form.querySelector('button:not([type=button])');if(btn.disabled)return;btn.disabled=true;try{await cb(Object.fromEntries(new FormData(form)),form)}catch(e){form.querySelector('.err').textContent=e.friendly||errorMsg()}finally{btn.disabled=false}}
+}
+const go=s=>{if(location.hash==='#'+s)route();else location.hash=s};
+function setLang(){document.documentElement.lang=lang;document.documentElement.dir=lang==='fa'?'rtl':'ltr'}
+function replaceLang(l){lang=l;put('lang',lang);close();route(true)}
+function publicRoute(hash,stay){
+ if(['taco','crepe'].includes(hash)){truck=tab=hash}
+ if(hash.startsWith('menu-'))tab=hash==='menu-crepe'?'crepe':'taco';
+ active='shop';shop();
+ if(!stay){let id=hash.startsWith('menu')?'menu':hash;
+ if(['menu','book','locations'].includes(id))document.getElementById(id)?.scrollIntoView({behavior:'instant'});else window.scrollTo({top:0,behavior:'instant'})}
+ if(hash==='booking')booking()
+}
+async function route(stay=false){
+ close();setLang();const hash=location.hash.slice(1)||'home';active=hash;
+ if(!['kitchen','display'].includes(hash))exitFocus();
+ if(!stay&&active!=='shop')window.scrollTo({top:0,behavior:'instant'});
+ document.body.className=['manage','kitchen','display','order'].includes(hash)?hash:'';
+ if(!['manage','kitchen','display','order'].includes(hash)){publicRoute(hash,stay);return}
+ app.innerHTML=`<div class="loading">${logo()}<p>${t('Laster …','Loading …','در حال بارگذاری…')}</p></div>`;
+ try{await catalog();if(active!==hash)return;
+ if(hash==='order')await track();
+ if(hash==='manage')await manage();
+ if(hash==='kitchen')await kitchen();
+ if(hash==='display')await display()
+ }catch(e){if(active===hash)app.innerHTML=`<div class="receipt">${logo()}<p>${errorMsg()}</p>${button('retry',t('Prøv igjen','Retry','دوباره تلاش کنید'),'btn dark')}<a class="textlink" href="#home">${t('Hjem','Home','خانه')}</a></div>`}
+}
+async function action(cmd,b){let [k,v,x]=cmd.split(':');
+ switch(k){
+ case 'retry':return route();
+ case 'switch':return changeTruck();
+ case 'taco':case 'crepe':return changeTruck(k);
+ case 'nav':$('#small').hidden=!$('#small').hidden;return;
+ case 'tab':tab=v;$('#menu').outerHTML=menuHTML();return;
+ case 'dish':return dish(v);
+ case 'close':return close();
+ case 'q':qty=Math.max(1,Math.min(20,qty+Number(v)));$('.stepper strong').textContent=qty;$('#extra').onchange();return;
+ case 'add':return addCart(v,$('#extra').checked);
+ case 'replace':return addCart(v,!!Number(x),true);
+ case 'cart':return cartView();
+ case 'less':case 'more':cart[v].qty=Math.min(20,cart[v].qty+(k==='less'?-1:1));cart=cart.filter(i=>i.qty);saveCart();return cartView();
+ case 'continue':close();return go('menu-'+cart[0].truck);
+ case 'place':return place(b);
+ case 'booking':return booking();
+ default:return await managementAction(k,v,x,b)
+ }
+}
+document.addEventListener('click',e=>{
+ const a=e.target.closest('a[href^="#"]');if(a){if($('#small'))$('#small').hidden=true;if(a.hash===location.hash){e.preventDefault();route()}return}
+ let b=e.target.closest('[data-do]');if(!b)return;
+ action(b.dataset.do,b).catch(e=>{let m=e.friendly||errorMsg();if(sheet.open){let err=sheet.querySelector('.err');if(!err){err=document.createElement('p');err.className='err';sheet.append(err)}err.textContent=m}else say(m)})
+});
+document.addEventListener('change',e=>{if(e.target.matches('[data-lang]'))replaceLang(e.target.value)});
+sheet.addEventListener('click',e=>{if(e.target===sheet){let r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}});
+window.addEventListener('hashchange',()=>route());
