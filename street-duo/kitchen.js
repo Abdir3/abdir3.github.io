@@ -109,7 +109,7 @@ for(const words of ['twenty thirty forty fifty sixty seventy eighty ninety','tju
 'tjue tretti førti femti seksti sytti åtti nitti'.split(' ').forEach((w,i)=>'en to tre fire fem seks sju åtte ni'.split(' ').forEach((u,j)=>spokenNumbers.set(w+u,21+i*10+j)));
 function numberWords(text){
  const a=digits(text).replace(/(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-/gi,'$1 ').split(/\s+/),out=[];
- const nb=/\b(legg|til|ventetid|vogn|endre|sett|hundre|rett|utsolgt|fjern|maskin|og|ordremodus|pris|forrige|åpne)\b/i.test(text);
+ const nb=/\b(legg|til|meny|ventetid|vogn|endre|sett|hundre|rett|utsolgt|fjern|maskin|og|ordremodus|pris|forrige|åpne)\b/i.test(text);
  const read=i=>{
   const w=fold(a[i]||'');
   if(w==='hundre'||w==='hundred')return 100;
@@ -173,7 +173,7 @@ function voiceParts(text){
  const list=[];
  for(let line of plain.split(/[\n;؛،,]+|[.!?؟]+(?:\s+|$)|\s+(?:and then|og så|و بعدش|و بعد|سپس|then|deretter)\s+/iu)){
   line=numberWords(trimWords(line.replace(/^(?:یه |یک )(?=ماشین|غذا|فود)/u,'').replace(/ به اسم /gu,' به نام ').replace(/ (بکن|بده لطفا|کن لطفا)$/u,' کن').replace(/ (یه |یک )?(غذا|غذای|ماشین) (?:به نام )?/gu,' $2 ')));
-  const chunks=line.split(/\s+(?:and|og|و)\s+(?=(?:add|create|remove|delete|rename|move|change|mark|set|hide|show|publish|pause|resume|restore|open|legg|fjern|endre|flytt|skjul|publiser|åpne|sett|ventetid|order mode|ordremodus|wait time)\s|(?:ماشین|غذای|غذا|قیمت|زمان|حالت|توقف|حذف|اضافه|نام|انتشار|ویرایش|بازگردانی)\s|[^,;]+?(?:sold out|available|utsolgt|tilgjengelig|تمام شد|ناموجود|موجود شد)\s*$)/iu);
+  const chunks=line.split(/\s+(?:and|og|و)\s+(?=(?:add|create|remove|delete|rename|move|change|mark|set|hide|show|publish|pause|resume|restore|open|legg|opprett|lag|fjern|endre|flytt|skjul|publiser|åpne|sett|ventetid|order mode|ordremodus|wait time)\s|(?:ماشین|غذای|غذا|منوی|قیمت|زمان|حالت|توقف|حذف|اضافه|نام|انتشار|ویرایش|بازگردانی)\s|[^,;]+?(?:sold out|available|utsolgt|tilgjengelig|تمام شد|ناموجود|موجود شد)\s*$)/iu);
   list.push(...chunks.filter(Boolean))
  }
  return list
@@ -261,6 +261,25 @@ function proposeCommand(raw,plan){
   if(!hide&&!v.name)fail('name');
   v.draft=hide;return alterFleet((hide?t('Skjul','Hide','پنهان کردن'):t('Publiser','Publish','انتشار'))+' · '+name,hide)
  }
+ // A single menu request can list several named and priced dishes.
+ if((m=line.match(/^(?:add|create) (?:a |the )?(?:new )?menu (?:for|to) (.+?) (?:with|including) (.+)$/iu))||
+    (m=line.match(/^(?:legg til|opprett|lag) (?:en )?(?:ny )?meny (?:til|for|på) (.+?) med (.+)$/iu))||
+    (m=line.match(/^(?:برای )?منوی (.+?) با (.+?) (?:اضافه کن|بساز|ایجاد کن)$/u))){
+  const v=vehicle(m[1]);
+  for(const entry of m[2].split(/\s+(?:and|og|و)\s+/iu)){
+   const item=entry.match(/^(.+?) (?:(?:for|til|با قیمت|به قیمت|قیمت) )?(\d+)(?:\s*(?:kroner|kronor|kr|nok|sek|کرون|کرونی))?$/iu);
+   if(!item)fail('price');
+   appendDish(v,item[1],item[2])
+  }
+  return
+ }
+ function appendDish(v,label,n){
+  const name=dishText(label);
+  if(!name||!keyOf(name)||name.length>70||plan.next.menu.some(p=>!p.hidden&&p.truck===v.id&&keyOf(nameOf(p))===keyOf(name)))fail('name');
+  const p={id:uid(),title:name,price:amount(n),truck:v.id};
+  plan.next.menu.push(p);
+  editFood(p,addDishLabel()+' · '+name+' · '+money(p.price)+' · '+displayTruck(v))
+ }
 
  if((m=line.match(/^(?:add|create|legg til|opprett|افزودن|اضافه کن) (?:a |en )?(?:new |ny )?(?:(?:menu item|menu|dish|rett|menyrett|غذای|غذا) )?(.+)$/iu))||
     (m=line.match(/^(?:یک |یه )?(?:غذای |غذا |آیتم )?(.+?) (?:را |رو )?(?:به منو )?اضافه کن$/u))){
@@ -272,11 +291,7 @@ function proposeCommand(raw,plan){
   const pair=value.match(/^(.+?) (?:to|on|for|at|på|til|hos|به|برای|در) (?:the menu of |the menu for |the |menyen til |menyen på |منوی? )?(.+)$/iu);
   const v=pair?vehicle(pair[2]):plan.vehicles.find(v=>v.id===(plan.menuTruck||menuTruck)&&!v.archived);
   if(!v)fail('truck');
-  const name=dishText(pair?pair[1]:value);
-  if(!name||!keyOf(name)||name.length>70||plan.next.menu.some(p=>!p.hidden&&p.truck===v.id&&keyOf(nameOf(p))===keyOf(name)))fail('name');
-  const p={id:uid(),title:name,price:amount(price[1]),truck:v.id};
-  plan.next.menu.push(p);
-  return editFood(p,addDishLabel()+' · '+name+' · '+money(p.price)+' · '+displayTruck(v))
+  return appendDish(v,pair?pair[1]:value,price[1])
  }
  if((m=line.match(/^(?:rename (?:dish |menu item )?|endre navn på (?:rett )?|نام غذای |اسم غذای )(.+?) (?:to|til|را به|رو به|به) (.+?)(?: تغییر بده| کن)?$/iu))){
   const p=food(m[1]),name=trimWords(m[2]),old=nameOf(p);
@@ -324,15 +339,18 @@ function parseVoice(){
   catch(e){plan.errors.push(line+' — '+(e.friendly||voiceErrors().unknown))}
  }
  const ready=pending.length&&!plan.errors.length;
+ const confirmWord=({'fa-IR':'تأیید','nb-NO':'bekreft','en-US':'confirm'})[voiceLang]||'تأیید';
+ const hint=t('Trykk på mikrofonen og si','Tap the mic and say','میکروفن را بزنید و بگویید');
  $('#proposed').innerHTML=`${pending.length?`<ol class="changes">${pending.map(p=>`<li class="${p.destructive?'danger':''}"><bdi>${esc(p.label)}</bdi></li>`).join('')}</ol>`:''}
  ${plan.errors.map(err=>`<div class="notice" dir="auto">${esc(err)}</div>`).join('')}
- ${ready?button('confirmvoice',ic('check')+t('Bekreft endringer','Confirm changes','تأیید تغییرات'),'btn dark full'):!lines.length?`<p>${t('Skriv eller si en kommando.','Type or speak a command.','دستور را بنویسید یا بگویید.')}</p>`:''}`;
+ ${ready?button('confirmvoice',ic('check')+t('Bekreft endringer','Confirm changes','تأیید تغییرات'),'btn dark full')+`<small class="say-confirm">${hint} «<bdi>${confirmWord}</bdi>»</small>`:!lines.length?`<p>${t('Skriv eller si en kommando.','Type or speak a command.','دستور را بنویسید یا بگویید.')}</p>`:''}`;
  if(!ready)pending=[]
 }
 async function confirmVoice(){
  const plan=voiceDraft;
  if(voiceBusy||!pending.length||!plan||plan.errors.length)return;
  if(active!==plan.area||role!==plan.role||config!==plan.base||plan.rev!==rev)throw problem(stale());
+ stopSpeech();
  const jobs=pending;
  voiceBusy=true;
  try{
@@ -340,7 +358,8 @@ async function confirmVoice(){
    const removed=plan.vehicles.filter(v=>v.archived&&!truckBy(v.id)?.archived);
    if(removed.length){
     const current=await rpc('queue',{device});
-    if(current.some(o=>o.status<3&&removed.some(v=>v.id===o.truck)))throw problem(voiceErrors().active)
+    if(current.some(o=>o.status<3&&removed.some(v=>v.id===o.truck)))throw problem(voiceErrors().active);
+    if(voiceDraft!==plan||config!==plan.base||active!==plan.area||plan.role!==role||plan.rev!==rev)throw problem(stale())
    }
    const prior=[section,menuTruck];
    if(plan.section)section=plan.section;
@@ -361,9 +380,9 @@ function speechExamples(){
   'nb-NO':['Ordre 104 er klar','Ordre 104 hentet','Ventetid 15 minutter','Birria utsolgt','Stopp Taco','Gjenoppta Taco'],
   'en-US':['Order 104 is ready','Order 104 collected','Wait time 15 minutes','Birria sold out','Pause Taco','Resume Taco']
  }:{
-  'fa-IR':['ماشین پیتزا اضافه کن و غذای مارگاریتا را به ماشین پیتزا با قیمت ۱۲۹ کرون اضافه کن','نام ماشین ۴ را به پیتزا تغییر بده','ماشین پیتزا را منتشر کن','ماشین پیتزا را حذف کن','ماشین پیتزا را بازیابی کن','قیمت بیریا را به ۱۵۹ تغییر بده','غذای بیریا را به مک منتقل کن','غذای بیریا را حذف کن','عکس بیریا','زمان انتظار ۲۵ دقیقه و بیریا تمام شد','توقف تاکو','حالت سفارش تاکو','بازار جدید','رزرو جدید'],
-  'nb-NO':['Legg til vogn Pizza og legg til rett Margherita på Pizza for 129','Endre navn på vogn 4 til Pizza','Publiser vogn Pizza','Fjern vogn Pizza','Gjenopprett vogn Pizza','Sett prisen på Birria til 159','Flytt Birria til Mac & Cheese','Fjern rett Birria','Bytt bilde på Birria','Ventetid 25 minutter og Birria utsolgt','Stopp Taco','Ordremodus Taco','Nytt marked','Ny booking'],
-  'en-US':['Add truck Pizza and add dish Margherita to Pizza for 129','Rename truck 4 to Pizza','Publish truck Pizza','Remove truck Pizza','Restore truck Pizza','Set Birria to 159','Move Birria to Mac and Cheese','Remove dish Birria','Photo for Birria','Wait time 25 minutes and Birria sold out','Pause Taco','Order mode Taco','Add market','Add booking']
+  'fa-IR':['ماشین پیتزا اضافه کن و غذای مارگاریتا را به ماشین پیتزا با قیمت ۱۲۹ کرون اضافه کن','نام ماشین ۴ را به پیتزا تغییر بده','ماشین پیتزا را منتشر کن','ماشین پیتزا را حذف کن','ماشین پیتزا را بازیابی کن','قیمت بیریا را به ۱۵۹ تغییر بده','غذای بیریا را به مک منتقل کن','غذای بیریا را حذف کن','عکس بیریا','زمان انتظار ۲۵ دقیقه و بیریا تمام شد','توقف تاکو','حالت سفارش تاکو','بازار جدید','رزرو جدید','منوی مک با کلاسیک ۱۲۹ کرون و تند ۱۴۹ کرون اضافه کن','توضیحات بیریا را به گوشت و پنیر تغییر بده','توقف همه','بازگردانی'],
+  'nb-NO':['Legg til vogn Pizza og legg til rett Margherita på Pizza for 129','Endre navn på vogn 4 til Pizza','Publiser vogn Pizza','Fjern vogn Pizza','Gjenopprett vogn Pizza','Sett prisen på Birria til 159','Flytt Birria til Mac & Cheese','Fjern rett Birria','Bytt bilde på Birria','Ventetid 25 minutter og Birria utsolgt','Stopp Taco','Ordremodus Taco','Nytt marked','Ny booking','Lag meny for Mac & Cheese med Classic 129 og Spicy 149','Sett beskrivelse på Birria til Oksekjøtt og ost','Stopp alle','Angre'],
+  'en-US':['Add truck Pizza and add dish Margherita to Pizza for 129','Rename truck 4 to Pizza','Publish truck Pizza','Remove truck Pizza','Restore truck Pizza','Set Birria to 159','Move Birria to Mac and Cheese','Remove dish Birria','Photo for Birria','Wait time 25 minutes and Birria sold out','Pause Taco','Order mode Taco','Add market','Add booking','Add menu for Mac and Cheese with Classic 129 and Spicy 149','Set description of Birria to Beef and cheese','Pause all','Undo']
  };
  return sets[voiceLang]||sets['fa-IR']
 }

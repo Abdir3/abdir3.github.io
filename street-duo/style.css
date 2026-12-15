@@ -75,7 +75,7 @@ label.checkline{display:flex;align-items:center;gap:12px;padding-block:12px}inpu
 .mast .tools{gap:clamp(18px,2.25vw,42px)}
 .mast .language:before{content:"";height:20px;border-inline-start:var(--hair);margin-inline-end:clamp(16px,1.9vw,30px)}
 .mast .tools select,.footlinks select{color:#111}
-.cartlink,.transport,.under,.peach,.calls,.footlinks,.eyeline,
+.cartlink,.transport,.under,.peach,.calls,.footlinks,.eyeline{display:flex;align-items:center;justify-content:center}
 .cartlink,.transport{border:1px solid #3619235e;background:#ffe692a8;transition:.25s ease;backdrop-filter:blur(9px);color:var(--ink)}
 .cartlink{background:var(--ink);color:white;min-height:45px;padding:0 21px;gap:10px;white-space:nowrap;font-weight:650;border-radius:13px;box-shadow:inset 0 1px #ffffff0f}
 .mast .cartlink:hover{background:#e00050;color:white}.cartlink b{border-radius:20px;min-width:21px;line-height:21px;background:var(--warm);color:white}
@@ -318,11 +318,11 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .dish.no-photo{display:grid;place-items:center;background:linear-gradient(130deg,#fff2bf,#ffe6bd);color:#815237}
 /* One truck at a time. Both the menu and the 3D model share this selection. */
 .menu .sectionrow{flex-wrap:nowrap;align-items:center;gap:clamp(12px,2vw,30px);margin-bottom:clamp(22px,2.2vw,40px)}
-.menu-heading{min-width:0}
+.menu-heading{min-width:0;flex:1 1 auto}
 .menu-heading .eyeline{gap:12px;font-variant-numeric:tabular-nums}
 .menu-heading .eyeline span{background:currentColor;width:25px;opacity:.6}
 .menu-heading bdi{letter-spacing:.06em;font-size:.95em}
-#menu-heading{display:block;width:fit-content;overflow-wrap:anywhere;max-width:100%;padding-inline-end:.08em;font-size:clamp(44px,5.4vw,98px);margin-block:.1em 0;line-height:1.1;padding-block-end:.08em}
+#menu-heading{display:block;width:auto;overflow-wrap:anywhere;max-width:100%;padding-inline-end:.08em;font-size:clamp(44px,5.4vw,98px);margin-block:.1em 0;line-height:1.1;padding-block-end:.08em}
 #menu-heading.long-title{font-size:clamp(30px,3.6vw,64px);letter-spacing:-.05em;text-wrap:balance}
 html[lang=fa] #menu-heading{line-height:1.35;letter-spacing:0}
 .truck-control,.truck-step,.truck-trigger,.more-dishes,.model-choices{display:flex;align-items:center;justify-content:center}
@@ -374,6 +374,7 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 }
 @media(max-width:760px){
  .menu .sectionrow{align-items:flex-start;gap:14px}
+ .menu-heading{flex:0 1 auto;width:100%}
  #menu-heading{font-size:clamp(38px,9vw,54px)}
  #menu-heading.long-title{font-size:clamp(30px,7.2vw,42px)}
  .truck-control{gap:8px}
@@ -425,3 +426,5 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 .voicepanel li.danger{background:#ffe0d7;color:#892100}
 .voicepanel .notice{margin-block:12px;font-size:.96rem}
 .voicepanel .err:empty{display:none}
+.say-confirm{display:block;text-align:center;margin:10px auto 0;font-size:.87rem;font-weight:550;color:#5a443b}
+.voicepanel .btn{min-height:46px}
