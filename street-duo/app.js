@@ -18,7 +18,7 @@ const details={
  lemon:[['Citron','Citron','لیمو'],['Klassisk fransk crêpe med smør, sukker og fersk sitron.','A French classic with butter, sugar and fresh lemon.','کرپ فرانسوی با کره، شکر و لیموی تازه.'],['Hvete, melk, egg','Wheat, milk, eggs','گندم، شیر، تخم مرغ']]
 };
 let config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:false},rev=0,role=null,online=false,truck='taco',tab='taco',desk={records:[],sales:[]},queue=[],active='',polling=false,refreshing,notifier,qty=1,mode='both',preview=false;
-const nameOf=p=>p.title||t(...(details[p.id]?.[0]||['–'])), descOf=p=>p.description||t(...(details[p.id]?.[1]||[''])), allergens=p=>p.allergens||t(...(details[p.id]?.[2]||['–'])),itemBy=id=>config.menu.find(p=>p.id===id);
+const nameOf=p=>p.title||t(...(details[p.id]?.[0]||['–'])), descOf=p=>p.description||t(...(details[p.id]?.[1]||[''])), allergens=p=>p.allergens||t(...(details[p.id]?.[2]||['Spør oss','Ask us','از ما بپرسید'])),itemBy=id=>config.menu.find(p=>p.id===id);
 const defaultFleet=[
  {id:'taco',name:'Taco Truck',paint:'aqua'},
  {id:'crepe',name:'Crêpe Truck',paint:'pink'},
@@ -234,10 +234,74 @@ const photo=p=>{
  let i=menu0.findIndex(d=>d.id===p.id);return i>=0&&!p.noPhoto?`<div class="dish" style="background-position:${i%3*50}% ${i<3?0:100}%" role="img" aria-label="${esc(nameOf(p))}"></div>`:`<div class="dish newpic no-photo" aria-hidden="true">${ic('fork',32)}</div>`};
 const sectionTitle=(s)=>`<h2>${s}</h2>`;
 const sold=()=>t('Utsolgt','Sold out','تمام شده');
+
+let expandedTruck='';
+const featuredCount=3;
+const dishesFor=id=>listed(id)?config.menu.filter(p=>p.truck===id&&!p.hidden):[];
+const allTrucksLabel=()=>t('Alle vogner','All trucks','همهٔ ماشین‌ها');
+const chooseTruckLabel=()=>t('Velg en vogn','Choose a truck','انتخاب ماشین');
+const upcoming=()=>t('Meny kommer snart','Menu coming soon','منو به‌زودی آماده می‌شود');
+const currentPaint=id=>paintColors[truckPaint(id)];
+function miniature(id){
+ const i=Object.keys(paintColors).indexOf(truckPaint(id));
+ return `<span class="truck-mini" aria-hidden="true" style="background-position:${i%3*50}% ${i<3?0:100}%"></span>`
+}
+function truckControl(origin,id){
+ const list=fleet(true),at=list.findIndex(v=>v.id===id);
+ if(list.length<2)return origin==='menu'?'':`<bdi class="single-model">${esc(truckName(id))}</bdi>`;
+ const stepping=(delta,dir)=>{
+  const v=list[(at+delta+list.length)%list.length];
+  const label=delta>0?t('Neste vogn','Next truck','ماشین بعدی'):t('Forrige vogn','Previous truck','ماشین قبلی');
+  return iconBtn('choose:'+origin+':'+v.id,dir,label+' · '+truckName(v.id),'truck-step '+dir)
+ };
+ const label=origin==='menu'?allTrucksLabel():truckName(id);
+ return `<div class="truck-control" data-area="${origin}" role="group" aria-label="${chooseTruckLabel()}">
+ ${stepping(-1,'prev')}
+ ${button('browse:'+origin,(origin==='menu'?miniature(id):`<i style="background:${currentPaint(id)}"></i>`)+`<bdi>${esc(label)}</bdi>`+ic('down',18),'truck-trigger','aria-haspopup="dialog"')}
+ ${stepping(1,'next')}</div>`
+}
+function truckPicker(origin){
+ const list=fleet(true);
+ modal(`<div class="picker-top"><h3 id="choose-title">${chooseTruckLabel()}</h3></div><div class="picker-grid">${list.map(v=>{
+  const items=dishesFor(v.id),n=items.length,active=v.id===truck;
+  const desc=config.pause.includes(v.id)?t('På pause','Paused','متوقف'):!n?upcoming():items.every(p=>p.sold)?sold():n.toLocaleString(locale())+' '+t(n===1?'rett':'retter',n===1?'dish':'dishes','غذا');
+  return `<button class="truck-choice" type="button" data-do="choose:${origin}:${esc(v.id)}" aria-pressed="${active}" style="--paint:${currentPaint(v.id)}">
+  ${active?`<span class="picked">${ic('check',16)}</span>`:''}
+  ${miniature(v.id)}<bdi>${esc(truckName(v.id))}</bdi><small>${desc}</small></button>`
+ }).join('')}</div>`,'fleet-picker');
+ sheet.setAttribute('aria-labelledby','choose-title');
+ sheet.addEventListener('close',()=>sheet.removeAttribute('aria-labelledby'),{once:true});
+ sheet.querySelector('[aria-pressed=true]')?.focus()
+}
+function dishCard(p){
+ return `<button class="food" data-do="dish:${esc(p.id)}">${photo(p)}<div class="foodinfo"><h3 dir="auto">${esc(nameOf(p))}</h3><p dir="auto">${esc(descOf(p))}</p><strong>${p.sold?sold():money(p.price)}</strong><span class="circle">${ic(p.sold?'minus':'plus')}</span></div></button>`
+}
 function menuHTML(){
- return `<section class="wrap menu" id="menu"><div class="sectionrow"><div><div class="eyeline"><i></i>${t('Meny','Menu','منو')}</div>${sectionTitle(t('Fra kjøkkenet.','From the kitchen.','از آشپزخانه.'))}</div><div class="switches">${fleet(true).map(({id:s})=>button('tab:'+s,esc(menuName(s)),'pill '+(tab===s?'active':''),'aria-pressed="'+(tab===s)+'"')).join('')}</div></div>
- <div class="cards">${config.menu.filter(p=>p.truck===tab&&listed(tab)&&!p.hidden).map(p=>`<button class="food" data-do="dish:${esc(p.id)}">${photo(p)}<div class="foodinfo"><h3>${esc(nameOf(p))}</h3><p>${esc(descOf(p))}</p><strong>${p.sold?sold():money(p.price)}</strong><span class="circle">${ic(p.sold?'minus':'plus')}</span></div></button>`).join('')||t('Menyen er ikke tilgjengelig ennå.','Menu coming soon.','منو به‌زودی آماده می‌شود.')}</div>
+ const list=fleet(true),items=dishesFor(tab),many=items.length>featuredCount,showAll=many&&expandedTruck===tab;
+ const position=list.findIndex(v=>v.id===tab)+1;
+ const number=n=>n.toLocaleString(locale(),{minimumIntegerDigits:2});
+ const title=position?menuName(tab):t('Meny','Menu','منو');
+ const more=showAll?t('Vis færre','Show less','نمایش کمتر'):t('Se hele menyen','View full menu','نمایش کل منو')+' ('+items.length.toLocaleString(locale())+')';
+ return `<section class="wrap menu" id="menu" aria-labelledby="menu-heading"><div class="sectionrow">
+ <div class="menu-heading"><div class="eyeline"><i></i>${t('Meny','Menu','منو')}${list.length>1?`<span></span><bdi dir="ltr">${number(position)} / ${number(list.length)}</bdi>`:''}</div>
+ <h2 id="menu-heading" dir="auto" aria-live="polite" class="${title.length>20?'long-title':''}">${esc(title)}</h2></div>
+ ${truckControl('menu',tab)}</div>
+ <div class="cards" id="menu-dishes">${(showAll?items:items.slice(0,featuredCount)).map(dishCard).join('')||`<p class="soon">${upcoming()}</p>`}</div>
+ ${many?button('moreDishes',more+ic('down',18),'more-dishes','aria-controls="menu-dishes" aria-expanded="'+showAll+'"'):''}
  <small class="caption">${preview&&!role?'<a class="preview-back" href="#manage">'+ic('prev',16)+management()+'</a>':''}${config.live?t('Si fra om allergier før du bestiller.','Tell us about allergies before ordering.','پیش از سفارش دربارهٔ حساسیت‌ها بپرسید.'):t('Prøvemeny · Eksempelpriser og illustrasjonsbilder. Ingen ekte kjøp.','Test menu · Sample prices and illustrative photos. No real purchases.','منوی آزمایشی با قیمت و تصویر نمونه. خرید واقعی انجام نمی‌شود.')}</small></section>`
+}
+function toggleDishes(){
+ const expand=expandedTruck!==tab;
+ expandedTruck=expand?tab:'';
+ $('#menu').outerHTML=menuHTML();
+ if(expand){
+  const first=$$('#menu-dishes .food')[featuredCount];
+  first?.focus({preventScroll:true});
+  first?.scrollIntoView({block:'nearest',behavior:stopped?'instant':'smooth'})
+ }else{
+  $('#menu').scrollIntoView({block:'start',behavior:stopped?'instant':'smooth'});
+  $('#menu .more-dishes')?.focus({preventScroll:true})
+ }
 }
 const management=()=>t('Drift','Management','مدیریت');
 function stops(){
@@ -251,12 +315,12 @@ function showroom(){
  return `<section id="trucks" class="wrap showroom"><div class="invite">
  <div class="eyeline"><i></i>${t('Vognene','Our trucks','ماشین‌ها')}</div>
  <h2>${t('Coco på hjul.','Coco on wheels.','کوکو روی چرخ‌ها.')}</h2>
- <div class="switches">${fleet(true).map(({id:s})=>button('model:'+s,esc(truckName(s)),'marktab','aria-pressed="'+(s===truck)+'"')).join('')}</div>
+
  <p>${t('Bryllup, bursdag eller firmafest? Vi kommer med én eller flere vogner og lager maten på stedet.','Wedding, birthday or office party? Book one or more trucks and we’ll cook on the spot.','عروسی، تولد یا جشن شرکت؟ یک یا چند ماشین را رزرو کنید تا همان‌جا برایتان غذا بپزیم.')}</p>
  <div class="calls">${button('booking',bookLabel()+ic('upRight',18),'peach')}<a class="under" id="truckmenu" href="#menu-${truck}">${menuLabel()}</a></div>
  </div><div class="exhibit">
  <div id="orbit" tabindex="0" role="group" aria-label="${t('Matvogn i 3D. Bruk piltastene for å rotere.','3D truck. Use arrow keys to rotate.','ماشین سه بعدی. با کلیدهای جهت‌دار بچرخانید.')}"><img loading="lazy" src="${truckPoster(truck)}" alt="${esc(truckName(truck))}"></div>
- <div class="orbitbar" dir="ltr">${iconBtn('spin:left','prev',t('Roter til venstre','Rotate left','چرخش به چپ'),'transport')}<span>${ic('turn',22)} ${t('Dra for å rotere','Drag to rotate','برای چرخاندن بکشید')}</span>${iconBtn('spin:right','next',t('Roter til høyre','Rotate right','چرخش به راست'),'transport')}</div>
+ <div class="model-choices">${truckControl('model',truck)}</div>
  </div></section>`
 }
 let viewer;
@@ -273,26 +337,45 @@ function mountTruck(){
    viewer=m.show(host,truckPaint(truck),!stopped);
   }catch(err){
    if(!gone){
-    host.removeAttribute('tabindex');host.removeAttribute('aria-label');$('.orbitbar').hidden=true;
+    host.removeAttribute('tabindex');host.removeAttribute('aria-label');
    }
   }
  },{rootMargin:'280px'});obs.observe(host);
  return ()=>{gone=true;obs.disconnect();viewer?.dispose();viewer=null}
 }
-function changeTruck(s){
- if(!listed(s))return;
- truck=s;tab=s;
- $$('.marktab').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.do==='model:'+s)));
- const pic=$('#orbit img');if(pic){pic.src=truckPoster(s);pic.alt=truckName(s)}
- $('#truckmenu').href='#menu-'+truck;viewer?.paint(truckPaint(s));
- $('#menu').outerHTML=menuHTML()
+function updateModel(){
+ const link=$('#truckmenu');if(!link)return;
+ const controls=$('.model-choices');
+ controls.innerHTML=truckControl('model',truck);
+ const pic=$('#orbit img');
+ if(pic){pic.src=truckPoster(truck);pic.alt=truckName(truck)}
+ link.href='#menu-'+truck;
+ viewer?.paint(truckPaint(truck))
+}
+function changeTruck(id,origin='menu',from){
+ if(!listed(id))return;
+ const focus=from?.classList.contains('truck-step')?(from.classList.contains('prev')?'.prev':'.next'):'.truck-trigger';
+ if(sheet.open)close();
+ if(truck!==id||tab!==id){
+  const anchor=origin==='model'?$('#trucks'):$('#menu');
+  const before=anchor.getBoundingClientRect().top;
+  truck=tab=id;expandedTruck='';
+  $('#menu').outerHTML=menuHTML();updateModel();
+  const after=$(origin==='model'?'#trucks':'#menu').getBoundingClientRect().top;
+  if(Math.abs(after-before)>1)window.scrollBy({top:after-before,behavior:'instant'});
+  if(!stopped)$('#menu').classList.add('new-menu');
+  history.replaceState(null,'',origin==='menu'?'#menu-'+id:'#trucks')
+ }
+ $('[data-area="'+origin+'"] '+focus)?.focus({preventScroll:true})
 }
 function shop(){
  if(!listed(truck))truck=tab=fleet(true)[0]?.id||'';
  if(!listed(tab))tab=truck;
  const fleetKey=JSON.stringify(fleet(true));
  if($('.opening')&&app.dataset.language===lang&&app.dataset.fleet===fleetKey){
-  $('#menu').outerHTML=menuHTML();$('#locations').outerHTML=stops();return
+  $('#menu').outerHTML=menuHTML();$('#locations').outerHTML=stops();
+  if($('#truckmenu')?.getAttribute('href')!=='#menu-'+truck)updateModel();
+  return
  }
  shutScene();app.dataset.language=lang;app.dataset.fleet=fleetKey;
  app.innerHTML=header()+hero()+'<div class="afterglow">'+menuHTML()+(truck?showroom():'')+stops()+footer()+'</div>'+(receipt?`<a class="btn dark tracker" href="#order">${ic('bag')} #${receipt.num} · ${t('Følg ordre','Track order','پیگیری')}</a>`:'');
@@ -381,8 +464,8 @@ function publicRoute(hash,stay){
  if(!get('receipt',null))receipt=null;
  if(listed(hash))truck=tab=hash;
  if(hash.startsWith('menu-')&&listed(hash.slice(5)))truck=tab=hash.slice(5);
+ if(!stay&&hash==='home')expandedTruck='';
  active='shop';let initial=!$('.opening');shop();
- if((listed(hash)||hash.startsWith('menu-'))&&!initial)changeTruck(truck)
  if(!stay){
   const id=hash.startsWith('menu')?'menu':hash;
   const target=['menu','trucks','locations'].includes(id)?id:'home';
@@ -408,11 +491,11 @@ async function route(stay=false){
 async function action(cmd,b){let [k,v,x]=cmd.split(':');
  switch(k){
  case 'retry':return route();
- case 'spin':return viewer?.spin(v==='left'?-1:1);
- case 'model':return changeTruck(v);
+ case 'browse':return truckPicker(v);
+ case 'choose':return changeTruck(x,v,b);
+ case 'moreDishes':return toggleDishes();
  case 'taco':case 'crepe':return changeTruck(k);
  case 'nav':$('#small').hidden=!$('#small').hidden;return;
- case 'tab':changeTruck(v);$('#menu .pill.active')?.focus({preventScroll:true});return;
  case 'dish':return dish(v);
  case 'close':return close();
  case 'q':qty=Math.max(1,Math.min(20,qty+Number(v)));$('.stepper strong').textContent=qty;$('#extra').onchange();return;
@@ -431,7 +514,14 @@ document.addEventListener('click',e=>{
  let b=e.target.closest('[data-do]');if(!b)return;
  action(b.dataset.do,b).catch(e=>{let m=e.friendly||errorMsg();if(sheet.open){let err=sheet.querySelector('.err');if(!err){err=document.createElement('p');err.className='err';sheet.append(err)}err.textContent=m}else say(m)})
 });
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#small'))$('#small').hidden=true});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&$('#small'))$('#small').hidden=true;
+ const control=e.target.closest?.('.truck-control');
+ if(control&&['ArrowLeft','ArrowRight'].includes(e.key)){
+  e.preventDefault();
+  control.querySelector((e.key==='ArrowRight')!==(lang==='fa')?'.next':'.prev')?.click()
+ }
+});
 document.addEventListener('change',e=>{if(e.target.matches('[data-lang]'))replaceLang(e.target.value)});
 sheet.addEventListener('click',e=>{if(e.target===sheet){let r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}});
 window.addEventListener('hashchange',()=>route());

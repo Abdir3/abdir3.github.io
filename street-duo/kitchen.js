@@ -94,67 +94,333 @@ async function display(){
  app.innerHTML=`<div class="kbar">${logo()}<div class="flex">${config.live?'':t('Test','Test','آزمایشی')}${langSelect()}${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton')}${iconBtn('home','close',t('Tilbake','Back','بازگشت'),'kbutton')}</div></div>
  <div class="pickup" data-ready="${ready}">${[1,2].map(s=>`<section><h2>${statusName(s)}</h2><div>${board.filter(o=>s===1?o.status<2:o.status===2).map(o=>`<b>#${o.num}</b>`).join('')||'—'}</div></section>`).join('')}</div>`;wake()
 }
-const numerals=v=>v.toLowerCase().replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)&15)).replace(/(\d)[ ,٬](?=\d{3}\b)/g,'$1').trim();
-let pending=[],dictation='';
-const examples=()=>active==='kitchen'?t('«Ordre 104 er klar»','“Order 104 is ready”','«سفارش ۱۰۴ آماده است»'):t('«Ordremodus», «Birria utsolgt» eller «ventetid 15 minutter»','“Order mode”, “Birria sold out” or “wait time 15 minutes”','«حالت سفارش»، «بیریا تمام شد» یا «زمان انتظار ۱۵ دقیقه»');
-function voiceDialog(){
- pending=[];dictation='';
- modal(`<h3>${t('Talestyring','Voice controls','فرمان صوتی')}</h3><p>${examples()}</p>
- ${select(t('Talespråk','Spoken language','زبان گفتار'),'speech',[['fa-IR','فارسی'],['nb-NO','Norsk'],['en-US','English']],voiceLang)}
- <textarea id="words" rows="3" aria-label="${t('Kommando','Command','دستور')}"></textarea>
- <div id="proposed"></div><div class="flex">${button('listen',ic('mic')+t('Snakk','Speak','صحبت'),'btn sun')+button('parse',t('Se forslag','Review','بررسی'),'btn')}</div><div class="err"></div>`,'sheetbody');
- $('[name=speech]').onchange=e=>{voiceLang=e.target.value;put('voiceLang',voiceLang);if(sr)sr.abort();listen()};$('#words').oninput=()=>{$('#proposed').innerHTML='';pending=[]};listen()
+// Command drafts are isolated from the saved menu until staff accept the review.
+let pending=[],voiceDraft,voiceBusy=false;
+const digits=s=>s.replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)&15)).replace(/(\d)[ ,٬](?=\d{3}(?:\s|$))/g,'$1');
+const numerals=s=>digits(s).toLowerCase().trim();
+const fold=s=>numerals(s).replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/[\u200c\u200f\u200e]/g,' ').replace(/[\u064b-\u065f]/g,'').replace(/ê/g,'e').replace(/\s+/g,' ').trim();
+const keyOf=s=>fold(s).replace(/(?:^|\s)(and|og|و)(?=\s|$)/gu,'').replace(/[^\p{L}\d]/gu,'');
+const spokenNumbers=new Map();
+for(const words of ['zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen','null en to tre fire fem seks sju åtte ni ti elleve tolv tretten fjorten femten seksten sytten atten nitten','صفر یک دو سه چهار پنج شش هفت هشت نه ده یازده دوازده سیزده چهارده پانزده شانزده هفده هجده نوزده'])
+ words.split(' ').forEach((w,i)=>spokenNumbers.set(w,i));
+for(const words of ['twenty thirty forty fifty sixty seventy eighty ninety','tjue tretti førti femti seksti sytti åtti nitti','بیست سی چهل پنجاه شصت هفتاد هشتاد نود'])
+ words.split(' ').forEach((w,i)=>spokenNumbers.set(w,20+i*10));
+'صد دویست سیصد چهارصد پانصد ششصد هفتصد هشتصد نهصد'.split(' ').forEach((w,i)=>spokenNumbers.set(w,100+i*100));
+'tjue tretti førti femti seksti sytti åtti nitti'.split(' ').forEach((w,i)=>'en to tre fire fem seks sju åtte ni'.split(' ').forEach((u,j)=>spokenNumbers.set(w+u,21+i*10+j)));
+function numberWords(text){
+ const a=digits(text).replace(/(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-/gi,'$1 ').split(/\s+/),out=[];
+ const nb=/\b(legg|til|ventetid|vogn|endre|sett|hundre|rett|utsolgt|fjern|maskin|og|ordremodus|pris|forrige|åpne)\b/i.test(text);
+ const read=i=>{
+  const w=fold(a[i]||'');
+  if(w==='hundre'||w==='hundred')return 100;
+  if(!nb&&['en','to','fire'].includes(w))return;
+  if(w==='en'&&!/^(hundre|kroner|kr)$/i.test(a[i+1]||''))return;
+  return spokenNumbers.get(w)
+ };
+ for(let i=0;i<a.length;i++){
+  let n=read(i);
+  if(n===undefined){out.push(a[i]);continue}
+  if(n<10&&/^(hundred|hundre)$/i.test(a[i+1]||'')){n*=100;i++}
+  while(i+1<a.length){
+   const j=i+(/^(و|og|and)$/i.test(a[i+1])?2:1),m=read(j);
+   if(m===undefined||!((n>=100&&n%100===0&&m<100)||(n%100>=20&&n%10===0&&m<10)))break;
+   n+=m;i=j
+  }
+  out.push(String(n))
+ }
+ return out.join(' ')
 }
-function listen(){
- const Speech=speechOK();if(!Speech){$('.err').textContent=t('Tale krever en nettleser med talegjenkjenning. Du kan skrive her.','Voice recognition is unavailable here. Type a command instead.','تشخیص صدا در دسترس نیست. دستور را بنویسید.');return}
- if(isListening){sr?.stop();return}
- const mic=new Speech();sr=mic;mic.lang=voiceLang;mic.interimResults=true;mic.continuous=false;
- mic.onstart=()=>{isListening=true;if($('[data-do=listen]'))$('[data-do=listen]').classList.add('pink')};
- mic.onresult=e=>{
- let text=Array.from(e.results).map(o=>o[0].transcript).join(' ');if(!$('#words'))return;
- $('#words').value=text;if(e.results[e.results.length-1].isFinal){
- if(/^(تایید|تأیید|confirm|bekreft)/i.test(text)&&pending.length)confirmVoice().catch(()=>say(errorMsg()));
- else if(/^(لغو|cancel|avbryt)/i.test(text))close();else parseVoice()
- }};
- mic.onerror=e=>{if($('.err')&&e.error!=='aborted')$('.err').textContent=t('Sjekk mikrofonen, eller skriv kommandoen.','Check microphone access or type the command.','میکروفن را بررسی کنید یا فرمان را بنویسید.')};
- mic.onend=()=>{isListening=false;$('[data-do=listen]')?.classList.remove('pink')};try{mic.start()}catch{mic.onerror({})}
+const trimWords=s=>s.trim().replace(/^[«“"']|[»”"'.!?؟]+$/gu,'').replace(/^(?:please|can you|kan du|لطفا|لطفاً)\s+/iu,'').trim();
+const truckText=s=>trimWords(s).replace(/^(?:(?:for|the|på|برای|روی)\s+)*(?:(?:food\s*truck|truck|matvogn(?:en)?|vogn(?:en)?|ماشین|کامیون|فود\s*تراک)(?:\s+(?:number|nummer|شماره))?\s+)?/iu,'').replace(/\s+(food truck|truck|vogn|vogna|را|رو)$/iu,'').trim();
+const dishText=s=>trimWords(s).replace(/^(?:the |retten |غذای |غذا |آیتم |dish |menu item |rett )/iu,'').replace(/\s+(را|رو)$/u,'').trim();
+function findTruck(raw,vehicles,archived=false){
+ const key=keyOf(truckText(raw));if(!key)return;
+ const aliases={taco:['taco','tacos','تاکو'],crepe:['crepe','crepes','کرپ'],mac:['mac','mac cheese','mac and cheese','مک','مک اند چیز','مک و پنیر']};
+ const hits=vehicles.filter((v,i)=>{
+  if(!!v.archived!==archived)return false;
+  if(/^\d+$/.test(key))return (v.number??i+1)===+key;
+  if(keyOf(truckText(v.name))===key)return true;
+  return v.name===defaultFleet.find(d=>d.id===v.id)?.name&&aliases[v.id]?.some(s=>keyOf(s)===key)
+ });
+ return hits.length===1?hits[0]:undefined
 }
-sheet.addEventListener('close',()=>{sr?.abort();isListening=false});
-function spokenTruck(line){
- const normalize=s=>numerals(s).replace(/[^\p{L}\d]/gu,'');
- const labels=fleet().map(v=>[v.id,normalize(truckName(v.id))]).sort((a,b)=>b[1].length-a[1].length);
- const found=labels.find(([,name])=>name&&normalize(line).includes(name));
- if(found)return found[0];
- const type=/taco|تاکو/.test(line)?'taco':/crepe|crêpe|کرپ/.test(line)?'crepe':/mac|مک/.test(line)?'mac':'both';
- return fleet().some(v=>v.id===type)?type:'both'
+const spokenTruck=line=>findTruck(fold(line).replace(/^(?:order mode|ordremodus|حالت سفارش)\s*/,''),allTrucks())?.id||'both';
+const displayTruck=v=>v.name||truckName(v.id);
+function findDish(raw,plan,hidden=false){
+ const key=keyOf(dishText(raw));if(!key)return;
+ const aliases={pollo:['chicken','kylling','مرغ'],birria:['beef','okse','گوشت'],verde:['vegan','vegetar'],berry:['berry','jordbær','توت'],choco:['choco','sjokolade','شکلات'],lemon:['lemon','sitron']};
+ const candidates=plan.next.menu.filter(p=>!!p.hidden===hidden&&plan.vehicles.some(v=>!v.archived&&p.truck===v.id));
+ const matches=(p,k)=>(p.title?[p.title]:[p.id,...(details[p.id]?.[0]||[]),...(aliases[p.id]||[])]).some(x=>keyOf(x)===k);
+ let hits=candidates.filter(p=>matches(p,key));
+ if(!hits.length){
+  const parts=dishText(raw).match(/^(.+?) (?:at|on|from|på|fra|hos|در|از|برای) (.+)$/iu);
+  const v=parts&&findTruck(parts[2],plan.vehicles);
+  if(v)hits=candidates.filter(p=>p.truck===v.id&&matches(p,keyOf(parts[1])))
+ }
+ return hits.length===1?hits[0]:undefined
+}
+const voiceErrors=()=>({
+ truck:t('Bruk et entydig vognnavn eller nummer.','Use a unique truck name or number.','نام یا شمارهٔ دقیق ماشین را بگویید.'),
+ dish:t('Oppgi navn og vogn, f.eks. «Birria på Taco».','Give the dish and truck, like “Birria on Taco”.','نام غذا و ماشین را بگویید، مثلاً «بیریا در تاکو».'),
+ active:t('Fullfør aktive ordrer først.','Finish active orders first.','اول سفارش‌های فعال را تمام کنید.'),
+ name:t('Velg et annet navn.','Choose a different name.','نام دیگری انتخاب کنید.'),
+ price:t('Oppgi pris fra 1 til 9999.','Enter a price from 1 to 9999.','قیمت بین ۱ و ۹۹۹۹ وارد کنید.'),
+ unknown:t('Sjekk formuleringen.','Check this command.','این دستور را بررسی کنید.'),
+ single:t('Bruk denne kommandoen alene.','Use this command on its own.','این دستور را به تنهایی وارد کنید.')
+});
+function voiceParts(text){
+ const plain=digits(text).replace(/[\u200c\u200f\u200e]/g,' ').replace(/[يى]/g,'ی').replace(/ك/g,'ک').replace(/mac and cheese/gi,'Mac & Cheese');
+ const list=[];
+ for(let line of plain.split(/[\n;؛،,]+|[.!?؟]+(?:\s+|$)|\s+(?:and then|og så|و بعدش|و بعد|سپس|then|deretter)\s+/iu)){
+  line=numberWords(trimWords(line.replace(/^(?:یه |یک )(?=ماشین|غذا|فود)/u,'').replace(/ به اسم /gu,' به نام ').replace(/ (بکن|بده لطفا|کن لطفا)$/u,' کن').replace(/ (یه |یک )?(غذا|غذای|ماشین) (?:به نام )?/gu,' $2 ')));
+  const chunks=line.split(/\s+(?:and|og|و)\s+(?=(?:add|create|remove|delete|rename|move|change|mark|set|hide|show|publish|pause|resume|restore|open|legg|fjern|endre|flytt|skjul|publiser|åpne|sett|ventetid|order mode|ordremodus|wait time)\s|(?:ماشین|غذای|غذا|قیمت|زمان|حالت|توقف|حذف|اضافه|نام|انتشار|ویرایش|بازگردانی)\s|[^,;]+?(?:sold out|available|utsolgt|tilgjengelig|تمام شد|ناموجود|موجود شد)\s*$)/iu);
+  list.push(...chunks.filter(Boolean))
+ }
+ return list
+}
+
+function proposeCommand(raw,plan){
+ const line=trimWords(raw),s=fold(line),err=voiceErrors();
+ const fail=why=>{throw problem(err[why]||err.unknown)};
+ const vehicle=(v,removed=false)=>findTruck(v,plan.vehicles,removed)||fail('truck');
+ const food=(v,removed=false)=>findDish(v,plan,removed)||fail('dish');
+ const target=v=>!v||/^(?:all(?: trucks)?|both|alle(?: vogner)?|begge|همه(?: ماشین ها)?)$/iu.test(v)?'both':vehicle(v).id;
+ const labelFor=id=>id==='both'?truckName('both'):displayTruck(plan.vehicles.find(v=>v.id===id));
+ const change=(label,section,destructive=false)=>{
+  plan.changed=true;if(section)plan.section=section;pending.push({label,destructive})
+ };
+ const task=(label,fn)=>{if(plan.count!==1)fail('single');pending.push({label,fn})};
+ const unique=name=>{if(!name||!keyOf(truckText(name))||name.length>46||/^\d+$/.test(name)||plan.vehicles.some(v=>!v.archived&&keyOf(truckText(v.name))===keyOf(truckText(name))))fail('name')};
+ const amount=n=>{if(!Number.isInteger(+n)||+n<1||+n>9999)fail('price');return +n};
+ const alterFleet=(label,danger=false)=>{plan.next.trucks=plan.vehicles;change(label,'trucks',danger)};
+ const editFood=(p,label,danger=false)=>{plan.menuTruck=p.truck;const truckLabel=labelFor(p.truck);change(label.endsWith(' · '+truckLabel)?label:label+' · '+truckLabel,'menu',danger)};
+ const swap=match=>match&&[match[0],match[2],match[1]];
+ let m;
+ if((m=s.match(/^(?:open |start |åpne |برو به )?(?:order mode|ordremodus|حالت سفارش)(?: (.+))?$/u))){
+  const id=target(m[1]);return task(orderMode()+(id==='both'?'':' · '+labelFor(id)),()=>enterMode(id))
+ }
+ if((m=s.match(/^(?:(?:change|set|endre|sett) )?(?:the )?(?:wait(?:ing)?(?: time)?|ventetid(?:en)?|زمان انتظار)(?: to| til| را به| رو به)? (\d+)(?: minutes?| min(?:utter)?| دقیقه)?(?: کن| بذار| تنظیم کن)?$/u))){
+  const n=+m[1];if(n<1||n>180)fail();
+  plan.next.eta=n;return change(t('Ventetid','Wait time','زمان انتظار')+' · '+n+' min')
+ }
+ if((m=s.match(/^(?:order |ticket |ordre |سفارش |#)?(\d+) (?:is |er |را )?(start|startet|preparing|شروع|ready|klar|آماده|hentet|collected|تحویل)(?: شد| شده| است| کن)?$/u))||(m=swap(s.match(/^(start|prepare|شروع) (?:order |ordre |سفارش |#)?(\d+)$/u)))){
+  const o=queue.find(x=>x.num===+m[1]),to=/klar|ready|آماده/.test(m[2])?2:/hentet|collected|تحویل/.test(m[2])?3:1;
+  if(!o||o.status+1!==to)fail();
+  return task('#'+o.num+' · '+statusName(to),()=>moveTicket(o.num,o.status,to))
+ }
+ if((m=s.match(/^(pause|stop|stopp|sett på pause|توقف|resume|reopen|åpne|gjenoppta|ادامه|باز کن)(?: (?:orders|bestillinger|سفارش ها))?(?: (.+))?$/u))||
+    (m=swap(s.match(/^(.+?) (?:را |رو )?(متوقف کن|باز کن|فعال کن|ادامه بده)$/u)))){
+  const stop=/pause|stop|توقف|متوقف/.test(m[1]);
+  const id=m[2]?target(m[2]):active==='kitchen'?mode:'both';
+  const ids=id==='both'?plan.vehicles.filter(v=>!v.archived).map(v=>v.id):[id];
+  plan.next.pause=plan.next.pause.filter(v=>!ids.includes(v));
+  if(stop)plan.next.pause.push(...ids);
+  return change((stop?t('Stopp ordrer','Pause orders','توقف سفارش‌ها'):t('Åpne for ordrer','Resume orders','پذیرش سفارش‌ها'))+' · '+labelFor(id))
+ }
+ if((m=s.match(/^(?:mark |merk |sett )?(.+?) (?:is |er |som |را |رو )?(sold out|out of stock|utsolgt|تمام شد|تمام شده|ناموجود|available|back in stock|tilgjengelig|موجود شد|موجود)(?: کن)?$/u))){
+  const p=food(m[1]);p.sold=/sold out|out of stock|utsolgt|تمام|ناموجود/.test(m[2]);
+  return editFood(p,nameOf(p)+' · '+(p.sold?sold():t('Tilgjengelig','Available','موجود')))
+ }
+ if(active!=='manage'||role==='kitchen')fail();
+ if(/^(?:undo|undo edit|angre|angre endring|برگردان|لغو تغییر|بازگردانی)$/u.test(s)&&savedConfig){
+  return task(t('Angre siste endring','Undo last edit','بازگردانی آخرین تغییر'),()=>changeCfg(savedConfig))
+ }
+ if(/^(?:add (?:a )?(?:new )?(?:food )?truck|legg til (?:en )?(?:ny )?(?:mat)?vogn|ماشین (?:جدید )?اضافه کن|افزودن ماشین)$/u.test(s))
+  return task(addTruckLabel(),()=>editTruck('new'));
+ if(/^(?:add (?:a )?(?:new )?(?:dish|menu(?: item)?)|legg til (?:en )?(?:ny )?rett|غذا اضافه کن|افزودن غذا)$/u.test(s))
+  return task(addDishLabel(),()=>editDish('new'));
+ if(/^(?:new booking|add booking|ny booking|رزرو جدید)$/u.test(s))return task(titleSet().bookings,()=>recordEdit('booking'));
+ if(/^(?:new market|add market|nytt marked|بازار جدید)$/u.test(s))return task(titleSet().markets,()=>recordEdit('market'));
+ if((m=line.match(/^(?:add|create|legg til|opprett|اضافه کن|افزودن) (?:a |en )?(?:new |ny )?(?:food ?truck|truck|matvogn|vogn|ماشین|فود تراک) (?:named |called |with the name |med navn |som heter |به نام )?(.+)$/iu))||
+    (m=line.match(/^(?:یک |یه )?(?:ماشین|فود تراک) (?:جدید )?(?:به نام )?(.+?) (?:را |رو )?(?:اضافه|ایجاد) کن$/u))){
+  const name=trimWords(m[1]);unique(name);
+  const v={id:'v'+uid().replaceAll('-','').slice(0,16),name,paint:Object.keys(paintColors)[plan.vehicles.length%6],draft:true};
+  plan.vehicles.push(v);plan.menuTruck=v.id;return alterFleet(addTruckLabel()+' · '+name+' ('+draftLabel()+')')
+ }
+ if((m=line.match(/^(?:rename (?:the )?(?:food )?truck|change (?:the )?name of truck|endre navn på (?:mat)?vogn|gi nytt navn til vogn|døp om vogn|نام ماشین|اسم ماشین|تغییر نام ماشین) (.+?) (?:to|til|را به|رو به|به) (.+?)(?: تغییر بده| تغییر ده| تغییر کن| بذار| بگذار| کن)?$/iu))||
+    (m=line.match(/^ماشین (.+?) (?:را |رو )?(.+?) (?:بنام|نامگذاری کن)$/u))){
+  const v=vehicle(m[1]),name=trimWords(m[2]),old=displayTruck(v);unique(name);v.name=name;
+  return alterFleet(old+' → '+name)
+ }
+ if((m=line.match(/^(?:set (?:the )?color of |paint |farge på |endre farge på |رنگ )(?:truck|vogn|ماشین) (.+?) (?:to |til |را |رو |به |را به )?(\S+)(?: کن| تغییر بده)?$/iu))){
+  const v=vehicle(m[1]),key=fold(m[2]),colors={aqua:'turquoise teal aqua turkis فیروزه',pink:'pink rosa صورتی',gold:'yellow gold gul gull طلایی زرد',lime:'lime green grønn سبز',lilac:'lilac purple violet lilla بنفش',coral:'coral korall مرجانی'};
+  const color=Object.keys(colors).find(k=>colors[k].split(' ').includes(key));if(!color)fail();
+  v.paint=color;return alterFleet(displayTruck(v)+' · '+key)
+ }
+ if((m=line.match(/^(remove|delete|archive|restore|publish|unpublish|hide|show|fjern|slett|arkiver|gjenopprett|publiser|avpubliser|skjul|vis|حذف|بازیابی|انتشار|پنهان کردن) (?:the )?(?:food ?truck|truck|matvogn|vogn(?:en)?|ماشین|فود تراک) (.+)$/iu))||
+    (m=swap(line.match(/^(?:ماشین|فود تراک) (.+?) (?:را |رو )?(حذف|منتشر|بازیابی|پنهان|مخفی) کن$/u)))){
+  const op=fold(m[1]),restore=/^(restore|gjenopprett|بازیابی)$/.test(op),v=vehicle(m[2],restore);
+  const name=displayTruck(v),remove=/^(remove|delete|archive|fjern|slett|arkiver|حذف)$/.test(op);
+  if(remove||restore){
+   if(remove&&queue.some(o=>o.status<3&&o.truck===v.id))fail('active');
+   if(restore&&v.name)unique(v.name);
+   v.archived=remove;v.draft=true;plan.next.pause=plan.next.pause.filter(id=>id!==v.id);
+   return alterFleet((remove?removeTruckLabel():t('Gjenopprett som utkast','Restore as draft','بازگردانی پیش‌نویس'))+' · '+name,remove)
+  }
+  const hide=/^(unpublish|hide|avpubliser|skjul|پنهان|پنهان کردن|مخفی)$/.test(op);
+  if(!hide&&!v.name)fail('name');
+  v.draft=hide;return alterFleet((hide?t('Skjul','Hide','پنهان کردن'):t('Publiser','Publish','انتشار'))+' · '+name,hide)
+ }
+
+ if((m=line.match(/^(?:add|create|legg til|opprett|افزودن|اضافه کن) (?:a |en )?(?:new |ny )?(?:(?:menu item|menu|dish|rett|menyrett|غذای|غذا) )?(.+)$/iu))||
+    (m=line.match(/^(?:یک |یه )?(?:غذای |غذا |آیتم )?(.+?) (?:را |رو )?(?:به منو )?اضافه کن$/u))){
+  let value=m[1].replace(/^(?:called|named|som heter|به نام) /iu,'').replace(/ (?:رو|را) (?=به |برای |در )/gu,' ');
+  const end=value.match(/(?:^|\s)(?:(?:for|at|price|til|pris|به قیمت|با قیمت|قیمت)\s+)?(\d+)(?:\s*(?:kroner|kronor|kr|nok|sek|کرون))?$/iu);
+  const price=end&&!/(?:truck|vogn|ماشین) \d+$/iu.test(value)?end:value.match(/\s+(?:for|at|price|til|pris|به قیمت|با قیمت|قیمت)\s+(\d+)(?:\s*(?:kroner|kronor|kr|nok|sek|کرون))?(?=\s|$)/iu);
+  if(!price)fail('price');
+  value=(value.slice(0,price.index)+' '+value.slice(price.index+price[0].length)).replace(/\s+/g,' ').trim();
+  const pair=value.match(/^(.+?) (?:to|on|for|at|på|til|hos|به|برای|در) (?:the menu of |the menu for |the |menyen til |menyen på |منوی? )?(.+)$/iu);
+  const v=pair?vehicle(pair[2]):plan.vehicles.find(v=>v.id===(plan.menuTruck||menuTruck)&&!v.archived);
+  if(!v)fail('truck');
+  const name=dishText(pair?pair[1]:value);
+  if(!name||!keyOf(name)||name.length>70||plan.next.menu.some(p=>!p.hidden&&p.truck===v.id&&keyOf(nameOf(p))===keyOf(name)))fail('name');
+  const p={id:uid(),title:name,price:amount(price[1]),truck:v.id};
+  plan.next.menu.push(p);
+  return editFood(p,addDishLabel()+' · '+name+' · '+money(p.price)+' · '+displayTruck(v))
+ }
+ if((m=line.match(/^(?:rename (?:dish |menu item )?|endre navn på (?:rett )?|نام غذای |اسم غذای )(.+?) (?:to|til|را به|رو به|به) (.+?)(?: تغییر بده| کن)?$/iu))){
+  const p=food(m[1]),name=trimWords(m[2]),old=nameOf(p);
+  if(!name||name.length>70||plan.next.menu.some(d=>d.truck===p.truck&&!d.hidden&&keyOf(nameOf(d))===keyOf(name)))fail('name');
+  p.title=name;return editFood(p,old+' → '+name)
+ }
+ if((m=line.match(/^(?:move|flytt) (?:dish |rett )?(.+?) (?:to|til) (.+)$/iu))||
+    (m=line.match(/^(?:غذای )?(.+?) (?:را |رو )?به (.+?) (?:منتقل کن|انتقال بده|ببر)$/u))){
+  const p=food(m[1]),v=vehicle(m[2]);
+  if(plan.next.menu.some(d=>d.truck===v.id&&!d.hidden&&keyOf(nameOf(d))===keyOf(nameOf(p))))fail('name');
+  p.truck=v.id;return editFood(p,nameOf(p)+' → '+displayTruck(v))
+ }
+ if((m=line.match(/^(remove|delete|restore|fjern|slett|gjenopprett|حذف|بازیابی) (?:the )?(?:menu item|dish|rett(?:en)?|غذای|غذا) (.+)$/iu))||
+    (m=swap(line.match(/^(?:غذای |غذا )?(.+?) (?:را |رو )?(?:از منو )?(حذف|بازیابی) کن$/u)))){
+  const remove=!/^(restore|gjenopprett|بازیابی)$/iu.test(m[1]),p=food(m[2],!remove);
+  p.hidden=remove;p.sold=remove;
+  return editFood(p,(remove?t('Fjern rett','Remove dish','حذف غذا'):t('Gjenopprett rett','Restore dish','بازگردانی غذا'))+' · '+nameOf(p)+' · '+labelFor(p.truck),remove)
+ }
+ if((m=line.match(/^(?:set |change |endre |sett )?(allergens?|allergener|description|beskrivelse|توضیحات|مواد حساسیت زا|حساسیت) (?:of |for |på |til |غذای )?(.+?) (?:to|til|er|is|را به|به|را|رو) (.+?)(?: تغییر بده| ثبت کن| کن)?$/iu))){
+  const p=food(m[2]),key=/^allerg|حساسیت/iu.test(m[1])?'allergens':'description';
+  const value=trimWords(m[3]);if(!value||value.length>(key==='allergens'?150:200))fail();
+  p[key]=value;return editFood(p,nameOf(p)+' · '+m[1]+' → '+value)
+ }
+ if((m=line.match(/^(?:edit dish|edit|photo for|photo of|change photo for|rediger rett|rediger|bilde av|bytt bilde på|ویرایش غذا|ویرایش|عکس غذای|عکس) (.+)$/iu))){
+  const p=food(m[1]);return task(t('Rediger','Edit','ویرایش')+' · '+nameOf(p),()=>editDish(p.id))
+ }
+ if((m=line.match(/^(expense|income|utgift|inntekt|درآمد|هزینه) (\d+)(?: (.+))?$/iu))&&role!=='manager'){
+  const kind=/expense|utgift|هزینه/iu.test(m[1])?'out':'in',v=m[3]?target(m[3]):'both',id=uid(),n=+m[2];
+  if(!n)fail();
+  return task((kind==='in'?'+':'−')+money(n)+' · '+labelFor(v),()=>saveRecord('entry',id,{date:today(),kind,label:line,amount:n,currency:config.currency,truck:v}))
+ }
+ if((m=line.match(/^(?:(?:change|set|endre|sett) )?(?:the )?(?:price (?:of |for )?|pris(?:en)? (?:på |for )?|قیمت (?:غذای )?)?(.+?) (?:price |pris )?(?:to |til |را به |را |رو |به )?(\d+)(?:\s*(?:kroner|kr|sek|nok|کرون))?(?: تغییر بده| کن| بگذار| بذار)?$/iu))){
+  const p=food(m[1]),n=amount(m[2]),old=p.price;p.price=n;
+  return editFood(p,nameOf(p)+' · '+money(old)+' → '+money(n))
+ }
+ fail()
 }
 function parseVoice(){
- let s=numerals($('#words').value);pending=[];
- for(let line of s.split(/[,،;\n]| and | og | و /)){
- let n=Number(line.match(/\d+/)?.[0]);let o=queue.find(x=>x.num===n);
- let alias={pollo:/chicken|kylling|مرغ/,birria:/beef|okse|بیریا|گوشت/,verde:/vegan|vegetar|ورده/,berry:/berry|jordbær|توت/,choco:/choco|sjokolade|شکلات/,lemon:/lemon|sitron|لیمو/};
- let item=config.menu.find(p=>line.includes(nameOf(p).toLowerCase())||line.includes(p.id)||alias[p.id]?.test(line));
- let add=(label,fn)=>pending.push({label,fn});
- if(/order mode|ordremodus|حالت سفارش/.test(line))add(orderMode(),()=>enterMode(spokenTruck(line)));
- else if(/ventetid|wait|انتظار|دقیقه/.test(line)&&n>0&&n<=180)add(n+' min',()=>changeCfg({...config,eta:n}));
- else if(o&&/klar|ready|آماده|hentet|collected|تحویل|start|شروع/.test(line)){
- let to=/hentet|collected|تحویل/.test(line)?3:/start|شروع/.test(line)?1:2;
- if(o.status+1===to)add('#'+n+' · '+statusName(to),()=>moveTicket(n,o.status,to))
+ if(voiceBusy)return;
+ const lines=voiceParts($('#words').value);
+ pending=[];
+ const plan=voiceDraft={base:config,rev,area:active,role,count:lines.length,next:structuredClone(config),vehicles:structuredClone(allTrucks()),errors:[]};
+ for(const line of lines){
+  try{proposeCommand(line,plan)}
+  catch(e){plan.errors.push(line+' — '+(e.friendly||voiceErrors().unknown))}
  }
- else if(item&&/sold out|utsolgt|تمام|ناموجود|available|tilgjengelig|موجود/.test(line)){
- let soldOut=/sold out|utsolgt|تمام|ناموجود/.test(line);add(nameOf(item)+' · '+(soldOut?sold():t('Tilgjengelig','Available','موجود')),()=>changeCfg({...config,menu:config.menu.map(i=>i.id===item.id?{...i,sold:soldOut}:i)}))
- }
- else if(item&&n>0&&n<10000)add(nameOf(item)+' · '+money(n),()=>changeCfg({...config,menu:config.menu.map(i=>i.id===item.id?{...i,price:n}:i)}));
- else if(n&&/expense|income|utgift|inntekt|درآمد|هزینه/.test(line)&&active==='manage'){
- let kind=/expense|utgift|هزینه/.test(line)?'out':'in',m=spokenTruck(line),id=uid();
- add((kind==='in'?'+':'−')+money(n)+' · '+truckName(m),()=>saveRecord('entry',id,{date:today(),kind,label:line,amount:n,currency:config.currency,truck:m}))
- }
- else if(/undo|angre|برگردان/.test(line)&&savedConfig)add(t('Angre endring','Undo edit','بازگردانی'),()=>changeCfg(savedConfig));
- else if(/pause|stopp|توقف/.test(line)&&!isPaused())add(paused(),setPause)
- }
- $('#proposed').innerHTML=pending.length?`<div class="notice">${pending.map(p=>esc(p.label)).join('<br>')}${button('confirmvoice',t('Bekreft valgte endringer','Confirm listed changes','تأیید موارد بالا'),'btn dark full')}</div>`:`<p>${t('Prøv en annen formulering.','Try another command.','لطفاً دوباره بیان کنید.')}</p>`
+ const ready=pending.length&&!plan.errors.length;
+ $('#proposed').innerHTML=`${pending.length?`<ol class="changes">${pending.map(p=>`<li class="${p.destructive?'danger':''}"><bdi>${esc(p.label)}</bdi></li>`).join('')}</ol>`:''}
+ ${plan.errors.map(err=>`<div class="notice" dir="auto">${esc(err)}</div>`).join('')}
+ ${ready?button('confirmvoice',ic('check')+t('Bekreft endringer','Confirm changes','تأیید تغییرات'),'btn dark full'):!lines.length?`<p>${t('Skriv eller si en kommando.','Type or speak a command.','دستور را بنویسید یا بگویید.')}</p>`:''}`;
+ if(!ready)pending=[]
 }
-async function confirmVoice(){let tasks=pending;pending=[];for(let a of tasks)await a.fn();close();if(active==='kitchen')drawKitchen();say(t('Utført','Done','انجام شد'))}
+async function confirmVoice(){
+ const plan=voiceDraft;
+ if(voiceBusy||!pending.length||!plan||plan.errors.length)return;
+ if(active!==plan.area||role!==plan.role||config!==plan.base||plan.rev!==rev)throw problem(stale());
+ const jobs=pending;
+ voiceBusy=true;
+ try{
+  if(plan.changed){
+   const removed=plan.vehicles.filter(v=>v.archived&&!truckBy(v.id)?.archived);
+   if(removed.length){
+    const current=await rpc('queue',{device});
+    if(current.some(o=>o.status<3&&removed.some(v=>v.id===o.truck)))throw problem(voiceErrors().active)
+   }
+   const prior=[section,menuTruck];
+   if(plan.section)section=plan.section;
+   if(plan.menuTruck)menuTruck=plan.menuTruck;
+   try{await changeCfg(plan.next)}catch(e){[section,menuTruck]=prior;throw e}
+   if(removed.some(v=>v.id===mode)){mode='both';put('mode',mode)}
+  }
+  pending=[];voiceDraft=null;
+  close();
+  for(const job of jobs)if(job.fn)await job.fn();
+  if(active==='kitchen')drawKitchen();
+  if(!sheet.open)say(t('Utført','Done','انجام شد'))
+ }finally{voiceBusy=false}
+}
+function speechExamples(){
+ const sets=active==='kitchen'?{
+  'fa-IR':['سفارش ۱۰۴ آماده است','سفارش ۱۰۴ تحویل شد','زمان انتظار ۱۵ دقیقه','بیریا تمام شد','توقف تاکو','ادامه تاکو'],
+  'nb-NO':['Ordre 104 er klar','Ordre 104 hentet','Ventetid 15 minutter','Birria utsolgt','Stopp Taco','Gjenoppta Taco'],
+  'en-US':['Order 104 is ready','Order 104 collected','Wait time 15 minutes','Birria sold out','Pause Taco','Resume Taco']
+ }:{
+  'fa-IR':['ماشین پیتزا اضافه کن و غذای مارگاریتا را به ماشین پیتزا با قیمت ۱۲۹ کرون اضافه کن','نام ماشین ۴ را به پیتزا تغییر بده','ماشین پیتزا را منتشر کن','ماشین پیتزا را حذف کن','ماشین پیتزا را بازیابی کن','قیمت بیریا را به ۱۵۹ تغییر بده','غذای بیریا را به مک منتقل کن','غذای بیریا را حذف کن','عکس بیریا','زمان انتظار ۲۵ دقیقه و بیریا تمام شد','توقف تاکو','حالت سفارش تاکو','بازار جدید','رزرو جدید'],
+  'nb-NO':['Legg til vogn Pizza og legg til rett Margherita på Pizza for 129','Endre navn på vogn 4 til Pizza','Publiser vogn Pizza','Fjern vogn Pizza','Gjenopprett vogn Pizza','Sett prisen på Birria til 159','Flytt Birria til Mac & Cheese','Fjern rett Birria','Bytt bilde på Birria','Ventetid 25 minutter og Birria utsolgt','Stopp Taco','Ordremodus Taco','Nytt marked','Ny booking'],
+  'en-US':['Add truck Pizza and add dish Margherita to Pizza for 129','Rename truck 4 to Pizza','Publish truck Pizza','Remove truck Pizza','Restore truck Pizza','Set Birria to 159','Move Birria to Mac and Cheese','Remove dish Birria','Photo for Birria','Wait time 25 minutes and Birria sold out','Pause Taco','Order mode Taco','Add market','Add booking']
+ };
+ return sets[voiceLang]||sets['fa-IR']
+}
+function stopSpeech(){
+ const mic=sr;sr=null;isListening=false;
+ if(mic)try{mic.abort()}catch{}
+ const b=sheet.querySelector?.('[data-do=listen]');
+ if(b){b.setAttribute('aria-pressed','false');b.innerHTML=ic('mic')+t('Snakk','Speak','صحبت')}
+}
+function clearProposal(){
+ pending=[];voiceDraft=null;$('#proposed').innerHTML='';$('.voicepanel .err').textContent=''
+}
+function voiceSamples(){
+ const rows=speechExamples();
+ $('#words').placeholder=rows[0];
+ $('#speechlist').innerHTML=rows.map((s,i)=>button('sampleVoice:'+i,'<bdi>'+esc(s)+'</bdi>','voice-example')).join('')
+}
+function voiceDialog(startMic=true){
+ pending=[];voiceDraft=null;
+ voiceLang=get('voiceLang',({fa:'fa-IR',nb:'nb-NO',en:'en-US'})[lang]);
+ modal(`<h3>${t('Talestyring','Voice controls','فرمان صوتی')}</h3>
+ ${select(t('Talespråk','Spoken language','زبان گفتار'),'speech',[['fa-IR','فارسی'],['nb-NO','Norsk'],['en-US','English']],voiceLang)}
+ <textarea id="words" rows="3" aria-label="${t('Kommando','Command','دستور')}" dir="auto"></textarea>
+ <div class="flex">${button('listen',ic('mic')+t('Snakk','Speak','صحبت'),'btn sun','aria-pressed="false"')+button('parse',t('Se forslag','Review','بررسی'),'btn')}</div>
+ <div class="err" role="alert"></div><div id="proposed" aria-live="polite"></div>
+ <details><summary>${t('Prøv en kommando','Try a command','نمونه دستورها')}</summary><div id="speechlist"></div></details>`,'sheetbody voicepanel');
+ voiceSamples();
+ $('[name=speech]').onchange=e=>{stopSpeech();voiceLang=e.target.value;put('voiceLang',voiceLang);clearProposal();voiceSamples()};
+ $('#words').oninput=()=>{stopSpeech();clearProposal()};
+ if(startMic)listen();else $('#words').focus()
+}
+function listen(){
+ if(voiceBusy)return;
+ if(sr){try{sr.stop()}catch{stopSpeech()}return}
+ const Speech=speechOK(),err=$('.voicepanel .err'),words=$('#words'),btn=$('[data-do=listen]');
+ err.textContent='';
+ if(!Speech){err.textContent=t('Tale krever en nettleser med talegjenkjenning. Du kan skrive her.','Voice recognition is unavailable here. Type a command instead.','تشخیص صدا در دسترس نیست. دستور را بنویسید.');return}
+ const mic=new Speech();sr=mic;mic.lang=voiceLang;mic.interimResults=true;mic.continuous=false;
+ const current=()=>sr===mic&&sheet.open&&$('#words')===words;
+ const original=words.value;
+ const canConfirm=pending.length>0;
+ mic.onstart=()=>{if(!current())return;isListening=true;btn.setAttribute('aria-pressed','true');btn.innerHTML=ic('mic')+t('Lytter …','Listening …','در حال شنیدن…')};
+ mic.onresult=e=>{
+  if(!current()||!e.results.length)return;
+  const text=Array.from(e.results).map(o=>o[0].transcript).join(' ').trim();
+  if(!e.results[e.results.length-1].isFinal){if(!canConfirm)words.value=text;return}
+  const command=fold(trimWords(text));
+  stopSpeech();
+  if(/^(تایید|تأیید|confirm|bekreft)$/u.test(command)&&canConfirm&&words.value===original)confirmVoice().catch(e=>say(e.friendly||errorMsg()));
+  else if(/^(لغو|cancel|avbryt)$/u.test(command))close();
+  else {words.value=text;parseVoice()}
+ };
+ mic.onerror=e=>{if(current()&&e.error!=='aborted')err.textContent=t('Sjekk mikrofonen, eller skriv kommandoen.','Check microphone access or type the command.','میکروفن را بررسی کنید یا فرمان را بنویسید.')};
+ mic.onend=()=>{if(sr===mic)stopSpeech()};
+ try{mic.start()}catch{mic.onerror({});stopSpeech()}
+}
+sheet.addEventListener('close',()=>{if(!sheet.open){stopSpeech();pending=[];voiceDraft=null}});
 async function kitchenAction(k,v,x,b){
  switch(k){
  case 'jump':return $('.lane')[+v]?.scrollIntoView({behavior:'smooth',block:'nearest',inline:'start'});
@@ -172,7 +438,9 @@ async function kitchenAction(k,v,x,b){
  case 'back':return moveTicket(+v,+x,+x-1);
  case 'cancel':return moveTicket(+v,+x,4);
  case 'voice':return voiceDialog();
- case 'parse':return parseVoice();
+ case 'voiceType':return voiceDialog(false);
+ case 'sampleVoice':stopSpeech();clearProposal();$('#words').value=speechExamples()[+v];$('#speechlist').parentNode.open=false;parseVoice();sheet.scrollTop=0;return;
+ case 'parse':stopSpeech();return parseVoice();
  case 'confirmvoice':return confirmVoice();
  case 'listen':return listen()
  }

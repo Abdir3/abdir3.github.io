@@ -75,7 +75,7 @@ label.checkline{display:flex;align-items:center;gap:12px;padding-block:12px}inpu
 .mast .tools{gap:clamp(18px,2.25vw,42px)}
 .mast .language:before{content:"";height:20px;border-inline-start:var(--hair);margin-inline-end:clamp(16px,1.9vw,30px)}
 .mast .tools select,.footlinks select{color:#111}
-.cartlink,.transport,.under,.peach,.calls,.footlinks,.orbitbar,.orbitbar span,.eyeline,.marktab{display:flex;align-items:center;justify-content:center}
+.cartlink,.transport,.under,.peach,.calls,.footlinks,.eyeline,
 .cartlink,.transport{border:1px solid #3619235e;background:#ffe692a8;transition:.25s ease;backdrop-filter:blur(9px);color:var(--ink)}
 .cartlink{background:var(--ink);color:white;min-height:45px;padding:0 21px;gap:10px;white-space:nowrap;font-weight:650;border-radius:13px;box-shadow:inset 0 1px #ffffff0f}
 .mast .cartlink:hover{background:#e00050;color:white}.cartlink b{border-radius:20px;min-width:21px;line-height:21px;background:var(--warm);color:white}
@@ -167,10 +167,7 @@ label.checkline{display:flex;align-items:center;gap:12px;padding-block:12px}inpu
 .afterglow .eyeline{color:var(--warm)}
 .menu{padding-block:clamp(45px,5vw,100px)}
 .sectionrow{align-items:flex-end}
-.shop .switches{gap:6px;flex-wrap:nowrap;width:fit-content;border:var(--hair);border-radius:16px;padding:5px;background:#fff9df50}
-.shop .pill,.marktab{color:#512c32;box-shadow:none!important;padding:12px 28px;border:0;border-radius:11px;font-weight:640;background:none;transform:none!important;font-size:1rem;transition:background .25s}
-.shop .pill:hover,.marktab:hover{background:#ffffff63}
-.shop .pill.active,.marktab[aria-pressed=true]{background:#24141b;box-shadow:inset 0 0 0 1px #25141b30!important;color:#fff2dc}
+
 .cards{gap:clamp(18px,2vw,36px)}
 .food,.food:hover{background:none;box-shadow:none;color:inherit;border:none;border-radius:0;transform:none}
 .food .dish{aspect-ratio:1.39;border-radius:20px;border:0;isolation:isolate}
@@ -185,15 +182,13 @@ label.checkline{display:flex;align-items:center;gap:12px;padding-block:12px}inpu
 .caption{margin-top:18px;color:#6c4640;font-size:.9rem}
 .showroom{display:grid;grid-template-columns:40% 58%;gap:2%;align-items:center;padding-block:clamp(55px,6vw,130px)}
 .invite p{margin-block:24px;max-width:24em}
-.invite .switches{margin-top:24px}
+
 .exhibit{position:relative;background:radial-gradient(ellipse closest-side,#fff7a27c,transparent);min-width:0}
 #orbit{width:100%;height:clamp(355px,34vw,670px);touch-action:pan-y;outline-offset:-2px;position:relative;cursor:grab}
 #orbit:active{cursor:grabbing}
 #orbit>*{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
 #orbit img{width:80%;height:80%;margin:auto}
-.orbitbar,.orbitbar span{gap:16px;color:var(--muted);font-size:.9rem}
-.orbitbar span{gap:8px}
-.orbitbar .transport{width:36px;height:36px}
+
 #locations{background:transparent}.stops{border-top:var(--hair);padding-block:clamp(50px,5.5vw,110px);gap:4vw}
 .stops p{margin-top:12px}
 .stops h2{color:transparent;margin-top:0}
@@ -220,7 +215,7 @@ html[lang=fa] .eyeline{letter-spacing:0}
 [dir=rtl] .peach svg{transform:scaleX(-1)}
 @media(max-width:1040px){
  .mast .bar,.mast .bar nav{gap:22px}.mast .language:before{display:none}
- .showroom{grid-template-columns:43% 55%}.marktab{padding:11px 20px}
+ .showroom{grid-template-columns:43% 55%}
  .invite .calls{gap:20px}.peach{gap:14px;padding-inline:20px}
 }
 @media(max-width:940px){
@@ -230,7 +225,7 @@ html[lang=fa] .eyeline{letter-spacing:0}
  .calls{gap:22px}.peach,.under{font-size:.97rem}
  .peach{min-height:51px}
  .cards{gap:16px}.food .dish{border-radius:14px}.foodinfo p{font-size:.96rem}
- .foodinfo .circle{width:35px;height:35px}.marktab{font-size:.91rem;padding:11px 16px}
+ .foodinfo .circle{width:35px;height:35px}
  .invite .calls{flex-wrap:wrap}.footlinks{gap:22px}
 }
 @media(max-width:760px),(max-aspect-ratio:9/10){
@@ -250,7 +245,7 @@ html[lang=fa] .eyeline{letter-spacing:0}
  .foodinfo strong{font-size:1.02rem;padding-top:8px}.foodinfo h3{font-size:1.3rem}
  .foodinfo .circle{width:31px;height:31px;bottom:0}
  .showroom{display:flex;flex-direction:column;align-items:stretch;padding-block:38px 56px;gap:20px}
- .invite p{margin:16px 0;font-size:1rem}.invite .switches{margin-top:15px}
+ .invite p{margin:16px 0;font-size:1rem}
  #orbit{height:clamp(240px,65vw,460px)}
  .stops{display:block;padding-block:38px}.stops p{font-size:1rem}.stops .schedule{margin-top:10px}
  .footlinks{flex-wrap:wrap;justify-content:flex-start;padding-block:22px 36px;gap:18px 26px}
@@ -304,8 +299,8 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .photo-options .pick-photo,#clear-image{display:inline-flex;align-items:center;gap:7px;font-size:.93rem;font-weight:700}
 .photo-options .pick-photo{border-radius:12px;background:#fffdf8;border:1px solid #201a14;overflow:hidden;padding:10px 14px;margin:0}
 #clear-image{padding:5px 2px}#pic-status:empty{display:none}#pic-status{color:#892433}
-.shop .sectionrow{flex-wrap:wrap;gap:16px}.shop .switches{max-width:100%;flex-wrap:wrap}
-.shop .switches button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.shop .sectionrow{flex-wrap:wrap;gap:16px}
+
 .preview-back{display:inline-flex;gap:5px;align-items:center;text-decoration:underline;margin-inline-end:15px}
 .kselect{overflow-wrap:anywhere}
 @media(max-width:640px){
@@ -317,7 +312,116 @@ html[lang=fa] .eyeline{letter-spacing:0}
  .photoedit{padding:10px;gap:12px}.photo-options .pick-photo{padding:9px 12px}
  .paints span{width:32px;height:32px}.paints{gap:10px}
  .manage .twocol{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
- .shop .switches .pill,.shop .switches .marktab{padding:9px 13px;font-size:.9rem}
+
  .manage input,.manage select{padding-block:10px}
 }
 .dish.no-photo{display:grid;place-items:center;background:linear-gradient(130deg,#fff2bf,#ffe6bd);color:#815237}
+/* One truck at a time. Both the menu and the 3D model share this selection. */
+.menu .sectionrow{flex-wrap:nowrap;align-items:center;gap:clamp(12px,2vw,30px);margin-bottom:clamp(22px,2.2vw,40px)}
+.menu-heading{min-width:0}
+.menu-heading .eyeline{gap:12px;font-variant-numeric:tabular-nums}
+.menu-heading .eyeline span{background:currentColor;width:25px;opacity:.6}
+.menu-heading bdi{letter-spacing:.06em;font-size:.95em}
+#menu-heading{display:block;width:fit-content;overflow-wrap:anywhere;max-width:100%;padding-inline-end:.08em;font-size:clamp(44px,5.4vw,98px);margin-block:.1em 0;line-height:1.1;padding-block-end:.08em}
+#menu-heading.long-title{font-size:clamp(30px,3.6vw,64px);letter-spacing:-.05em;text-wrap:balance}
+html[lang=fa] #menu-heading{line-height:1.35;letter-spacing:0}
+.truck-control,.truck-step,.truck-trigger,.more-dishes,.model-choices{display:flex;align-items:center;justify-content:center}
+.truck-control{gap:10px;max-width:100%;flex-shrink:0}
+.truck-step,.truck-trigger,.more-dishes{font-weight:680;font-size:clamp(.96rem,1.1vw,1.15rem);min-height:50px;gap:10px;color:var(--ink);border-radius:50px;background:#fff6dfac;border:1px solid #672a202c;transition:background .23s,box-shadow .23s,transform .23s}
+.truck-trigger{max-width:min(42vw,360px);padding:3px 18px 3px 9px;line-height:1.2;min-width:0;background:#fff8eae6;box-shadow:0 3px 10px #75391e0c}
+.truck-trigger bdi{min-width:0;overflow-wrap:anywhere}
+.truck-step{width:50px;flex-shrink:0;background:#fffaed33}
+.truck-step svg{width:21px}
+.truck-trigger svg{margin-inline-start:4px}
+[dir=rtl] .truck-step svg,[dir=rtl] .preview-back svg{transform:scaleX(-1)}
+[dir=rtl] .truck-trigger{padding-inline:9px 18px}
+.truck-mini{display:block;aspect-ratio:40/27;flex-shrink:0;width:59px;background-image:url('assets/collection.webp');background-size:300% 200%;background-repeat:no-repeat;filter:drop-shadow(0 4px 3px #6f2a231d)}
+.truck-trigger .truck-mini{transition:transform .35s ease-out}
+.model-choices .truck-trigger{padding-inline:20px}
+.model-choices .truck-trigger i{width:13px;height:13px;border:1px solid #36192340;border-radius:50%;flex-shrink:0}
+.model-choices{position:relative;margin-top:4px;min-height:52px}
+.single-model{font-weight:750;font-size:1.1rem;overflow-wrap:anywhere}
+.model-choices .truck-step,.model-choices .truck-trigger{background:#fff7ed70}
+.shop .cards .food{min-width:0;overflow-wrap:anywhere}
+.shop .foodinfo{min-width:0;display:flex;flex-direction:column;gap:8px}
+.shop .foodinfo h3,.shop .foodinfo p{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
+.shop .foodinfo p{font-weight:480;line-height:1.45}
+.shop .foodinfo strong{padding-block-start:14px;padding-inline-end:44px}
+.more-dishes{min-height:46px;margin:28px auto 0;padding:10px 22px;background:#fff7e09c}
+.more-dishes[aria-expanded=true] svg{transform:rotate(180deg)}
+#menu-dishes .food{scroll-margin-block:100px 20px}
+#menu-dishes .soon{grid-column:1/-1;font-size:1.15rem;color:#57313a;border-block:var(--hair);padding-block:26px}
+.new-menu .food,.new-menu .menu-heading h2,.new-menu .soon{animation:reveal .45s cubic-bezier(.19,.7,.3,1) backwards}
+.new-menu .food:nth-child(2){animation-delay:45ms}.new-menu .food:nth-child(3){animation-delay:90ms}
+.shop .fleet-picker{width:min(800px,94vw);padding:clamp(20px,3vw,36px);border:0;border-radius:28px;background:linear-gradient(160deg,#fff9e8,#fff1e5 84%);max-height:90dvh}
+.fleet-picker .x{top:21px;inset-inline-end:22px;border:1px solid #4f26192c;box-shadow:none;color:var(--ink)}
+.picker-top{margin:0 0 24px;padding-inline-end:48px}
+.picker-top h3{font:800 clamp(1.85rem,3vw,2.6rem)/1.15 'DM Sans',Arial,sans-serif;letter-spacing:-.065em}
+html[lang=fa] .picker-top h3{font-family:Vazirmatn,Arial,sans-serif;letter-spacing:0}
+.picker-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.truck-choice{display:flex;flex-direction:column;align-items:center;position:relative;padding:20px 10px 15px;border-radius:20px;background:color-mix(in srgb,var(--paint) 16%,#fff9e9);border:2px solid transparent;transition:border-color .24s,background .24s;min-width:0}
+.truck-choice .truck-mini{width:80%;max-width:162px;margin-bottom:12px;filter:drop-shadow(1px 9px 5px #49160429);transition:transform .36s cubic-bezier(.21,.72,.25,1)}
+.truck-choice bdi{font-size:clamp(1rem,1.55vw,1.2rem);font-weight:760;letter-spacing:-.035em;overflow-wrap:anywhere;max-width:100%;line-height:1.22}
+.truck-choice small{font-size:.85rem;font-weight:520;line-height:1.25;color:#583835;margin-top:5px}
+.truck-choice[aria-pressed=true]{border-color:var(--ink)}
+.picked{display:grid;place-items:center;position:absolute;top:9px;inset-inline-end:9px;width:24px;height:24px;background:var(--ink);border-radius:50%;color:white;z-index:1}
+.picked svg{stroke-width:3}
+html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
+@media(hover:hover){
+ .truck-step:hover,.truck-trigger:hover,.more-dishes:hover{background:#fffaf1;box-shadow:0 5px 16px #7e341514;transform:translateY(-2px)}
+ .truck-choice:hover{border-color:#24141b80}
+ .truck-choice:hover .truck-mini,.truck-trigger:hover .truck-mini{transform:translateY(-3px) rotate(-3deg) scale(1.06)}
+}
+@media(max-width:760px){
+ .menu .sectionrow{align-items:flex-start;gap:14px}
+ #menu-heading{font-size:clamp(38px,9vw,54px)}
+ #menu-heading.long-title{font-size:clamp(30px,7.2vw,42px)}
+ .truck-control{gap:8px}
+ .truck-step,.truck-trigger{min-height:45px;font-size:.96rem}
+ .truck-step{width:45px}
+ .truck-trigger{padding-inline:8px 14px;max-width:calc(100vw - 156px);gap:8px}
+ .truck-mini{width:50px}
+ .shop .foodinfo{gap:6px}
+ .shop .foodinfo p{font-size:.92rem}
+ .shop .foodinfo strong{font-size:1rem;padding-top:10px}
+ .more-dishes{margin-top:20px}
+ .model-choices .truck-trigger{padding-inline:14px}
+ .truck-choice .truck-mini{margin-bottom:9px}
+}
+@media(max-width:590px){
+ .picker-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .shop .fleet-picker{padding:20px 14px 16px;border-radius:22px}
+ .picker-top{margin:3px 4px 21px}
+ .fleet-picker .x{top:17px;inset-inline-end:16px}
+ .truck-choice{padding:17px 6px 12px;border-radius:16px}
+ .truck-choice .truck-mini{max-width:132px}
+ .truck-choice small{font-size:.78rem}
+ .picked{width:21px;height:21px;top:6px;inset-inline-end:6px}
+ .menu .truck-control{width:100%;justify-content:space-between}
+ .menu .truck-trigger{flex:1}
+ .truck-trigger svg{margin-inline-start:0}
+}
+@media(max-height:560px) and (min-width:591px){
+ .truck-choice .truck-mini{width:104px}
+ .truck-choice{padding:10px 6px}
+ .picker-top{margin-bottom:10px}
+ .shop .fleet-picker{padding:16px 20px}
+}
+/* Spoken and typed requests share one review. */
+.voice-type{font-weight:800;font-size:.93rem;text-underline-offset:4px;text-decoration:underline;padding:9px 0 3px}
+.voicepanel{width:min(540px,94vw);overflow-wrap:anywhere}
+.voicepanel h3{padding-inline-end:45px}
+.voicepanel textarea{width:100%;min-height:96px;resize:vertical;line-height:1.55;margin:12px 0}
+.voicepanel .flex{display:flex;gap:10px;flex-wrap:wrap}
+.voicepanel .flex button{flex:1 1 130px}
+.voicepanel [aria-pressed=true]{background:var(--pink)}
+.voicepanel details{margin-top:18px;border-top:1px solid #16151130}
+.voicepanel summary{padding-block:14px 4px;cursor:pointer;font-weight:800}
+.voice-example{display:block;text-align:start;width:100%;border-bottom:1px solid #16151115;font-weight:600;padding:12px 8px}
+.voice-example:hover,.voice-example:focus-visible{background:#ffdc3433}
+.voicepanel ol{padding:0;list-style:none;margin:16px 0 12px;display:grid;gap:6px;counter-reset:command}
+.voicepanel li{counter-increment:command;display:flex;align-items:center;gap:10px;background:#ecf5e0;border-radius:14px;padding:13px;font-weight:700}
+.voicepanel li:before{content:counter(command);background:white;display:grid;place-items:center;flex:0 0 25px;height:25px;border-radius:50%;font-size:.82rem}
+.voicepanel li.danger{background:#ffe0d7;color:#892100}
+.voicepanel .notice{margin-block:12px;font-size:.96rem}
+.voicepanel .err:empty{display:none}
