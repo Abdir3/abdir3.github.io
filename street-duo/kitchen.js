@@ -15,55 +15,175 @@ function initAudio(){try{audioCtx??=new AudioContext();audioCtx.resume().catch((
 function ding(){if(!sound||!audioCtx)return;try{for(let i=0;i<2;i++){let osc=audioCtx.createOscillator(),vol=audioCtx.createGain();osc.frequency.value=[720,995][i];let at=audioCtx.currentTime+i*.14;vol.gain.setValueAtTime(.0001,at);vol.gain.exponentialRampToValueAtTime(.12,at+.015);vol.gain.exponentialRampToValueAtTime(.0001,at+.4);osc.connect(vol).connect(audioCtx.destination);osc.start(at);osc.stop(at+.43)}}catch{}}
 function toggleFull(){try{if(document.fullscreenElement)document.exitFullscreen()?.catch(()=>{});else document.documentElement.requestFullscreen?.()?.catch(()=>{})}catch{}}
 function exitFocus(){
- if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null
+ if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null;queueSequence++;fingers.clear();clearTimeout(undoTimer)
 }
-function enterMode(m){mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
-function kbar(){return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO</span>${button('mode',esc(truckName(mode))+ic('down'),'kselect')}<span class="connection" id="connection"></span></div>
+function enterMode(m){activeLane=0;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
+let activeLane=0,lastSynced=0,queueSequence=0,queueDirty=false,barDirty=false,undoTimer;
+const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
+const testTicket=()=>t('Testordre','Test ticket','سفارش آزمایشی');
+const undoText=()=>t('Angre','Undo','بازگردانی');
+const toolsText=()=>t('Flere valg','More options','گزینه‌های بیشتر');
+const soundText=()=>sound?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','فعال کردن صدا');
+const pauseText=()=>isPaused()?t('Åpne for ordrer','Resume orders','پذیرش سفارش‌ها'):t('Sett på pause','Pause orders','توقف سفارش‌ها');
+const affected=()=>mode==='both'?fleet().map(v=>v.id):[mode],isPaused=()=>affected().length>0&&affected().every(m=>config.pause.includes(m));
+function kbar(){
+ return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO</span>
+ ${button('mode','<bdi>'+esc(truckName(mode))+'</bdi>'+ic('down',18),'kselect')}
+ <span class="connection" id="connection" role="status"></span></div>
  <div class="ktools">
- ${config.live?'':button('sample',ic('plus',18)+'<span>'+t('Testordre','Test ticket','تست')+'</span>','kbutton','aria-label="'+t('Testordre','Test ticket','تست')+'"')}
+ ${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}
+ ${iconBtn('pause',isPaused()?'start':'pause',pauseText(),'kbutton pause-toggle '+(isPaused()?'stopped':''))}
  ${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'kbutton bright')}
- ${iconBtn('undo','undo',t('Angre','Undo','بازگردانی'),'kbutton undo')}
- ${iconBtn('sound',sound?'sound':'mute',t('Lyd','Sound','صدا'),'kbutton')}
- ${iconBtn('pause',isPaused()?'start':'pause',isPaused()?t('Åpne','Resume','ادامه'):t('Sett på pause','Pause orders','توقف سفارش‌ها'),'kbutton '+(isPaused()?'stopped':''))}
- ${iconBtn('adjust','settings',titleSet().settings,'kbutton')}
- ${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton expand')}
- ${iconBtn('quit','close',t('Avslutt','Exit','خروج'),'kbutton')}</div></div>`}
-const affected=()=>mode==='both'?fleet().map(v=>v.id):[mode],isPaused=()=>affected().every(m=>config.pause.includes(m));
-const connection=()=>{if(!$('#connection'))return;$('#connection').textContent=queueStatus==='offline'?t('Kobler til …','Reconnecting …','اتصال مجدد …'):isPaused()?paused():config.live?t('Tilkoblet','Connected','متصل'):t('Test','Test','آزمایشی');$('#connection').className='connection '+(queueStatus==='offline'||isPaused()?'bad':'')};
-function column(s){
- let arr=queue.filter(o=>o.status===s&&selected(o));
- return `<section class="lane lane${s}"><h3>${statusName(s)} <b>${arr.length}</b></h3><div class="stack">${arr.map(o=>`<article class="ticket"><div class="row"><span class="num">#${o.num}</span><span class="timer" data-time="${o.num}" dir="ltr">${tickTime(o)}</span></div>
- <small>${esc(truckName(o.truck))} · ${money(o.amount,o.currency)}</small>
+ ${iconBtn('moreKitchen','menu',toolsText(),'kbutton')}
+ </div></div>`
+}
+function kitchenTools(){
+ const entry=(cmd,icon,label,cls='')=>button(cmd,ic(icon,22)+label,'kentry '+cls);
+ modal(`<h3>${orderMode()}</h3><p dir="auto">${esc(truckName(mode))}</p>
+ <div class="kentries">
+ ${entry('adjust','settings',titleSet().settings+' · '+config.eta+' '+t('min','min','دقیقه'))}
+ ${entry('voiceType','edit',t('Skriv kommando','Type command','نوشتن دستور'))}
+ ${entry('full','expand',document.fullscreenElement?t('Avslutt fullskjerm','Leave fullscreen','خروج از تمام صفحه'):t('Fullskjerm','Fullscreen','تمام صفحه'))}
+ ${!config.live?entry('sample','plus',testTicket(),'test-ticket'):''}
+ ${entry('quit','close',t('Avslutt ordremodus','Exit Order Mode','خروج از حالت سفارش'))}
+ </div>`,'sheetbody service-tools')
+}
+function connection(){
+ const el=$('#connection');if(!el)return;
+ const offline=queueStatus==='offline';
+ const text=offline?t('Frakoblet','Offline','آفلاین'):isPaused()?paused():config.live?t('Tilkoblet','Connected','متصل'):t('Test','Test','آزمایشی');
+ if(el.textContent!==text)el.textContent=text;
+ el.className='connection '+(offline||isPaused()?'bad':'');
+ const notices=$('#service-notices');if(!notices)return;
+ const flags=[];
+ if(offline)flags.push(ic('clock',17)+t('Sist oppdatert','Last sync','آخرین به‌روزرسانی')+' '+(lastSynced?new Date(lastSynced).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'));
+ if(isPaused())flags.push(ic('pause',16)+t('Tar ikke imot nye ordrer','New orders paused','سفارش جدید پذیرفته نمی‌شود'));
+ if(!sound)flags.push(ic('mute',17)+t('Lyd av','Sound off','صدا قطع است'));
+ const markup=flags.map(s=>'<span>'+s+'</span>').join('');
+ if(notices.dataset.content!==markup){notices.dataset.content=markup;notices.innerHTML=markup}
+}
+const ticketKey=o=>o.num+'-'+o.status;
+const queueFor=s=>queue.filter(o=>o.status===s&&selected(o)).sort((a,b)=>Date.parse(a.created)-Date.parse(b.created)||a.num-b.num);
+const ticketStamp=o=>JSON.stringify([o.items,o.note,o.created,truckName(o.truck),truckPaint(o.truck)]);
+function ticketHTML(o){
+ const s=o.status;
+ return `<article class="ticket" data-stamp="${esc(ticketStamp(o))}" data-ticket="${ticketKey(o)}">
+ <div class="ticket-top"><bdi class="num" dir="ltr">#${o.num}</bdi>
+ <span class="timer" data-time="${o.num}" dir="ltr">${tickTime(o)}</span>
+ ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' #'+o.num+'"')}</div>
+ ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
  <div class="ticketlines">${lines(o)}</div>
- ${o.note?`<p class="warn">! ${esc(o.note)}</p>`:''}
- <div class="ticketbuttons">${button('move:'+o.num+':'+s,readyLabels()[s],'btn nextstage')+button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+'"')}</div></article>`).join('')||`<div class="vacant">${s===0?t('Venter på ordrer','Waiting for orders','منتظر سفارش'):t('Ingen ordrer','No orders','سفارشی نیست')}</div>`}</div></section>`
+ ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
+ ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' #'+o.num+'"')}</article>`
+}
+const emptyLane=s=>`<div class="vacant">${ic(s===0?'clock':s===1?'fork':'check',26)}<p>${s===0?t('Venter på ordrer','Waiting for orders','منتظر سفارش'):t('Ingen ordrer','No orders','سفارشی نیست')}</p></div>`;
+function column(s){
+ const arr=queueFor(s);
+ return `<section class="lane lane${s}" data-stage="${s}"><h3>${statusName(s)} <b data-count="${s}">${arr.length}</b></h3>
+ <div class="stack">${arr.map(ticketHTML).join('')||emptyLane(s)}</div></section>`
+}
+function selectStage(n){
+ activeLane=n;
+ for(const el of $$('.lane'))el.classList.toggle('selected',+el.dataset.stage===n);
+ for(const el of $$('.kjump button'))el.setAttribute('aria-pressed',String(el.dataset.do==='jump:'+n))
+}
+function renderUndo(){
+ const box=$('#order-undo');if(!box)return;
+ const m=lastMove;
+ box.innerHTML=m?`<span><bdi dir="ltr">#${m.num}</bdi> · ${statusName(m.from)}</span>${button('undo',ic('undo',18)+undoText(),'reverse-order')}`:''
+}
+function rememberMove(num,from,status,undo=false){
+ clearTimeout(undoTimer);
+ lastMove=undo?null:{num,from:status,status:from};
+ if(lastMove)undoTimer=setTimeout(()=>{lastMove=null;renderUndo()},10000);
+ renderUndo()
 }
 function drawKitchen(){
  if(active!=='kitchen')return;
- let scrolls=$$('.stack').map(s=>s.scrollTop),x=$('.lanes')?.scrollLeft||0;
- app.innerHTML=kbar()+`<div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b>${queue.filter(o=>o.status===s&&selected(o)).length}</b>`,"lane"+s)).join("")}</div><div class="lanes">${[0,1,2].map(column).join('')}</div>`;
- $$('.stack').forEach((s,i)=>s.scrollTop=scrolls[i]||0);$('.lanes').scrollLeft=x;$('.undo').disabled=!lastMove;connection();timers()
+ if(frozen()&&$('.lanes')){barDirty=true;return}
+ barDirty=false;queueDirty=false;
+ const shell=$('.lanes')?.dataset;
+ if(!shell||shell.mode!==mode||shell.language!==lang){
+  app.innerHTML=kbar()+`<div id="service-notices" role="status"></div><div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b data-count="${s}">${queueFor(s).length}</b>`,"lane"+s)).join("")}</div>
+  <div class="lanes" data-mode="${esc(mode)}" data-language="${lang}">${[0,1,2].map(column).join('')}</div>
+  <div id="order-undo" role="status"></div>`;
+  selectStage(activeLane);renderUndo()
+ }else{
+  $('.kbar').outerHTML=kbar();patchTickets()
+ }
+ connection();timers()
 }
 function timers(){
  if(active!=='kitchen')return;
- $$('[data-time]').forEach(el=>{let o=queue.find(o=>o.num===+el.dataset.time);if(!o)return;el.textContent=tickTime(o);let minutes=(Date.now()-Date.parse(o.created))/60000;el.className='timer '+(minutes>=config.eta?'late':minutes>=config.eta*.65?'soon':'')})
+ $$('[data-time]').forEach(el=>{let o=queue.find(o=>o.num===+el.dataset.time);if(!o)return;el.textContent=tickTime(o);let minutes=(Date.now()-Date.parse(o.created))/60000;el.className='timer '+(minutes>=Math.min(config.eta,10)?'late':minutes>=Math.min(5,config.eta*.65)?'soon':'')})
 }
+// Keep existing controls and each column's scroll position during polling.
+function patchTickets(){
+ if(active!=='kitchen')return;
+ if(frozen()){queueDirty=true;return}
+ queueDirty=false;
+ for(const lane of $$('.lanes .lane')){
+  const s=+lane.dataset.stage,list=queueFor(s),stack=lane.querySelector('.stack');
+  for(const counter of $$('[data-count="'+s+'"]'))counter.textContent=list.length;
+  const wanted=new Set(list.map(ticketKey));
+  for(const node of stack.querySelectorAll('[data-ticket]'))if(!wanted.has(node.dataset.ticket))node.remove();
+  if(!list.length){if(!stack.querySelector('.vacant'))stack.innerHTML=emptyLane(s);continue}
+  stack.querySelector('.vacant')?.remove();
+  for(const o of list){
+   const key=ticketKey(o),old=stack.querySelector('[data-ticket="'+key+'"]');
+   const stamp=ticketStamp(o);
+   if(old&&old.dataset.stamp===stamp)continue;
+   const template=document.createElement('template');template.innerHTML=ticketHTML(o);
+   const el=template.content.firstElementChild;el.dataset.stamp=stamp;
+   if(old)old.replaceWith(el);else{
+    const i=list.indexOf(o);
+    el.classList.add('incoming');stack.insertBefore(el,stack.children[i]||null)
+   }
+  }
+ }
+ timers()
+}
+function flushQueue(){
+ if(active!=='kitchen'||frozen())return;
+ if(barDirty)drawKitchen();else if(queueDirty)patchTickets()
+}
+document.addEventListener('pointerdown',e=>{if(active==='kitchen')fingers.add(e.pointerId)},true);
+const releaseTicket=e=>{
+ if(!fingers.delete(e.pointerId))return;
+ if(!fingers.size)setTimeout(flushQueue,90)
+};
+document.addEventListener('pointerup',releaseTicket,true);
+document.addEventListener('pointercancel',releaseTicket,true);
+window.addEventListener('blur',()=>{fingers.clear();flushQueue()});
+sheet.addEventListener('close',flushQueue);
 async function syncQueue(){
- let data=await rpc('queue',{device});if(active!=='kitchen')return;
- if(loaded&&data.some(n=>n.status===0&&selected(n)&&!queue.find(o=>o.num===n.num)))ding();
- let changed=JSON.stringify(queue)!==JSON.stringify(data);
- queue=data;queueStatus='ok';if(!loaded||changed||!$('.lanes'))drawKitchen();else connection();loaded=true
+ const seq=++queueSequence;
+ const data=await rpc('queue',{device});
+ if(active!=='kitchen'||seq!==queueSequence)return;
+ const incoming=loaded&&data.some(n=>n.status===0&&selected(n)&&!queue.some(o=>o.num===n.num));
+ const changed=JSON.stringify(queue)!==JSON.stringify(data);
+ queue=data;lastSynced=Date.now();queueStatus='ok';
+ if(!loaded||!$('.lanes'))drawKitchen();else if(changed)patchTickets();
+ connection();loaded=true;if(incoming)ding()
 }
 async function kitchen(){
  if(!role&&config.live)return go('manage');
  if(!role){preview=true;config={...config,...get('trial',{}),live:false}}
- mode=get('mode','both');if(!fleet().some(v=>v.id===mode))mode='both';loaded=false;await syncQueue();wake()
+ mode=get('mode','both');if(!fleet().some(v=>v.id===mode))mode='both';
+ loaded=false;lastSynced=0;activeLane=0;await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false){
- if(editingMove)return;editingMove=true;
+ if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
  try{
- await rpc('move',{num,from,status,device});lastMove=undo?null:{num,from:status,status:status===4?0:from};close();await syncQueue();drawKitchen()
- }catch(e){await syncQueue();throw problem(e.message==='stale'?stale():errorMsg())}finally{editingMove=false}
+  await rpc('move',{num,from,status,device});
+  if(active!=='kitchen')return;
+  rememberMove(num,from,status,undo);
+  if(sheet.open)close();
+  await syncQueue()
+ }catch(e){
+  await syncQueue().catch(()=>{queueStatus='offline';connection()});
+  throw problem(e.message==='stale'?stale():errorMsg())
+ }finally{editingMove=false}
 }
 async function sample(){
  if(config.live)return;
@@ -160,6 +280,7 @@ function findDish(raw,plan,hidden=false){
  return hits.length===1?hits[0]:undefined
 }
 const voiceErrors=()=>({
+ ticket:t('Sjekk ordrenummer, vogn og neste steg.','Check the ticket number, truck and next step.','شماره سفارش، ماشین و مرحله بعد را بررسی کنید.'),
  truck:t('Bruk et entydig vognnavn eller nummer.','Use a unique truck name or number.','نام یا شمارهٔ دقیق ماشین را بگویید.'),
  dish:t('Oppgi navn og vogn, f.eks. «Birria på Taco».','Give the dish and truck, like “Birria on Taco”.','نام غذا و ماشین را بگویید، مثلاً «بیریا در تاکو».'),
  active:t('Fullfør aktive ordrer først.','Finish active orders first.','اول سفارش‌های فعال را تمام کنید.'),
@@ -173,7 +294,7 @@ function voiceParts(text){
  const list=[];
  for(let line of plain.split(/[\n;؛،,]+|[.!?؟]+(?:\s+|$)|\s+(?:and then|og så|و بعدش|و بعد|سپس|then|deretter)\s+/iu)){
   line=numberWords(trimWords(line.replace(/^(?:یه |یک )(?=ماشین|غذا|فود)/u,'').replace(/ به اسم /gu,' به نام ').replace(/ (بکن|بده لطفا|کن لطفا)$/u,' کن').replace(/ (یه |یک )?(غذا|غذای|ماشین) (?:به نام )?/gu,' $2 ')));
-  const chunks=line.split(/\s+(?:and|og|و)\s+(?=(?:add|create|remove|delete|rename|move|change|mark|set|hide|show|publish|pause|resume|restore|open|legg|opprett|lag|fjern|endre|flytt|skjul|publiser|åpne|sett|ventetid|order mode|ordremodus|wait time)\s|(?:ماشین|غذای|غذا|منوی|قیمت|زمان|حالت|توقف|حذف|اضافه|نام|انتشار|ویرایش|بازگردانی)\s|[^,;]+?(?:sold out|available|utsolgt|tilgjengelig|تمام شد|ناموجود|موجود شد)\s*$)/iu);
+  const chunks=line.split(/\s+(?:and|og|و)\s+(?=(?:order|ticket|ordre|bestilling|سفارش|start|klar|ready|collected|hentet|تحویل|آماده|شروع|add|create|remove|delete|rename|move|change|mark|set|hide|show|publish|pause|resume|restore|open|legg|opprett|lag|fjern|endre|flytt|skjul|publiser|åpne|sett|ventetid|order mode|ordremodus|wait time)\s|(?:ماشین|غذای|غذا|منوی|قیمت|زمان|حالت|توقف|حذف|اضافه|نام|انتشار|ویرایش|بازگردانی)\s|#?\d+\s+(?:start|klar|ready|hentet|collected|picked up|آماده|شروع|تحویل)|[^,;]+?(?:sold out|available|utsolgt|tilgjengelig|تمام شد|ناموجود|موجود شد)\s*$)/iu);
   list.push(...chunks.filter(Boolean))
  }
  return list
@@ -203,10 +324,18 @@ function proposeCommand(raw,plan){
   const n=+m[1];if(n<1||n>180)fail();
   plan.next.eta=n;return change(t('Ventetid','Wait time','زمان انتظار')+' · '+n+' min')
  }
- if((m=s.match(/^(?:order |ticket |ordre |سفارش |#)?(\d+) (?:is |er |را )?(start|startet|preparing|شروع|ready|klar|آماده|hentet|collected|تحویل)(?: شد| شده| است| کن)?$/u))||(m=swap(s.match(/^(start|prepare|شروع) (?:order |ordre |سفارش |#)?(\d+)$/u)))){
-  const o=queue.find(x=>x.num===+m[1]),to=/klar|ready|آماده/.test(m[2])?2:/hentet|collected|تحویل/.test(m[2])?3:1;
-  if(!o||o.status+1!==to)fail();
-  return task('#'+o.num+' · '+statusName(to),()=>moveTicket(o.num,o.status,to))
+ if((m=s.match(/^(?:(?:order|ticket|ordre|bestilling|سفارش)(?: number| nummer| شماره)?\s*)?#?(\d+) (?:is |er |را |رو )?(start|startet|preparing|شروع|ready|klar|آماده|hentet|collected|picked up|تحویل)(?: شد| شده| است| کن| بده)?$/u))||
+    (m=swap(s.match(/^(start|prepare|شروع|ready|klar|آماده|hentet|collected|picked up|تحویل) (?:order |ticket |ordre |سفارش )?#?(\d+)$/u)))){
+  const rows=queue.filter(o=>o.num===+m[1]&&o.status<3&&(active!=='kitchen'||selected(o)));
+  const to=/klar|ready|آماده/.test(m[2])?2:/hentet|collected|picked up|تحویل/.test(m[2])?3:1;
+  const o=rows[0];
+  if(rows.length!==1||o.status+1!==to||pending.some(p=>p.ticket?.num===o.num))fail('ticket');
+  pending.push({label:'#'+o.num+(lang==='fa'?' ← ':' → ')+statusName(to)+' · '+truckName(o.truck),ticket:{num:o.num,from:o.status,status:to,truck:o.truck,created:o.created}});
+  return
+ }
+ if(active==='kitchen'&&lastMove&&/^(?:undo|angre|برگردان|بازگردانی)$/u.test(s)){
+  const last=lastMove;
+  return task(undoText()+' · #'+last.num,()=>{if(last!==lastMove)throw problem(stale());return moveTicket(last.num,last.from,last.status,true)})
  }
  if((m=s.match(/^(pause|stop|stopp|sett på pause|توقف|resume|reopen|åpne|gjenoppta|ادامه|باز کن)(?: (?:orders|bestillinger|سفارش ها))?(?: (.+))?$/u))||
     (m=swap(s.match(/^(.+?) (?:را |رو )?(متوقف کن|باز کن|فعال کن|ادامه بده)$/u)))){
@@ -329,31 +458,82 @@ function proposeCommand(raw,plan){
  }
  fail()
 }
+function discardCommand(i){
+ if(voiceBusy||!voiceDraft)return;
+ stopSpeech();
+ const rows=voiceDraft.rows.slice();
+ rows.splice(i,1);
+ $('#words').value=rows.join('\n');parseVoice()
+}
 function parseVoice(){
  if(voiceBusy)return;
- const lines=voiceParts($('#words').value);
+ const input=$('#words').value;
+ const rows=voiceParts(input);
  pending=[];
- const plan=voiceDraft={base:config,rev,area:active,role,count:lines.length,next:structuredClone(config),vehicles:structuredClone(allTrucks()),errors:[]};
- for(const line of lines){
+ const plan=voiceDraft={base:config,rev,area:active,role,input,rows,mode,count:rows.length,next:structuredClone(config),vehicles:structuredClone(allTrucks()),errors:[]};
+ const cards=rows.map((line,i)=>{
+  const start=pending.length;
+  let error='';
   try{proposeCommand(line,plan)}
-  catch(e){plan.errors.push(line+' — '+(e.friendly||voiceErrors().unknown))}
- }
+  catch(e){pending.length=start;error=e.friendly||voiceErrors().unknown;plan.errors.push(line+' — '+error)}
+  const jobs=pending.slice(start);
+  const heading=error?esc(error):jobs.map(job=>`<bdi>${esc(job.label)}</bdi>`).join('');
+  const remove=t('Ta bort kommando','Remove command','حذف دستور')+' '+(i+1);
+  return `<li class="${error?'unknown-command':jobs.some(job=>job.destructive)?'danger':''}"><div><strong>${heading}</strong><small dir="auto">${esc(line)}</small></div>${iconBtn('discardCommand:'+i,'close',remove,'discard-command')}</li>`
+ });
+ if(pending.some(job=>job.ticket)&&pending.some(job=>!job.ticket))plan.errors.push(t('Bekreft ordrer og andre endringer hver for seg.','Review tickets separately from other changes.','سفارش‌ها و تغییرات دیگر را جداگانه تأیید کنید.'));
  const ready=pending.length&&!plan.errors.length;
- const confirmWord=({'fa-IR':'تأیید','nb-NO':'bekreft','en-US':'confirm'})[voiceLang]||'تأیید';
+ const word=({'fa-IR':'تأیید','nb-NO':'bekreft','en-US':'confirm'})[voiceLang]||'تأیید';
+ const confirmLabel=pending.length>1?t('Bekreft alle','Confirm all','تأیید همه')+' ('+pending.length.toLocaleString(locale())+')':t('Bekreft endringer','Confirm changes','تأیید تغییرات');
  const hint=t('Trykk på mikrofonen og si','Tap the mic and say','میکروفن را بزنید و بگویید');
- $('#proposed').innerHTML=`${pending.length?`<ol class="changes">${pending.map(p=>`<li class="${p.destructive?'danger':''}"><bdi>${esc(p.label)}</bdi></li>`).join('')}</ol>`:''}
- ${plan.errors.map(err=>`<div class="notice" dir="auto">${esc(err)}</div>`).join('')}
- ${ready?button('confirmvoice',ic('check')+t('Bekreft endringer','Confirm changes','تأیید تغییرات'),'btn dark full')+`<small class="say-confirm">${hint} «<bdi>${confirmWord}</bdi>»</small>`:!lines.length?`<p>${t('Skriv eller si en kommando.','Type or speak a command.','دستور را بنویسید یا بگویید.')}</p>`:''}`;
- if(!ready)pending=[]
+ $('#proposed').innerHTML=`${cards.length?`<ol class="changes">${cards.join('')}</ol>`:''}
+ ${plan.errors.length&&!cards.some(c=>c.includes('class="unknown-command"'))?`<div class="notice">${esc(plan.errors.at(-1))}</div>`:''}
+ ${ready?`<div class="voice-accept">${button('confirmvoice',ic('check')+confirmLabel,'btn dark full')}<small class="say-confirm">${hint} «<bdi>${word}</bdi>»</small></div>`:!rows.length?`<p>${t('Skriv eller si en kommando.','Type or speak a command.','دستور را بنویسید یا بگویید.')}</p>`:''}`;
+ if(!ready)pending=[];
+ showMicLabel()
+}
+async function commitVoiceTickets(plan,jobs){
+ if(editingMove)throw problem(stale());
+ editingMove=true;queueSequence++;
+ let done=0;
+ try{
+  const fresh=await rpc('queue',{device});
+  if(voiceDraft!==plan||active!==plan.area||plan.role!==role||mode!==plan.mode||config!==plan.base||rev!==plan.rev)throw problem(stale());
+  if(!jobs.every(({ticket:m})=>fresh.filter(o=>o.num===m.num&&o.truck===m.truck&&o.status===m.from&&o.created===m.created).length===1))throw problem(voiceErrors().ticket);
+  for(const {ticket:m} of jobs){
+   const {num,from,status}=m;
+   await rpc('move',{num,from,status,device});done++;
+   if(active==='kitchen')rememberMove(num,from,status)
+  }
+ }catch(e){
+  if(voiceDraft===plan){
+   pending=[];voiceDraft=null;
+   $('#words').value=plan.rows.slice(done).join('\n');
+   $('#proposed').innerHTML='';
+   const count=done+' / '+jobs.length;
+   const warn=t('Oppdatert','Updated','به‌روزرسانی شد')+' '+count+' · '+(e.friendly||stale());
+   throw problem(warn)
+  }
+  throw e
+ }finally{
+  editingMove=false;
+  if(active==='kitchen')await syncQueue().catch(()=>{queueStatus='offline';connection()});
+  else if(active==='manage')try{queue=await rpc('queue',{device});renderDesk()}catch{}
+ }
 }
 async function confirmVoice(){
  const plan=voiceDraft;
  if(voiceBusy||!pending.length||!plan||plan.errors.length)return;
- if(active!==plan.area||role!==plan.role||config!==plan.base||plan.rev!==rev)throw problem(stale());
+ if(active!==plan.area||role!==plan.role||config!==plan.base||plan.rev!==rev||plan.input!==$('#words').value||plan.mode!==mode)throw problem(stale());
  stopSpeech();
  const jobs=pending;
+ const lock=[...(sheet.querySelectorAll?.('button,input,select,textarea')||[])];
+ const block=e=>e.preventDefault();
+ for(const b of lock)b.disabled=true;
+ sheet.addEventListener('cancel',block);
  voiceBusy=true;
  try{
+  if(jobs[0].ticket)await commitVoiceTickets(plan,jobs);
   if(plan.changed){
    const removed=plan.vehicles.filter(v=>v.archived&&!truckBy(v.id)?.archived);
    if(removed.length){
@@ -370,9 +550,9 @@ async function confirmVoice(){
   pending=[];voiceDraft=null;
   close();
   for(const job of jobs)if(job.fn)await job.fn();
-  if(active==='kitchen')drawKitchen();
-  if(!sheet.open)say(t('Utført','Done','انجام شد'))
- }finally{voiceBusy=false}
+  if(active==='kitchen'&&plan.changed)drawKitchen();
+  if(!sheet.open&&!(active==='kitchen'&&jobs[0].ticket))say(t('Utført','Done','انجام شد'))
+ }finally{voiceBusy=false;sheet.removeEventListener?.('cancel',block);for(const b of lock)b.disabled=false}
 }
 function speechExamples(){
  const sets=active==='kitchen'?{
@@ -386,30 +566,59 @@ function speechExamples(){
  };
  return sets[voiceLang]||sets['fa-IR']
 }
+const micLabel=()=>voiceDraft?.rows?.length?t('Si mer','Say more','ادامه گفتار'):t('Snakk','Speak','صحبت');
+function showMicLabel(){
+ const b=sheet.querySelector?.('[data-do=listen]');
+ if(b&&!sr){b.setAttribute('aria-pressed','false');b.innerHTML=ic('mic',24)+micLabel()}
+}
 function stopSpeech(){
  const mic=sr;sr=null;isListening=false;
  if(mic)try{mic.abort()}catch{}
- const b=sheet.querySelector?.('[data-do=listen]');
- if(b){b.setAttribute('aria-pressed','false');b.innerHTML=ic('mic')+t('Snakk','Speak','صحبت')}
+ showMicLabel()
 }
 function clearProposal(){
- pending=[];voiceDraft=null;$('#proposed').innerHTML='';$('.voicepanel .err').textContent=''
+ pending=[];voiceDraft=null;$('#proposed').innerHTML='';$('.voicepanel .err').textContent='';showMicLabel()
 }
 function voiceSamples(){
  const rows=speechExamples();
  $('#words').placeholder=rows[0];
  $('#speechlist').innerHTML=rows.map((s,i)=>button('sampleVoice:'+i,'<bdi>'+esc(s)+'</bdi>','voice-example')).join('')
 }
+// A quick tap toggles recognition. A sustained press ends it on release.
+function pushToTalk(b){
+ let gesture=null,swallow=false;
+ b.addEventListener('pointerdown',e=>{
+  if(voiceBusy||e.button!==0||!e.isPrimary||sr||!speechOK())return;
+  gesture={pointer:e.pointerId,start:performance.now()};
+  swallow=false;
+  b.setPointerCapture?.(e.pointerId);
+  listen();
+  gesture.session=sr
+ });
+ b.addEventListener('pointerup',e=>{
+  if(gesture?.pointer!==e.pointerId)return;
+  const press=gesture;gesture=null;swallow=true;
+  if(press.session&&sr===press.session&&performance.now()-press.start>380){
+   try{sr.stop()}catch{stopSpeech()}
+  }
+ });
+ b.addEventListener('pointercancel',()=>{if(gesture?.session===sr)stopSpeech();gesture=null;swallow=false});
+ b.addEventListener('click',e=>{
+  if(swallow&&e.detail){e.preventDefault();e.stopPropagation()}
+  swallow=false
+ })
+}
 function voiceDialog(startMic=true){
  pending=[];voiceDraft=null;
  voiceLang=get('voiceLang',({fa:'fa-IR',nb:'nb-NO',en:'en-US'})[lang]);
  modal(`<h3>${t('Talestyring','Voice controls','فرمان صوتی')}</h3>
  ${select(t('Talespråk','Spoken language','زبان گفتار'),'speech',[['fa-IR','فارسی'],['nb-NO','Norsk'],['en-US','English']],voiceLang)}
- <textarea id="words" rows="3" aria-label="${t('Kommando','Command','دستور')}" dir="auto"></textarea>
- <div class="flex">${button('listen',ic('mic')+t('Snakk','Speak','صحبت'),'btn sun','aria-pressed="false"')+button('parse',t('Se forslag','Review','بررسی'),'btn')}</div>
- <div class="err" role="alert"></div><div id="proposed" aria-live="polite"></div>
+ <textarea id="words" rows="2" aria-label="${t('Kommando','Command','دستور')}" dir="auto"></textarea>
+ <div class="flex">${button('listen',ic('mic',24)+micLabel(),'btn sun','aria-pressed="false" title="'+t('Trykk eller hold inne for å snakke','Tap or hold to speak','برای صحبت بزنید یا نگه دارید')+'"')+button('parse',t('Se forslag','Review','بررسی'),'btn')}</div>
+ <div class="heard" dir="auto" role="status"></div><div class="err" role="alert"></div><div id="proposed" aria-live="polite"></div>
  <details><summary>${t('Prøv en kommando','Try a command','نمونه دستورها')}</summary><div id="speechlist"></div></details>`,'sheetbody voicepanel');
  voiceSamples();
+ pushToTalk($('[data-do=listen]'));
  $('[name=speech]').onchange=e=>{stopSpeech();voiceLang=e.target.value;put('voiceLang',voiceLang);clearProposal();voiceSamples()};
  $('#words').oninput=()=>{stopSpeech();clearProposal()};
  if(startMic)listen();else $('#words').focus()
@@ -422,57 +631,65 @@ function listen(){
  if(!Speech){err.textContent=t('Tale krever en nettleser med talegjenkjenning. Du kan skrive her.','Voice recognition is unavailable here. Type a command instead.','تشخیص صدا در دسترس نیست. دستور را بنویسید.');return}
  const mic=new Speech();sr=mic;mic.lang=voiceLang;mic.interimResults=true;mic.continuous=false;
  const current=()=>sr===mic&&sheet.open&&$('#words')===words;
- const original=words.value;
- const canConfirm=pending.length>0;
+ const original=words.value,prior=voiceDraft,heard=$('.voicepanel .heard');
+ heard.textContent='';
+ const canConfirm=pending.length>0&&voiceDraft?.input===original&&voiceDraft===prior;
  mic.onstart=()=>{if(!current())return;isListening=true;btn.setAttribute('aria-pressed','true');btn.innerHTML=ic('mic')+t('Lytter …','Listening …','در حال شنیدن…')};
  mic.onresult=e=>{
-  if(!current()||!e.results.length)return;
+  if(!current()||!e.results.length||voiceBusy||voiceDraft!==prior)return;
   const text=Array.from(e.results).map(o=>o[0].transcript).join(' ').trim();
-  if(!e.results[e.results.length-1].isFinal){if(!canConfirm)words.value=text;return}
+  if(!e.results[e.results.length-1].isFinal){heard.textContent=text;return}
   const command=fold(trimWords(text));
-  stopSpeech();
-  if(/^(تایید|تأیید|confirm|bekreft)$/u.test(command)&&canConfirm&&words.value===original)confirmVoice().catch(e=>say(e.friendly||errorMsg()));
-  else if(/^(لغو|cancel|avbryt)$/u.test(command))close();
-  else {words.value=text;parseVoice()}
+  stopSpeech();heard.textContent="";
+  if(/^(تایید|تأیید|confirm|bekreft)$/u.test(command)&&canConfirm&&words.value===original)confirmVoice().catch(e=>{if(sheet.open)err.textContent=e.friendly||errorMsg();else say(e.friendly||errorMsg())});
+  else if(/^(لغو|cancel|avbryt)$/u.test(command)){pending=[];voiceDraft=null;close()}
+  else if(/^(حذف آخرین دستور|پاک کن آخری|remove last|undo last command|fjern siste)$/u.test(command)&&prior?.rows.length)discardCommand(prior.rows.length-1);
+  else {
+   if(!text)return;
+   words.value=original.trim()?original.trimEnd()+'\n'+text:text;
+   parseVoice()
+  }
  };
  mic.onerror=e=>{if(current()&&e.error!=='aborted')err.textContent=t('Sjekk mikrofonen, eller skriv kommandoen.','Check microphone access or type the command.','میکروفن را بررسی کنید یا فرمان را بنویسید.')};
- mic.onend=()=>{if(sr===mic)stopSpeech()};
+ mic.onend=()=>{if(sr===mic){heard.textContent='';stopSpeech()}};
  try{mic.start()}catch{mic.onerror({});stopSpeech()}
 }
 sheet.addEventListener('close',()=>{if(!sheet.open){stopSpeech();pending=[];voiceDraft=null}});
 async function kitchenAction(k,v,x,b){
  switch(k){
- case 'jump':return $('.lane')[+v]?.scrollIntoView({behavior:'smooth',block:'nearest',inline:'start'});
+ case 'jump':return selectStage(+v);
+ case 'moreKitchen':return kitchenTools();
  case 'mode':return chooseMode();
  case 'focus':return enterMode(v);
- case 'full':focused=true;initAudio();toggleFull();return;
+ case 'full':if(sheet.open)close();focused=true;initAudio();toggleFull();return;
  case 'quit':preview=demo();return go('manage');
  case 'pause':return setPause();
  case 'adjust':return adjust();
- case 'sample':b.disabled=true;initAudio();try{await sample()}finally{b.disabled=false}return;
+ case 'sample':b.disabled=true;initAudio();try{await sample();close();selectStage(0)}finally{b.disabled=false}return;
  case 'sound':sound=!sound;put('sound',sound);initAudio();if(sound)ding();drawKitchen();return;
  case 'undo':if(lastMove)await moveTicket(lastMove.num,lastMove.from,lastMove.status,true);return;
  case 'move':return moveTicket(+v,+x,+x+1);
- case 'options':{const o=queue.find(z=>z.num===+v);return modal(`<h3>#${v}</h3>${o.status?button('back:'+v+':'+o.status,t('Tilbake','Back','بازگشت')+' · '+statusName(o.status-1),'btn full'):''}${button('cancel:'+v+':'+o.status,t('Kanseller ordre','Cancel order','لغو سفارش'),'btn pink full')}`,'sheetbody')}
+ case 'options':{const o=queue.find(z=>z.num===+v);if(!o)throw problem(stale());return modal(`<h3>#${v}</h3>${o.status?button('back:'+v+':'+o.status,t('Tilbake','Back','بازگشت')+' · '+statusName(o.status-1),'btn full'):''}${button('cancel:'+v+':'+o.status,t('Kanseller ordre','Cancel order','لغو سفارش'),'btn pink full')}`,'sheetbody')}
  case 'back':return moveTicket(+v,+x,+x-1);
  case 'cancel':return moveTicket(+v,+x,4);
  case 'voice':return voiceDialog();
  case 'voiceType':return voiceDialog(false);
- case 'sampleVoice':stopSpeech();clearProposal();$('#words').value=speechExamples()[+v];$('#speechlist').parentNode.open=false;parseVoice();sheet.scrollTop=0;return;
+ case 'discardCommand':return discardCommand(+v);
+ case 'sampleVoice':stopSpeech();$('#words').value=($('#words').value.trim()?$('#words').value.trim()+'\n':'')+speechExamples()[+v];$('#speechlist').parentNode.open=false;parseVoice();sheet.scrollTop=0;return;
  case 'parse':stopSpeech();return parseVoice();
  case 'confirmvoice':return confirmVoice();
  case 'listen':return listen()
  }
 }
 async function poll(){
- if(polling||document.hidden||editingMove)return;
+ if(polling||document.hidden||editingMove||voiceBusy)return;
  polling=true;
  try{
  if(active==='kitchen')await syncQueue();else if(active==='display')await display();else if(active==='order')await track();
  if(active==='shop'&&receipt&&Date.now()-lastFetch>12000){
  const o=await rpc('track',{token:receipt.token});if(!o||o.status>=3){receipt=null;put('receipt',null);$('.tracker')?.remove()}
  }
- if(Date.now()-lastFetch>12000&&!sheet.open&&active!=='manage'){lastFetch=Date.now();let changed=await catalog();if(changed&&active==='shop'&&!sheet.open)shop();if(changed&&active==='kitchen'){if(!role&&config.live)return go('manage');drawKitchen()}}
+ if(Date.now()-lastFetch>12000&&!sheet.open&&active!=='manage'&&!fingers.size){lastFetch=Date.now();let changed=await catalog();if(changed&&active==='shop'&&!sheet.open)shop();if(changed&&active==='kitchen'){if(!role&&config.live)return go('manage');drawKitchen()}}
  online=true;queueStatus='ok';connection()
  }catch{online=false;queueStatus='offline';connection();if(active==='display'||active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
 }
