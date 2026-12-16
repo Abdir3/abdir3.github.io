@@ -76,7 +76,7 @@ try{
  await tap(staff,'section:menu')
  await tap(staff,'edit:pollo')
  await staff.fill('[name=allergens]','Fixture')
- await staff.fill('[name=choices]','Guacamole | 15 | Fixture')
+ await staff.fill('.extra [data-key=allergens]','Fixture')
  await staff.check('[name=verified]')
  await staff.click('#dishform button:not([type=button])')
  await staff.waitForSelector('#dishform',{state:'hidden'})

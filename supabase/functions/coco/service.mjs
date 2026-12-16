@@ -145,7 +145,9 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       }
       // Send images only when the menu has changed, even during busy service.
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
-      return {role,truck,rev,selling,open,online,publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
+      return {role,truck,rev,selling,open,online,
+        stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
+        publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
     ok(role,'denied',403)

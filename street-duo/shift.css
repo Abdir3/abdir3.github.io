@@ -188,3 +188,39 @@
  .manage .hour-row label{font-size:11px;gap:2px}
 }
 @media print{.shift .shift-bar,.shift .shift-nav,.shift .shift-title{display:none!important}.manage .workspace.shift{display:block;padding:0;width:100%}}
+/* Menu modifiers are edited directly, with a usable target for every thumb. */
+.manage #dishform .recipe-group{border:0;min-inline-size:0;padding:0;margin:22px 0}
+.manage #dishform .recipe-group legend{font-size:17px;font-weight:770;letter-spacing:-.02em;margin-bottom:6px;padding:0}
+.manage #dishform .recipe-items{display:grid;gap:8px}
+.manage #dishform .recipe-row{display:grid;grid-template-columns:minmax(0,1fr) 44px;align-items:end;column-gap:6px;row-gap:10px}
+.manage #dishform .recipe-row.extra{grid-template-columns:minmax(0,1fr) minmax(76px,23%) 44px;padding:12px;background:#f6f4ed;border-radius:16px}
+.manage #dishform .recipe-row label{margin:0;display:flex;flex-direction:column;align-items:stretch;min-width:0;font-size:13px;font-weight:700;line-height:1.3;gap:5px}
+.manage #dishform .recipe-row input{margin:0;padding:10px 9px;border:1px solid #aca99e;border-radius:10px;background:#fff;font-size:16px;min-width:0;width:100%;height:48px}
+.manage #dishform .recipe-row input:focus-visible{outline:2px solid #078e82;outline-offset:1px}
+.manage #dishform .extra-allergens{grid-column:1/-1}
+.manage #dishform .recipe-remove{display:grid;place-items:center;color:#9b2832;width:44px;height:48px;border-radius:10px;background:#fff0f0}
+.manage #dishform .recipe-remove:hover{background:#ffe1dd}
+.manage #dishform [data-add-option]{width:100%;min-height:48px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:720;font-size:15px;border-radius:12px;border:1px dashed #8b8b7c;margin-top:8px;background:#fffdf8}
+.manage #dishform [data-add-option]:hover{background:#fff4af}
+.manage #dishform .check-sales{display:flex;align-items:center;flex-direction:row;gap:10px;padding-block:14px;line-height:1.35}
+.manage #dishform .check-sales input{flex:0 0 auto;margin:0}
+.manage #dishform .err:not(:empty){background:#fff0ef;color:#8b1224;padding:10px 12px;border-radius:12px}
+.manage .dish-open .dish-draft{color:#805709;font-weight:680}
+@media(max-width:370px){
+ .manage #dishform .recipe-row.extra{grid-template-columns:minmax(0,1fr) 70px 44px;padding:9px;column-gap:4px}
+ .manage #dishform .recipe-row label{font-size:12px}
+}
+/* Only staff can see whether a serving station is connected. */
+.opening-sheet #opening-list label{margin:12px 0 14px}
+.opening-header{border-radius:14px;padding:15px 11px;background:#ffe292;font-weight:800;line-height:1.25;margin:0 0 6px;text-align:center}
+.opening-header.is-ready{background:#9eeed2}
+.opening-check,.opening-foot{display:flex;gap:12px;align-items:center;min-height:59px;border-bottom:1px solid #17170c20;padding:7px 0;width:100%;text-align:start}
+button.opening-check:hover{background:#f8f5ea}
+.opening-check span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.opening-check small,.opening-foot small{display:block;font-size:14px;color:#524e47;line-height:1.36;margin-top:2px;font-weight:550}
+.opening-check .check-symbol{display:grid;place-items:center;font:800 20px/1 Arial;background:#ffebae;color:#674001;border-radius:50%;min-width:34px;height:34px}
+.opening-check.is-ready .check-symbol{color:#07543a;background:#c2f3df}
+.opening-foot{justify-content:space-between;border:0;padding-block:6px 0}
+@media(max-height:740px){.opening-sheet #opening-list label{margin:6px 0}.opening-header{padding:10px}}
+.opening-foot .pill{min-height:44px;flex:none}
+[dir=rtl] .opening-check>svg{transform:scaleX(-1)}

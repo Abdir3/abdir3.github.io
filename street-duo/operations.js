@@ -1,19 +1,75 @@
 'use strict'
 const channelName=c=>({stripe:'Stripe',terminal:'Terminal',vipps:'Vipps'})[c]||c
 const counterTitle=()=>t('Salg ved vognen','Counter order','سفارش حضوری')
-function editorOptions(p){
- return `${field(t('Kan fjernes (komma mellom valgene)','Removable ingredients (comma separated)','مواد قابل حذف با ویرگول'),'removals','text',(p.omit||[]).join(', '),false)}
- <label>${t('Tillegg · navn | kr | allergener · ett per linje','Extras · name | NOK | allergens · one per line','افزودنی‌ها · نام | قیمت | حساسیت‌زا · هر کدام یک خط')}<textarea rows="3" name="choices" dir="ltr">${esc((p.extras||[]).map(x=>[x.name,x.price,x.allergens].join(' | ')).join('\n'))}</textarea></label>
- ${select(t('Mva. inkludert i pris','VAT included in price','مالیات در قیمت'), 'vat',[['15','15 %'],['25','25 %'],['0','0 %']],String(p.vat??15))}
- <label class="option"><input type="checkbox" name="verified" ${p.verified?'checked':''}>${t('Pris, mva., innhold og allergener er kontrollert. Kan selges.','Price, VAT, contents and allergens verified. Allow sales.','قیمت، مالیات، مواد و حساسیت‌زاها تأیید شد. فروش مجاز است.')}</label>`
+// Names, prices and allergens stay in separate fields. Avoid a delimiter
+// language for operators and preserve commas or punctuation in real labels.
+function optionRow(kind,value){
+ const extra=kind==='extra',name=extra?value?.name:value
+ const remove=extra?t('Fjern tillegg','Remove extra','حذف افزودنی'):t('Fjern valg','Remove choice','حذف گزینه')
+ return `<div class="recipe-row ${kind}" data-recipe="${kind}">
+   <label>${extra?t('Tillegg','Extra','افزودنی'):t('Ingrediens','Ingredient','ماده اولیه')}
+    <input data-key="name" value="${esc(name)}" dir="auto" type="text" maxlength="70" autocomplete="off" required></label>
+   ${extra?`<label>${t('Pris (kr)','Price (kr)','قیمت (کرون)')}
+    <input type="text" dir="ltr" inputmode="numeric" data-key="price" value="${esc(value?.price)}" maxlength="4" required autocomplete="off"></label>`:''}
+   <button type="button" class="recipe-remove" aria-label="${remove}">${ic('trash',19)}</button>
+   ${extra?`<label class="extra-allergens">${t('Allergener i tillegget','Extra allergens','مواد حساسیت‌زای افزودنی')}
+   <input data-key="allergens" value="${esc(value?.allergens)}" maxlength="150" type="text" dir="auto" autocomplete="off"></label>`:''}
+ </div>`
 }
-function parseOptions(d){
- const extras=d.choices.split('\n').filter(x=>x.trim()).map(line=>{
-   const [name,price,allergens='']=line.split('|').map(x=>x.trim())
-   if(!name||!Number.isInteger(+price)||+price<1||d.verified&&!allergens)throw problem(t('Sjekk tillegg og allergener','Check extras and allergens','افزودنی‌ها و حساسیت‌زاها را بررسی کنید'))
-   return {name,price:+price,allergens}
- })
- return {extras,vat:Number(d.vat),verified:!!d.verified,omit:d.removals.split(/[,،]/).map(x=>x.trim()).filter(Boolean)}
+function editorOptions(p){
+ const group=(kind,title,add,rows)=>`<fieldset class="recipe-group">
+  <legend>${title}</legend>
+  <div class="recipe-items">${(rows||[]).map(item=>optionRow(kind,item)).join('')}</div>
+  <button type="button" data-add-option="${kind}">${ic('plus',19)} ${add}</button>
+ </fieldset>`
+ return group('omit',t('Kan fjernes','Removable ingredients','مواد قابل حذف'),t('Legg til ingrediens','Add ingredient','افزودن ماده اولیه'),p.omit)
+ +group('extra',t('Ekstra tilbehør','Optional extras','افزودنی‌های اختیاری'),t('Legg til tilbehør','Add extra','افزودن گزینه'),p.extras)
+ +`${select(t('Mva. inkludert i pris','VAT included in price','مالیات در قیمت'), 'vat',[['15','15 %'],['25','25 %'],['0','0 %']],String(p.vat??15))}
+ <label class="option check-sales"><input type="checkbox" name="verified" ${p.verified?'checked':''}>${t('Pris, mva., innhold og allergener er kontrollert. Kan selges.','Price, VAT, contents and allergens verified. Allow sales.','قیمت، مالیات، مواد و حساسیت‌زاها تأیید شد. فروش مجاز است.')}</label>`
+}
+function bindOptions(form){
+ const required=()=>{
+   for(const field of form.querySelectorAll('[data-key=allergens]'))field.required=form.elements.verified.checked
+ }
+ form.elements.verified.addEventListener('change',required)
+ required()
+ for(const group of form.querySelectorAll('.recipe-group')){
+   const add=group.querySelector('[data-add-option]'),items=group.querySelector('.recipe-items')
+   add.onclick=()=>{
+     items.insertAdjacentHTML('beforeend',optionRow(add.dataset.addOption))
+     required()
+     items.lastElementChild.querySelector('input').focus()
+   }
+   items.onclick=e=>{
+     const button=e.target.closest('.recipe-remove')
+     if(!button)return
+     const row=button.closest('.recipe-row')
+     const neighbor=row.nextElementSibling||row.previousElementSibling
+     row.remove()
+     ;(neighbor?.querySelector('.recipe-remove')||add).focus({preventScroll:true})
+   }
+ }
+}
+function parseOptions(d,form){
+ const read=(row,key)=>row.querySelector('[data-key="'+key+'"]').value.trim()
+ const seen=new Set(),omit=[],extras=[]
+ for(const row of form.querySelectorAll('.recipe-row')){
+   const name=read(row,'name'),key=row.dataset.recipe+':'+name.normalize('NFKC').toLowerCase()
+   if(!name||seen.has(key)){
+     row.querySelector('input').focus()
+     throw problem(t('Gi hvert valg et eget navn.','Give each option a unique name.','برای هر گزینه نام متفاوتی وارد کنید.'))
+   }
+   seen.add(key)
+   if(row.dataset.recipe==='omit'){omit.push(name);continue}
+   const amount=digits(read(row,'price')),allergens=read(row,'allergens')
+   if(!/^\d{1,4}$/.test(amount)||Number(amount)<1){
+     row.querySelector('[data-key=price]').focus()
+     throw problem(t('Skriv inn en pris fra 1 til 9999 kr.','Enter a price from 1 to 9999 kr.','قیمت باید بین ۱ تا ۹۹۹۹ کرون باشد.'))
+   }
+   if(d.verified&&!allergens)throw problem(t('Kontroller allergenene i tillegget.','Check the extra allergens.','مواد حساسیت‌زای افزودنی را بررسی کنید.'))
+   extras.push({name,price:Number(amount),allergens})
+ }
+ return {extras,vat:Number(d.vat),verified:!!d.verified,omit}
 }
 function dailyReport(){
  const day=desk.sales.filter(s=>new Date(s.date).toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'})===today())

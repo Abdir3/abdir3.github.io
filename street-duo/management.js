@@ -129,7 +129,7 @@ function dishesPanel(){
  const options=truckOptions();
  return `<div class="row paneltitle"><h3>${dishLabel()}</h3>${fleet().length?button('edit:new',ic('plus')+addDishLabel(),'btn sun'):button('truckEdit:new',addTruckLabel(),'btn sun')}</div>
  <div class="row dishfilter">${select(truckLabel(),'menuTruck',options,menuTruck)}${(listed(menuTruck)||menuTruck==='both'&&fleet(true).length)?button('previewMenu',viewMenu()+ic('upRight',17),'pill'):''}</div>
- ${list.map(p=>`<div class="record dishrow" data-dish="${esc(p.id)}" data-truck="${esc(p.truck)}">${shiftHandle(p)}<button type="button" class="dish-open" data-do="edit:${esc(p.id)}">${photo(p)}<span><b dir="auto">${esc(nameOf(p))}</b><small>${money(p.price)} · ${esc(p.category||truckName(p.truck))}</small></span></button><div class="flex">${button('sold:'+p.id,p.sold?sold():t('Tilgjengelig','Available','موجود'),'pill '+(p.sold?'pink':''))}${iconBtn('edit:'+p.id,'edit',t('Rediger','Edit','ویرایش')+' '+nameOf(p))}</div></div>`).join('')||empty(t('Ingen retter ennå.','No dishes yet.','هنوز غذایی اضافه نشده است.'))}`
+ ${list.map(p=>`<div class="record dishrow" data-dish="${esc(p.id)}" data-truck="${esc(p.truck)}">${shiftHandle(p)}<button type="button" class="dish-open" data-do="edit:${esc(p.id)}">${photo(p)}<span><b dir="auto">${esc(nameOf(p))}</b><small>${money(p.price)} · ${esc(p.category||truckName(p.truck))}</small>${!p.verified?'<small class="dish-draft">'+t('Ikke godkjent for salg','Pending review','در انتظار تأیید فروش')+'</small>':''}</span></button><div class="flex">${button('sold:'+p.id,p.sold?sold():t('Tilgjengelig','Available','موجود'),'pill '+(p.sold?'pink':''))}${iconBtn('edit:'+p.id,'edit',t('Rediger','Edit','ویرایش')+' '+nameOf(p))}</div></div>`).join('')||empty(t('Ingen retter ennå.','No dishes yet.','هنوز غذایی اضافه نشده است.'))}`
 }
 
 function panel(){
@@ -229,7 +229,7 @@ function editDish(id){
  <button type="button" id="clear-image">${ic('trash',16)}${t('Fjern bilde','Remove photo','حذف عکس')}</button>
  <small id="pic-status" role="status"></small></div></div>
  ${field(t('Navn','Name','نام'),'title','text',fresh?'':nameOf(p),true,'maxlength="70" dir="auto"')}
- <div class="twocol">${select(truckLabel(),'truck',truckOptions().slice(1),p.truck)+field(t('Pris','Price','قیمت')+' ('+config.currency+')','price','number',p.price,true,'min="1" max="9999"')}</div>
+ <div class="twocol">${select(truckLabel(),'truck',truckOptions().slice(1),p.truck)+field(t('Pris','Price','قیمت')+' ('+config.currency+')','price','number',p.price,true,'min="1" max="9999" inputmode="numeric"')}</div>
  ${field(t('Kategori','Category','دسته‌بندی'),'category','text',p.category||'',false,'maxlength="36" list="menu-categories" dir="auto"')}<datalist id="menu-categories">${[...new Set(config.menu.map(m=>m.category).filter(Boolean))].map(s=>'<option value="'+esc(s)+'"></option>').join('')}</datalist>
  ${field(t('Beskrivelse','Description','توضیحات'),'description','text',descOf(p),true,'maxlength="200" dir="auto"')+field(t('Allergener','Allergens','مواد حساسیت‌زا'),'allergens','text',fresh?'':allergens(p),true,'maxlength="150" dir="auto"')}
  ${editorOptions(p)}${submitButton(txtSave())}${fresh?'':button('archive:'+id,t('Fjern fra menyen','Remove from menu','حذف از منو'),'textlink danger')}</form>`,'sheetbody');
@@ -241,7 +241,7 @@ function editDish(id){
   clear.hidden=!hasPicture&&!stock;
   clear.innerHTML=hasPicture?ic('trash',16)+t('Fjern bilde','Remove photo','حذف عکس'):ic('undo',16)+t('Bruk originalen','Restore original','بازگردانی عکس اصلی')
  };
- draw();form.elements.truck.onchange=draw;
+ draw();bindOptions(form);form.elements.truck.onchange=draw;
  clear.onclick=()=>{hiddenPhoto=!!image||!hiddenPhoto;image='';input.value='';status.textContent='';draw()};
  input.onchange=async()=>{
   const file=input.files?.[0];if(!file||busy)return;
@@ -253,7 +253,7 @@ function editDish(id){
  };
  formHandler('#dishform',async d=>{
   if(busy)return;
-  const n={...p,...d,price:+d.price,...parseOptions(d)};delete n.choices;delete n.removals;
+  const n={...p,...d,price:+d.price,...parseOptions(d,form)};
   if(image)n.image=image;else delete n.image;
   if(stock&&hiddenPhoto&&!image)n.noPhoto=true;else delete n.noPhoto;
 

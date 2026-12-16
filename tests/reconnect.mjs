@@ -44,7 +44,10 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
   page.setDefaultTimeout(6500)
   const online=()=>page.evaluate(async()=>{lastFetch=0;await poll()})
   const first=page.locator('[data-do="dish:pollo"]')
-  const snap=id=>page.screenshot({path:dir+'/'+engine.name()+'-'+id+'.png'})
+  const snap=async id=>{
+    await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))))
+    await page.screenshot({animations:'disabled',path:dir+'/'+engine.name()+'-'+id+'.png'})
+  }
   await page.goto(url+'#menu-taco')
   await first.waitFor()
   await page.evaluate(()=>document.fonts.ready)

@@ -36,8 +36,53 @@ function shiftTools(edit=false){
  const list=edit?['trucks','menu','markets']:['trucks','bookings','qr','settings']
  const tool=(key,icon,name)=>button(key,ic(icon)+'<b>'+name+'</b>'+ic('next',16),'shift-tool')
  modal(`<h3>${edit?w.edit:w.more}</h3><div class="shift-tools">${list.map(k=>tool('section:'+k,shiftNav[k],titles[k])).join('')}
- ${tool('webCopy','edittext',w.text)}${tool('history','undo',w.history)}${tool('voiceType','mic',t('Skriv kommando','Type command','نوشتن دستور'))}</div>`,'sheetbody')
+ ${tool('salesCheck','check',salesCheckLabel())}${tool('webCopy','edittext',w.text)}${tool('history','undo',w.history)}${tool('voiceType','mic',t('Skriv kommando','Type command','نوشتن دستور'))}</div>`,'sheetbody')
 }
+const salesCheckLabel=()=>t('Sjekk nettbestilling','Check online ordering','بررسی سفارش آنلاین')
+let checkRun=0
+async function checkOrdering(id){
+ const key=++checkRun,screen=viewKey
+ if(active!=='manage'||!['manager','owner'].includes(role))return
+ modal(`<h3>${salesCheckLabel()}</h3><p id="checking-sales" role="status">${t('Sjekker …','Checking …','در حال بررسی…')}</p>`,'sheetbody')
+ try{await catalog()}catch{
+   if(key===checkRun&&$('#checking-sales'))$('#checking-sales').innerHTML=t('Frakoblet · prøv igjen','No connection · try again','ارتباط قطع است · دوباره تلاش کنید')+button('salesCheck',ic('undo')+t('Oppdater','Refresh','تازه‌سازی'),'btn full')
+   return
+ }
+ if(screen!==viewKey||key!==checkRun||!$('#checking-sales')||!sheet.open||active!=='manage'||!['owner','manager'].includes(role))return
+ const trucks=fleet(true),v=trucks.find(x=>x.id===id)||trucks[0]
+ if(!v)return modal(`<h3>${salesCheckLabel()}</h3>${button('truckEdit:new',addTruckLabel(),'btn full')}`,'sheetbody')
+ const menu=dishesFor(v.id),verified=menu.filter(p=>p.verified===true),available=verified.filter(p=>!p.sold)
+ const connected=service.stations?.includes(v.id),accepting=service.selling?.includes(v.id)&&online
+ const time=service.open?.includes(v.id)&&!config.pause.includes(v.id)
+ const check=(key,ok,heading,detail,action)=>{
+   const title=ok?t('Klar','Ready','آماده'):t('Mangler','Needs attention','نیاز به بررسی')
+   const content=`<span class="check-symbol" aria-label="${title}" role="img">${ok?ic('check',19):'!'}</span>
+     <span><b>${heading}</b><small dir="auto">${esc(detail)}</small></span>${action?ic('next',18):''}`
+   const cls='opening-check '+(ok?'is-ready':'todo')
+   return action?button(action,content,cls,'data-step="'+key+'"'):`<div data-step="${key}" class="${cls}">${content}</div>`
+ }
+ const change='truckEdit:'+v.id
+ const count=available.length+' / '+menu.length
+ const orders=t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
+ const closed=t('Nettbestilling er stengt','Online ordering is closed','سفارش آنلاین بسته است')
+ modal(`<h3>${salesCheckLabel()}</h3>
+  <div id="opening-list">
+  ${select(truckLabel(),'checkTruck',trucks.map(x=>[x.id,x.name]),v.id)}
+  <div class="opening-header ${accepting?'is-ready':''}" role="status">${accepting?orders:closed}</div>
+  ${check('location',!!v.location,t('Hentested','Pickup location','محل تحویل'),v.location||t('Velg hvor maten hentes','Set the pickup location','محل دریافت غذا را تعیین کنید'),change)}
+  ${check('hours',time,t('Åpningstid','Opening hours','ساعت کار'),time?t('Åpent nå','Open now','اکنون باز است'):config.pause.includes(v.id)?paused():t('Utenfor åpningstid','Outside opening hours','خارج از ساعت کار'),change)}
+  ${check('menu',available.length>0,t('Meny','Menu','منو'),!menu.length?t('Legg til en rett','Add a dish','یک غذا اضافه کنید'):!verified.length?t('Kontroller pris, mva. og allergener','Review prices, VAT and allergens','قیمت، مالیات و مواد حساسیت‌زا را بررسی کنید'):!available.length?sold():count+' '+t('kan selges','available for sale','قابل فروش'),'checkMenu:'+v.id)}
+  ${check('kitchen',connected,orderMode(),connected?t('Kjøkkenet er tilkoblet','Kitchen connected','آشپزخانه متصل است'):t('Åpne på kjøkkenskjermen','Open on the kitchen screen','روی نمایشگر آشپزخانه باز کنید'),'focus:'+v.id)}
+  ${check('stripe',service.online,'Stripe',service.online?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
+  <div class="opening-foot"><small>${service.sms?t('SMS er konfigurert','SMS configured','پیامک تنظیم شده است'):t('SMS er av · kunden kan følge ordren på nett.','SMS is off · customers can track online.','پیامک خاموش است. مشتری می‌تواند سفارش را آنلاین پیگیری کند.')}</small>
+   ${button('salesCheck:'+v.id,t('Oppdater','Refresh','تازه‌سازی'),'pill')}</div>
+  </div>`,'sheetbody opening-sheet')
+ $('#opening-list select').onchange=e=>checkOrdering(e.target.value)
+}
+Object.assign(ops,{
+ salesCheck:checkOrdering,
+ checkMenu:id=>{close();menuTruck=id;section='menu';scrollTo(0,0);return manage()}
+})
 const asDay=x=>new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',calendar:'gregory',timeZone:'Europe/Oslo'}).format(new Date(x+'T12:00:00Z'))
 const validDay=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))
 const timeLeft=x=>Math.round((Date.parse(x)-Date.parse(today()))/86400000)
