@@ -163,7 +163,8 @@ function shiftFields(v){
    return `<div class="hour-row"><label><input type="checkbox" name="on-${k}" ${h?'checked':''}>${d}</label>
     <input type="time" dir="ltr" name="from-${k}" aria-label="${d} ${t('fra','opens','شروع')}" value="${esc(h?.[0]||'11:00')}">
     <input type="time" dir="ltr" name="to-${k}" aria-label="${d} ${t('til','closes','پایان')}" value="${esc(h?.[1]||'20:00')}"></div>`
- }).join('')}</div>`
+ }).join('')}
+  <label class="checkline"><input type="checkbox" name="unscheduled" ${v.hours?.manual?'checked':''}>${t('La åpen-bryteren styre dager uten klokkeslett','Keep manual opening on days without hours','در روزهای بدون ساعت، کلید باز و بسته تعیین‌کننده باشد')}</label></div>`
 }
 function setupVehicle(v){
  let image=isDishImage(v.image)?v.image:'',busy=false
@@ -195,6 +196,7 @@ function setupVehicle(v){
        if(!a||!b||a===b)throw problem(t('Sjekk start og slutt.','Check start and end times.','ساعت شروع و پایان را بررسی کنید.'))
        next.hours[k]=[a,b]
      }
+     if(d.unscheduled)next.hours.manual=true
      if(!Object.keys(next.hours).length)throw problem(t('Velg minst én dag.','Choose at least one day.','حداقل یک روز را انتخاب کنید.'))
    }
    return d.open?config.pause.filter(id=>id!==next.id):[...new Set([...config.pause,next.id])]
@@ -224,22 +226,41 @@ function editHistoryLabel(f){
    location:t('Hentested','Pickup point','محل تحویل'),sold:t('Utsolgt','Sold out','تمام شده'),copy:shiftWords().text,
    order:t('Rekkefølge','Order','ترتیب'),eta:t('Ventetid','Wait time','زمان انتظار'),stops:titleSet().markets,
    '*':f.area==='menu'?titleSet().menu:titleSet().trucks})[f.field]||f.field
- return [title,field].filter(Boolean).join(' · ')
+ const name=[title,field].filter(Boolean).join(' · ')
+ if(!('after' in f))return name
+ const values=(a,b,show=x=>x)=>[a,b].map(x=>show(x)||'—').join(lang==='fa'?' ← ':' → ')
+ let detail=''
+ if(f.field==='hours')detail=weekdays.map((d,i)=>{
+    const before=f.before?.[d]?.join('–'),after=f.after?.[d]?.join('–')
+    return before===after?'':dayNames()[i]+' '+values(before,after)
+ }).filter(Boolean).join(' · ')
+ else if(f.field==='copy')detail=Object.keys(copyLabels()).flatMap(k=>['nb','en','fa'].map(l=>{
+    const a=f.before?.[k]?.[l],b=f.after?.[k]?.[l]
+    return a===b?'':copyLabels()[k]+' ('+l.toUpperCase()+') '+values(a,b)
+ })).filter(Boolean).join(' · ')
+ else if(f.field==='pause')detail=values(f.before,f.after,x=>x?.map(truckName).join(', '))
+ else if(f.field==='sold')detail=values(f.before,f.after,x=>x?sold():t('Tilgjengelig','Available','موجود'))
+ else if(f.field==='price')detail=values(f.before,f.after,x=>x==null?'':money(x))
+ else if(['draft','hidden'].includes(f.field))detail=values(f.before,f.after,x=>x?t('Skjult','Hidden','پنهان'):t('Synlig','Visible','نمایان'))
+ else detail=values(f.before,f.after)
+ return [name,detail].filter(Boolean).join(' · ')
 }
-async function showEdits(){
- const history=await rpc('history')
+async function showEdits(before){
+ const history=await rpc('history',before?{before:+before}:{})
  if(active!=='manage'||!role)return
  const source={voice:t('Tale','Voice','صدا'),manual:shiftWords().edit,undo:t('Angret','Reversed','برگردانده شد'),kitchen:orderMode(),schedule:titleSet().markets}
  modal(`<h3>${shiftWords().history}</h3><div class="edit-history">${history.map(h=>`<article><div><small>${source[h.origin]} · ${new Date(h.edited).toLocaleString(locale(),{dateStyle:'short',timeStyle:'short',timeZone:'Europe/Oslo'})}</small>
   <b dir="auto">${esc([...new Set(h.fields.map(editHistoryLabel))].join(' · '))}</b></div>
-  ${h.undone?ic('check'):button('revert:'+h.rev,ic('undo',16)+t('Angre','Undo','برگردان'),'pill')}</article>`).join('')||empty(t('Ingen endringer ennå','No edits yet','هنوز تغییری ثبت نشده'))}</div>`,'sheetbody')
+  ${h.undone?ic('check'):button('revert:'+h.rev,ic('undo',16)+t('Angre','Undo','برگردان'),'pill')}</article>`).join('')||empty(t('Ingen endringer ennå','No edits yet','هنوز تغییری ثبت نشده'))}</div>
+ ${history.length===40?button('history:'+history.at(-1).rev,t('Eldre endringer','Older edits','تغییرات قدیمی‌تر'),'btn full'):''}
+ ${before?button('history',t('Siste endringer','Latest edits','تغییرات اخیر'),'textlink'):''}`,'sheetbody')
 }
 async function revertEdit(target,_,b){
  if(b.disabled)return
  b.disabled=true
  try{
    await rpc('undoConfig',{target:+target,rev})
-   close();savedConfig=null;await catalog();await manage();say(t('Endringen er angret','Edit undone','تغییر برگردانده شد'))
+   close();await catalog();await manage();say(t('Endringen er angret','Edit undone','تغییر برگردانده شد'))
  }catch(e){throw problem(['conflict','refresh','stale','active'].includes(e.message)?t('Nyere endringer eller en aktiv ordre må sjekkes først.','Check new edits or an active order first.','ابتدا تغییرات جدید یا سفارش فعال را بررسی کنید.'):errorMsg())}
  finally{b.disabled=false}
 }

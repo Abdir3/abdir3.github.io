@@ -1,4 +1,4 @@
-let section='overview',savedConfig,financeCur='NOK',financialTruck='both',filterPeriod='all',isListening=false,sr,voiceLang=get('voiceLang','fa-IR'),googleReady=false;
+let section='overview',financeCur='NOK',financialTruck='both',filterPeriod='all',isListening=false,sr,voiceLang=get('voiceLang','fa-IR'),googleReady=false;
 const titleSet=()=>({overview:t('Oversikt','Overview','مرور'),menu:t('Meny','Menu','منو'),trucks:t('Vogner','Trucks','ماشین‌ها'),markets:t('Markeder','Markets','بازارها'),bookings:t('Booking','Bookings','رزروها'),finance:t('Økonomi','Finance','مالی'),qr:t('QR-koder','QR codes','کد QR'),settings:t('Innstillinger','Settings','تنظیمات')});
 const orderMode=()=>t('Ordremodus','Order Mode','حالت سفارش');
 const txtSave=()=>t('Lagre','Save','ذخیره');
@@ -55,7 +55,7 @@ async function manage(){
  if(role==='kitchen')return go('kitchen')
  const run=++deskRun
  const page=section
- const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css'),staffModule('markets.js'),staffModule('markets.css')])
+ const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css')])
  if(active!=='manage'||!role||run!==deskRun||section!==page)return
  desk=next;queue=orders;renderDesk()
 }
@@ -158,7 +158,7 @@ async function changeCfg(next){
    }else rev=await rpc('config',{rev,config:next,source:voiceBusy?'voice':'manual'})
  }catch(e){if(e.message==='refresh')throw problem(stale());throw e}
 
- savedConfig=config;config=next
+ config=next
  if(active==='manage'){
    await catalog().catch(()=>{online=false})
    renderDesk()

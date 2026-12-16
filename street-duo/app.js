@@ -113,7 +113,7 @@ async function auth(path,data){
 function clearStaffView(){
  if(typeof clearMarketTools==='function')clearMarketTools()
  role=null;desk={records:[],sales:[]};queue=[];walk=null;lastMove=null;voiceDraft=null;voicePending=[]
- section='overview';menuTruck='both';savedConfig=null;rev=0;lastFetch=0;service={selling:[]}
+ section='overview';menuTruck='both';rev=0;lastFetch=0;service={selling:[]}
  config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:true}
 }
 function setSession(s){

@@ -29,6 +29,8 @@ export function withinHours(hours,at=new Date()){
   const parts=Object.fromEntries(oslo.formatToParts(at).map(x=>[x.type,x.value]))
   const day=parts.weekday.toLowerCase(),time=parts.hour+':'+parts.minute
   const current=hours[day],previous=hours[weekdays[(weekdays.indexOf(day)+6)%7]]
+  // Changing one weekday by voice must not implicitly close the other six.
+  if(!current&&hours.manual===true)return true
   const spansMidnight=r=>r&&r[0]>r[1]
   return !!((current&&time>=current[0]&&(spansMidnight(current)||time<current[1]))||
     (spansMidnight(previous)&&time<previous[1]))
@@ -51,8 +53,10 @@ export function validate(c){
     if(t.image)requireOK(photoOK(t.image),'image')
     if(t.hours!==undefined){
       requireOK(t.hours&&typeof t.hours==='object'&&!Array.isArray(t.hours),'hours')
-      for(const [day,time] of Object.entries(t.hours))
-        requireOK(weekdays.includes(day)&&Array.isArray(time)&&time.length===2&&time.every(validClock)&&time[0]!==time[1],'hours')
+      for(const [day,time] of Object.entries(t.hours)){
+        if(day==='manual')requireOK(typeof time==='boolean','hours')
+        else requireOK(weekdays.includes(day)&&Array.isArray(time)&&time.length===2&&time.every(validClock)&&time[0]!==time[1],'hours')
+      }
     }
   }
   for(const p of c.menu){

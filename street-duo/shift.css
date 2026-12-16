@@ -96,7 +96,7 @@
 .shift-tool{background:#f6f5ef;border-radius:16px;min-height:60px;width:100%;gap:16px;padding:15px;text-align:start}
 .shift-tool svg:last-child{margin-inline-start:auto}
 .edit-history article{justify-content:space-between;gap:15px;padding:16px 0;border-bottom:1px solid var(--line)}
-.edit-history b{overflow-wrap:anywhere;font-size:14px}
+.edit-history article>div{min-width:0}.edit-history b{overflow-wrap:anywhere;font-size:14px}
 .edit-history button{flex:none}
 #web-copy fieldset{border:1px solid var(--line);border-radius:18px;margin:10px 0;padding:10px 16px}
 #web-copy legend{font-weight:790}
@@ -109,6 +109,12 @@
 .manage .open-switch input{appearance:none;min-width:50px;width:50px;height:29px;border-radius:36px;display:flex;align-items:center;background:#b8b5ae;padding:4px;border:0;cursor:pointer}
 .open-switch input:before{content:"";display:block;width:21px;height:21px;border-radius:50%;background:white}
 .manage .open-switch input:checked{background:#00855e;justify-content:flex-end}
+.voicepanel .voice-fork{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.voicepanel .voice-pick{background:white;color:#201e1b;border:1px solid #dad0bb;border-radius:22px;padding:8px 13px;font-weight:700;font-size:15px;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.voicepanel .voice-pick:is(:hover,:focus-visible){background:#ffde38}
+.voicepanel .changes strong bdi+bdi{border-top:1px solid #18181422;padding-top:7px;margin-top:7px}
+.voicepanel .changes{padding:0}
+.voicepanel .changes li{overflow-wrap:anywhere}
 .shift-hours{padding:8px;border-radius:16px;background:var(--paper)}
 .shift-hours small{font-size:13px;color:var(--muted);display:block;margin:4px}
 .hour-row{display:grid;grid-template-columns:minmax(0,1.3fr) repeat(2,minmax(76px,1fr));gap:5px;align-items:center;margin:4px 0}

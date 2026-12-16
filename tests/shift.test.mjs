@@ -11,6 +11,13 @@ test('Oslo opening hours, summer time, overnight closing boundary and manual pau
  assert.equal(withinHours(night,new Date('2026-12-20T01:00:00Z')),false)
  assert.equal(withinHours({sat:['12:00','20:00']},new Date('2026-07-11T10:00:00Z')),true)
  const c=structuredClone(initial)
+ c.trucks[0].hours={manual:true,sat:['12:00','20:00']}
+ assert.doesNotThrow(()=>validate(c))
+ assert.equal(withinHours(c.trucks[0].hours,new Date('2026-12-19T09:00:00Z')),false)
+ assert.equal(withinHours(c.trucks[0].hours,new Date('2026-12-19T13:00:00Z')),true)
+ assert.equal(withinHours(c.trucks[0].hours,new Date('2026-12-20T09:00:00Z')),true)
+ c.trucks[0].hours.manual='yes'
+ assert.throws(()=>validate(c),/hours/)
  c.trucks[0].hours={sat:['12:00','12:00']}
  assert.throws(()=>validate(c),/hours/)
  c.trucks[0].hours={}
@@ -34,7 +41,12 @@ test('Shift service, finance periods, hours, restricted history and safe undo ac
    await assert.rejects(p.command(action,{},'taco'),/denied/)
  }
  const first=await edit(c=>{c.menu[0].price=159;c.menu[0].category='Taco';c.copy={order:{en:'Choose lunch'}}},'voice')
- assert.equal((await p.op('history'))[0].origin,'voice')
+ const [check]=await p.op('history')
+ assert.equal(check.origin,'voice')
+ assert.equal(check.fields.find(f=>f.field==='price').before,129)
+ assert.equal(check.fields.find(f=>f.field==='price').after,159)
+ assert.ok(!(await p.op('history',{before:first})).some(x=>x.rev>=first))
+ await assert.rejects(p.op('history',{before:-1}),/invalid/)
  const second=await edit(c=>{c.trucks[0].location='Brygga'})
  const undone=await p.op('undoConfig',{target:first,rev:second})
  const after=(await config()).config

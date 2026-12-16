@@ -77,12 +77,16 @@ function restore(config,patch){
  return validate(c)
 }
 
-export async function editLog(query){
+export async function editLog(query,before=null){
+ ok(before===null||Number.isSafeInteger(before)&&before>0)
  const rows=await query(`select e.rev,e.origin,e.edited,e.reverses,
       exists(select 1 from coco.edits other where other.reverses=e.rev) as undone,
-      (select jsonb_agg(jsonb_build_object('area',x->>'area','id',x->>'id','field',x->>'field'))
+      (select jsonb_agg(jsonb_build_object('area',x->>'area','id',x->>'id','field',x->>'field') ||
+          case when x->>'field' in ('price','sold','name','title','eta','category','location','hours','pause','copy','draft','hidden','allergens','description')
+          and length(x::text) <= 3000 then jsonb_build_object('before',x->'before','after',x->'after')
+          else '{}'::jsonb end)
        from jsonb_array_elements(e.changes) x) as fields
-      from coco.edits e order by e.rev desc limit 40`)
+      from coco.edits e where $1::bigint is null or e.rev<$1::bigint order by e.rev desc limit 40`,[before])
  return rows
 }
 

@@ -186,7 +186,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
           return persistConfig(q,{rev,config:before},config,actor,'kitchen')
         })
       }
-      case 'history':return editLog(db.query)
+      case 'history':return editLog(db.query,p.before)
       case 'shift':return shift(db.query)
       case 'config':
       case 'undoConfig':{
