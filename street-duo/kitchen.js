@@ -845,6 +845,7 @@ async function kitchenAction(k,v,x,b){
  case 'listen':return listen()
  }
 }
+let lastReceiptCheck=0
 async function poll(){
  if(polling||document.hidden||editingMove||voiceBusy)return;
  polling=true;
@@ -870,8 +871,9 @@ async function poll(){
    if(pending?.token===token&&$('#awaiting-payment')&&(result.num||result.state==='rejected'))
      await renderPayment({state:result.num?'paid':'rejected'},token)
  }
- if(active==='shop'&&receipt&&Date.now()-lastFetch>12000){
- const token=receipt.token
+ if(active==='shop'&&receipt&&Date.now()-lastReceiptCheck>12000){
+   lastReceiptCheck=Date.now()
+   const token=receipt.token
    const o=await rpc('track',{token}).catch(e=>{if(!['invalid','missing'].includes(e.message))throw e})
    if(active==='shop'&&token===receipt?.token&&(!o||o.status>=3||o.state==='rejected')){
      receipt=null
@@ -879,21 +881,18 @@ async function poll(){
      $('.progresslink[href="#order"]')?.remove()
    }
  }
- if(Date.now()-lastFetch>(active==='shop'?(document.body.dataset.view==='home'?6000:3500):12000)&&!sheet.open&&['shop','kitchen'].includes(active)&&!fingers.size){
+ if(Date.now()-lastFetch>(active==='shop'?(document.body.dataset.view==='home'?6000:3500):12000)&&(!sheet.open||service.cached)&&['shop','kitchen'].includes(active)&&!fingers.size){
    lastFetch=Date.now()
    const changed=await catalog()
-   if(changed&&active==='shop'&&!sheet.open){
-     // Preserve the playhead or unsaved selections during catalog updates.
-     if($('#buildmeal'))refreshDish()
-     else if(document.body.dataset.view!=='home'){shutScene();shop()}
-   }
+   if(changed&&active==='shop')refreshPublic()
    if(changed&&active==='kitchen'){if(!role)return go('manage');drawKitchen()}
  }
- online=true;queueStatus='ok';connection()
- }catch{online=false;queueStatus='offline';connection();if(active==='display')wallStatus(true);if(active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
+ online=!service.cached;queueStatus='ok';connection()
+ }catch{online=false;queueStatus='offline';connection();if(active==='shop'&&rev)viewSavedMenu();if(active==='display')wallStatus(true);if(active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();wake()}});
-window.addEventListener('online',poll);
+window.addEventListener('offline',()=>{if(active==='shop'&&rev)viewSavedMenu()})
+window.addEventListener('online',()=>{lastFetch=0;poll()});
 async function start(){
  chooseLanguage(location.hash.slice(1));await signInCheck();
  if(location.search.includes('payment=return'))history.replaceState(null,'',location.pathname+'#checkout')

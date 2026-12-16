@@ -99,6 +99,9 @@
 .truckcover h1{margin-bottom:10px}
 .truckcover .truck-mini{width:22%;max-width:230px;transform:rotate(5deg)}
 .subrow{gap:8px;font-weight:750;flex-wrap:wrap}
+.truckcover>div:first-child{min-width:0}
+.subrow span{display:flex;gap:6px;align-items:flex-start;line-height:1.32;overflow-wrap:anywhere}
+.subrow span svg{flex:none;margin-top:.07em}
 .listhead{margin:34px 0 14px}
 .listhead b{font-size:14px;color:#615e55}
 .buyline{padding:13px;text-align:start;border-radius:21px;display:flex;gap:18px;align-items:center;border:1px solid #19171521;background:#fff;transition:transform .16s}
@@ -220,7 +223,7 @@ label.option b{margin-inline-start:auto}
 @media(max-width:460px){.topline .mark svg{width:80px}.toptools{gap:9px}}
 @media(max-width:365px){.toptools{gap:6px}}
 
-.offline-menu{background:#fee19a;color:#3f2d0d;padding:12px;text-align:center;font-weight:700}
+.offline-menu{margin-bottom:14px;font-size:15px;border-radius:14px;line-height:1.4;background:#fee19a;color:#3f2d0d;padding:12px;text-align:center;font-weight:700}
 @media(prefers-reduced-motion:no-preference){
  .orderwrap,.cartsummary{animation:reveal .42s cubic-bezier(.18,.76,.22,1) both}
  .storefront dialog[open]{animation:sheetin .22s ease-out}

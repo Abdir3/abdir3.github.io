@@ -142,15 +142,16 @@ function home(){
  }
 }
 
-const readyToSell=id=>online&&navigator.onLine&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>p.verified&&!p.sold)
+const readyToSell=id=>!service.cached&&online&&navigator.onLine&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>p.verified&&!p.sold)
 const previewMenu=id=>(!service.open||service.open.includes(id))&&(service.demo||loopback&&!service.online)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold)
-const canBrowse=id=>readyToSell(id)||previewMenu(id)||!online&&navigator.onLine===false
+const canBrowse=id=>readyToSell(id)||previewMenu(id)||!!(service.cached&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold))
 function condition(id){
  const v=truckBy(id),items=dishesFor(id)
  if(config.pause.includes(id))return t('På pause','Paused','توقف موقت')
  if(service.open&&!service.open.includes(id))return t('Stengt nå','Closed now','اکنون بسته است')
  if(!items.length)return t('Stengt · meny kommer','Closed · menu coming soon','بسته · منو به‌زودی')
  if(items.every(p=>p.sold))return sold()
+ if(service.cached&&canBrowse(id))return t('Lagret meny','Saved menu','منوی ذخیره‌شده')
  if(!readyToSell(id))return previewMenu(id)?t('Demomeny · bestilling stengt','Demo menu · ordering closed','منوی نمایشی · سفارش بسته است'):t('Stengt','Closed','بسته')
  return t('Åpent','Open','باز')+' · '+(v.eta||config.eta)+' '+t('min','min','دقیقه')
 }
@@ -177,8 +178,8 @@ function itemsView(id){
  return `<div class="orderwrap">
   <a class="backlink" href="#market">${ic('prev',16)} ${allTrucksLabel()}</a>
   <div class="truckcover" style="--paint:${currentPaint(id)}">
-   <div><h1>${esc(v.name)}</h1><div class="subrow">${ic('clock',18)} ${condition(id)}
-   ${v.location?ic('pin',18)+esc(v.location):''}</div></div>
+   <div><h1>${esc(v.name)}</h1><div class="subrow"><span>${ic('clock',18)} ${condition(id)}</span>
+   ${v.location?'<span>'+ic('pin',18)+esc(v.location)+'</span>':''}</div></div>
    ${miniature(id)}
   </div>
   <div class="listhead"><h2>${menuWord()}</h2><b>${list.length} ${t('retter','dishes','غذا')}</b></div>
@@ -190,15 +191,21 @@ function itemsView(id){
 function shop(){
  const hash=document.body.dataset.view
  if(hash==='home')return home()
- if(hash.startsWith('dish-'))return dishPage(hash.slice(5))
+ if(hash.startsWith('dish-')){dishPage(hash.slice(5));cachedNotice();return}
  // Preserve this history entry for Back → Forward → Back. A menu refresh
  // from polling must not reposition the customer or reopen a closed basket.
  const from=!$('#quickbag')&&history.state?.fromDish
+ const category=$('.category[aria-pressed=true]')?.dataset.name??from?.category
  if(!listed(truck))truck=fleet(true)[0]?.id
  const content=hash==='market'?market():hash.startsWith('menu-')?itemsView(hash.slice(5)):
  hash==='trucks'?`<div class="fleetview">${truck?showroom():''}${market()}</div>`:hash==='locations'?stops():market()
  app.innerHTML=nav()+content+footerLinks()+`<div id="quickbag"></div>`+resumeLink()
- if(!pending&&hash.startsWith('menu-')&&cart.length&&cart[0].truck!==hash.slice(5)&&listed(hash.slice(5))&&canBrowse(hash.slice(5))){
+ cachedNotice()
+ if(category){
+   const chip=$$('.category').find(b=>b.dataset.name===category)
+   if(chip){storeActions.category(null,null,chip);chip.parentElement.scrollLeft=chip.offsetLeft-chip.parentElement.offsetLeft}
+ }
+ if(!sheet.open&&!pending&&hash.startsWith('menu-')&&cart.length&&cart[0].truck!==hash.slice(5)&&listed(hash.slice(5))&&canBrowse(hash.slice(5))){
    const id=hash.slice(5)
    modal(`<h3>${t('Bytte vogn?','Switch trucks?','تغییر ماشین؟')}</h3>
     <p>${t('Kurven fra','Your basket from','سبد خرید')} <bdi>${esc(truckName(cart[0].truck))}</bdi> ${t('tømmes hvis du bytter.','will be cleared if you switch.','با تغییر ماشین خالی می‌شود.')}</p>
@@ -255,7 +262,7 @@ function customize(id,index=-1){
  const p=itemBy(id)
  if(!p||p.sold||p.hidden||!listed(p.truck))return say(sold())
  // Keep the menu position on its own history entry, with no personal data in links.
- const fromDish={y:scrollY,id,basket:index>=0}
+ const fromDish={y:scrollY,id,basket:index>=0,category:$('.category[aria-pressed=true]')?.dataset.name}
  history.replaceState({...history.state,fromDish},'')
  history.pushState({dish:id,index,attempt:cart[0]?.attempt},'','#dish-'+id)
  route()
@@ -352,12 +359,13 @@ function cartRows(editable){
 function cartView(){
  if(!canEditBasket())return
  const id=cart[0]?.truck
- const locked=cart.some(blocked)
+ const locked=cart.some(blocked),waiting=service.cached||!navigator.onLine
  modal(`<h3>${basketLabel()}</h3>${!id?`<p>${t('Kurven er tom','Your basket is empty','سبد خرید شما خالی است')}</p><a class="maincta" href="#market">${menuLabel()} ${ic('arrow')}</a>`:
  `<h4>${esc(truckName(id))}</h4>${cartRows(true)}
  <a class="addmore" href="#menu-${id}">${ic('plus',18)} ${t('Legg til mer','Add more','افزودن غذای بیشتر')}</a>
  <div class="row sumline"><b>${t('Totalt','Total','جمع')}</b><b>${money(total())}</b></div>
- ${button('pay',t('Til betaling','Checkout','پرداخت')+ic('arrow'),'paybtn wide',locked?'disabled':'')}`}`,'sheetbody basketpanel')
+ ${waiting?'<p class="offline-menu" role="status">'+t('Kurven er lagret. Vi sjekker menyen når du får nett.','Basket saved. We’ll check the menu when you reconnect.','سبد ذخیره شد. پس از اتصال، منو را بررسی می‌کنیم.')+'</p>':''}
+ ${button('pay',t('Til betaling','Checkout','پرداخت')+ic('arrow'),'paybtn wide',locked||waiting?'disabled':'')}`}`,'sheetbody basketpanel')
 }
 
 let stripeClient,stripeUI,stripeField,submitting=false

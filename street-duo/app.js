@@ -13,24 +13,50 @@ const locale=()=>t('nb-NO','en-GB','fa-IR'), money=(n,c=config.currency)=>Number
 const dateStr=x=>new Date(x).toLocaleDateString(locale(),{day:'numeric',month:'short',year:'numeric'}),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'});
 let service={selling:[]}, viewKey=0, pending=get('pending',null)
 const isLocal=loopback&&!endpoint
+// Only cache a public menu. A saved copy cannot authorize an order.
 const cachePublic=d=>{
  if(d.role||!d.config)return
  const c=structuredClone(d.config)
  for(const v of c.trucks||[])delete v.image
  for(const item of c.menu)if(item.image){delete item.image;item.noPhoto=true}
- put('menuCache',{at:Date.now(),config:c})
+ put('menuCache',{at:Date.now(),config:c,open:d.open,selling:d.selling,demo:d.demo})
 }
-function browseOffline(){
- const saved=get('menuCache')
- if(!saved||Date.now()-saved.at>24*3600e3)return false
- config=saved.config;service={selling:[]};rev=0;online=false
- shop()
+function cachedNotice(){
+ const note=app.querySelector('.offline-menu'),target=$('.dishcopy')||$('.orderwrap')
+ if(!service.cached||!target){note?.remove();return}
+ if(note)return
  const bar=document.createElement('p')
  bar.className='offline-menu'
  bar.setAttribute('role','status')
- bar.textContent=t('Frakoblet · lagret meny. Priser og tilgjengelighet kan endre seg.','Offline · saved menu. Prices and availability may change.','آفلاین · منوی ذخیره‌شده. قیمت و موجودی ممکن است تغییر کند.')
- app.prepend(bar)
+ bar.textContent=t('Lagret meny · vi sjekker pris og tilgjengelighet når nettet er tilbake.',
+   'Saved menu · we’ll check prices and availability when you reconnect.',
+   'منوی ذخیره‌شده · پس از اتصال دوباره، قیمت‌ها و موجودی را بررسی می‌کنیم.')
+ target.prepend(bar)
+}
+function viewSavedMenu(){
+ if(active!=='shop'||role||!isMenuPage())return false
+ if(service.cached)return true
+ if(!rev){
+   const s=get('menuCache')
+   if(!s?.config||!Array.isArray(s.config.menu)||!(s.at>Date.now()-24*3600e3))return false
+   config=s.config
+   service={selling:s.selling||[],open:s.open,demo:!!s.demo}
+ }
+ service.cached=true
+ online=false
+ if($('#buildmeal')){refreshDish();cachedNotice()}
+ else shop()
+ if(sheet.open&&sheet.classList.contains('basketpanel'))cartView()
  return true
+}
+function isMenuPage(){
+ return /^(market$|menu-|dish-)/.test(document.body.dataset.view)
+}
+function refreshPublic(){
+ // Keep any notes, options, navigation or payment recovery UI in place.
+ if($('#buildmeal')){refreshDish();cachedNotice()}
+ else if(document.body.dataset.view!=='home'){shutScene();shop()}
+ if(sheet.open&&sheet.classList.contains('basketpanel'))cartView()
 }
 if('serviceWorker' in navigator&&!loopback)navigator.serviceWorker.register('./sw.js').catch(()=>{})
 const menu0=[['pollo','taco',129],['birria','taco',149],['verde','taco',119],['berry','crepe',99],['choco','crepe',109],['lemon','crepe',79]].map(([id,truck,price])=>({id,truck,price}));
@@ -133,13 +159,16 @@ async function catalog(){
  const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
  if(run!==viewKey)return false
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
- const changed=d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online
+ const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online
  if(d.rev<rev&&!d.config)return false
  if(staff&&!d.role&&session){
    setSession(null)
    say(t('Ingen tilgang','Staff access required','دسترسی ندارید'))
  }else if(scopeChanged&&role)clearStaffView()
- if(d.config){config=d.config;rev=d.rev;cachePublic(d)}
+ if(d.config){config=d.config;rev=d.rev}
+ // Opening hours, a disconnected kitchen and a pause can change availability
+ // without changing the menu revision. Save the latest public status, too.
+ if(!staff&&!d.role&&(changed||d.config))cachePublic({...d,config})
  catalogUpdatedAt=Date.now()
  if(staff&&d.publishable)apikey=d.publishable
  role=d.role||null;service=d;online=true;googleReady=!!(d.google&&endpoint&&apikey)
@@ -328,6 +357,7 @@ async function route(stay=false){
  // A fresh in-memory menu keeps the customer path free of loading screens.
  // Cold QR visits and checkout still go to the server.
  const freshMenu=online&&navigator.onLine&&Date.now()-catalogUpdatedAt<12000
+ if(active==='shop'&&service.cached&&isMenuPage()){shop();return}
  if(active==='shop'&&rev&&(
     hash.startsWith('dish-')||hash.startsWith('menu-')&&history.state?.fromDish||
     freshMenu&&(hash==='market'||hash.startsWith('menu-'))
@@ -335,10 +365,15 @@ async function route(stay=false){
  app.innerHTML=`<div class="loading">${logo()}<p>${t('Laster …','Loading …','در حال بارگذاری…')}</p></div>`
  try{
   if(active!=='order'&&(active!=='display'||!rev)){
+   // Avoid an empty loading screen on a weak festival connection. The live
+   // response always wins and checkout still requires a new server quote.
+   const fallback=active==='shop'&&isMenuPage()&&!rev?setTimeout(()=>{
+     if(run===viewKey)viewSavedMenu()
+   },navigator.onLine?850:0):null
    try{await catalog()}catch(e){
-    if(run===viewKey&&active==='shop'&&browseOffline())return
+    if(run===viewKey&&active==='shop'&&viewSavedMenu())return
     throw e
-   }
+   }finally{clearTimeout(fallback)}
   }
   if(run!==viewKey)return
   if(hash==='order')return await track()
@@ -346,6 +381,7 @@ async function route(stay=false){
   if(hash==='manage')return await manage()
   if(hash==='kitchen')return await kitchen()
   if(hash==='display')return await display()
+  if($('#quickbag')||$('#buildmeal'))return refreshPublic()
   shop()
  }catch(e){
   if(run!==viewKey)return
