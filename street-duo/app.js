@@ -309,7 +309,7 @@ function stops(){
  return `<section id="locations"><div class="wrap stops"><div>${sectionTitle(t('Finn oss','Find us','ما کجاییم؟'))}<p>${t('Markeder og festivaler i Norge og Sverige.','Markets and festivals across Norway and Sweden.','بازارها و جشنواره‌های نروژ و سوئد.')}</p></div><div class="schedule">${places.length?places.map(s=>`<a rel="noopener" target="_blank" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.location)}">${ic('pin',32)}<div><b>${esc(s.title)} · ${esc(s.location)}</b><br>${dateStr(s.date)}${s.end!==s.date?' – '+dateStr(s.end):''} · ${esc(s.hours)}<br>${esc(truckName(s.truck))}</div></a>`).join(''):`<div>${ic('calendar',32)}${t('Neste stopp annonseres snart.','Next stop to be announced.','مقصد بعدی به‌زودی اعلام می‌شود.')}</div>`}</div></div></section>`
 }
 function footer(){
- return `<footer><div class="wrap footlinks">${cocoMark()}<a href="#manage">${ic('user',17)} ${management()}</a><a href="#display">${ic('screen',17)} ${t('Henteskjerm','Pickup screen','نمایش سفارش')}</a>${langSelect()}</div></footer>`
+ return `<footer><div class="wrap footlinks">${cocoMark()}<a href="#manage">${ic('user',17)} ${management()}</a><a href="#display">${ic('screen',17)} ${t('Henteskjerm','Pickup screen','نمایش سفارش')}</a><a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a>${langSelect()}</div></footer>`
 }
 function showroom(){
  return `<section id="trucks" class="wrap showroom"><div class="invite">
