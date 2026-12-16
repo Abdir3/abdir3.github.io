@@ -23,7 +23,8 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   const one=async (sql,params=[])=>(await db.query(sql,params))[0]
   const get=async token=>{ok(uuid(token));return one('select * from coco.orders where token=$1',[token])}
   const owner=(env.OWNER_EMAIL||'').trim().toLowerCase()
-  const online=!!(stripe&&env.STRIPE_WEBHOOK_SECRET&&env.STRIPE_PUBLISHABLE_KEY&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
+  const online=!!(stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
+  const demo=env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   async function access(bearer){
     if(!bearer)return {}
     const actor=(await identity(bearer))?.toLowerCase()
@@ -140,11 +141,11 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         config.stops=config.stops.filter(s=>s.truck===truck)
       }else if(!role){
         config.trucks=config.trucks.filter(t=>!t.draft&&!t.archived)
-        config.menu=config.menu.filter(m=>!m.hidden&&(m.verified===true||env.BROWSE_DRAFT_MENU==='true')&&config.trucks.some(t=>t.id===m.truck))
+        config.menu=config.menu.filter(m=>!m.hidden&&(m.verified===true||demo)&&config.trucks.some(t=>t.id===m.truck))
       }
       // Send images only when the menu has changed, even during busy service.
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
-      return {role,truck,rev,selling,open,online,publishable:p.staff===true?publishable:undefined,demo:env.BROWSE_DRAFT_MENU==='true'&&!online,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
+      return {role,truck,rev,selling,open,online,publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
     ok(role,'denied',403)
