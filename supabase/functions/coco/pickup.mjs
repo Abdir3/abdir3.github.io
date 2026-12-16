@@ -4,6 +4,17 @@ export async function allocatePickup(q,truck){
     values ($1,(now() at time zone 'Europe/Oslo')::date,1)
     on conflict(truck,day) do update set last_num=coco.pickup_counters.last_num+1
     returning day::text as day,last_num as number`,[truck])
+  // A festival may stay open past midnight. Include orders that can still be
+  // restored with Undo. The upsert locks today's counter while we skip numbers.
+  const earlier=await q(`select pickup_num from coco.orders where truck=$1 and state='paid'
+    and pickup_day<>$2::date and pickup_num>=$3
+    and (stage<3 or (stage=3 and updated>=now()-interval '10 seconds'))`,[truck,row.day,row.number])
+  if(earlier.length){
+    const used=new Set(earlier.map(o=>o.pickup_num))
+    const first=row.number
+    while(used.has(row.number))row.number++
+    if(row.number!==first)await q('update coco.pickup_counters set last_num=$3 where truck=$1 and day=$2::date',[truck,row.day,row.number])
+  }
   return row
 }
 

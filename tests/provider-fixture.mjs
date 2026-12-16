@@ -54,6 +54,7 @@ export async function providers(options={}){
  }
  const op=(action,p)=>command(action,p,true)
  const {config,rev}=await op('catalog')
+ if(options.pickupText)config.copy={...config.copy,pickup:options.pickupText}
  for(const v of config.trucks)v.location=options.walkthrough?'Oslo · luke 2':'Oslo · '+v.id
  for(const m of config.menu){
   m.verified=true;m.allergens=options.walkthrough?'Demo · ikke bekreftet':'Fixture'

@@ -560,24 +560,44 @@ async function renderPayment(r,token){
  }
 }
 async function track(){
+ if($('#expired-ticket'))return
  if(!receipt)return go('market')
- const token=receipt.token
- const o=await rpc('track',{token})
- if(active!=='order'||receipt?.token!==token||!o.num)return
+ const token=receipt.token,screen=viewKey
+ let o
+ try{o=await rpc('track',{token})}
+ catch(e){
+   if(!['missing','invalid'].includes(e.message))throw e
+   o={state:'missing'}
+ }
+ if(screen!==viewKey||active!=='order'||receipt?.token!==token)return
+ if(!o.num){
+   const ended=['missing','rejected'].includes(o.state)
+   if(ended){
+     if(get('receipt',null)?.token===token)put('receipt',null)
+     receipt=get('receipt',null)
+   }
+   if(!ended&&$('#checking-ticket'))return
+   const message=o.state==='missing'?t('Vi finner ikke bestillingen. Sjekk lenken i SMS-en.','Order not found. Check your text message link.','سفارش پیدا نشد. پیوند پیامک را بررسی کنید.'):
+     ended?t('Betalingen ble avbrutt.','Payment cancelled.','پرداخت لغو شد.'):checkText()
+   app.innerHTML=nav()+`<section class="receipt" id="${ended?'expired-ticket':'checking-ticket'}"><p role="status">${message}</p>
+     <a class="btn dark" href="#market">${menuWord()}</a></section>`
+   return
+ }
  if(pending?.token===token){
    if(JSON.stringify(cart)===pending.bag){cart=[];updateBasket()}
    setPending(null)
  }
  if(location.hash==='#receipt-'+token)history.replaceState(null,'',location.pathname+'#order')
- const key=[o.num,o.status,o.refunded,lang].join('.')
+ const key=[o.num,o.status,o.refunded,lang,o.smsOptIn].join('.')
  if($('.orderpaper')?.dataset.key===key)return
  receipt.num=o.pickup??o.num;put('receipt',receipt)
  const ready=o.status===2
+ const pickupNote=o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
  <div class="tickethead" role="status"><h2>${ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b><p>${ic('pin',18)} ${esc(o.location)}</p>
  ${o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
- ${copyFor('pickup')?'<p class="pickup-note">'+esc(copyFor('pickup'))+'</p>':''}
+ ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
  <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}

@@ -307,7 +307,7 @@ async function route(stay=false){
    setSession({access_token:hash.slice(9)});hash='manage';history.replaceState(null,'','#manage')
  }
  if(hash.startsWith('receipt-')&&/^[0-9a-f-]{36}$/.test(hash.slice(8))){
-   receipt={token:hash.slice(8)};put('receipt',receipt);hash='order'
+   receipt={token:hash.slice(8)};hash='order'
  }
  if(hash==='menu'||hash==='trucks-menu')hash='market'
  if(['booking','book'].includes(hash)){history.replaceState(null,'','#home');hash='home';stay='book'}

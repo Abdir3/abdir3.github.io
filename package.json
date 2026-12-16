@@ -13,7 +13,7 @@
     "build": "node server/build.mjs",
     "test:rush": "node tests/rush.mjs",
     "review": "node tests/mobile.mjs --walkthrough && node tests/shift.mjs && node tests/atlas.mjs && node tests/voice.mjs && node tests/review.mjs",
-    "test:browser": "node tests/qr.mjs && node tests/auth.mjs && node tests/flow.mjs && node tests/shift.mjs && node tests/atlas.mjs && node tests/voice.mjs && node tests/checkout.mjs && node tests/mobile.mjs && node tests/dish.mjs && node tests/cinema.mjs && node tests/layout.mjs",
+    "test:browser": "node tests/qr.mjs && node tests/auth.mjs && node tests/flow.mjs && node tests/wall.mjs && node tests/shift.mjs && node tests/atlas.mjs && node tests/voice.mjs && node tests/checkout.mjs && node tests/mobile.mjs && node tests/dish.mjs && node tests/cinema.mjs && node tests/layout.mjs",
     "test": "node --test tests/*.test.mjs",
     "check": "node --check street-duo/app.js && node --check street-duo/store.js && node --check street-duo/kitchen.js && node --check street-duo/management.js && node --check street-duo/operations.js && node --check street-duo/shift.js && node --check street-duo/markets.js && node --check street-duo/voice.js"
   },

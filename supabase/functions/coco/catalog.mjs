@@ -94,5 +94,6 @@ export function quote(c,p,counter=false){
   })
   requireOK(cents===p.cents&&cents<=99999999,'changed',409)
   const vatCents=items.reduce((sum,item)=>sum+item.vatCents,0)
-  return {items,location:truck.location,truckName:truck.name,eta:truck.eta||c.eta,cents,vatCents,netCents:cents-vatCents}
+  return {items,location:truck.location,truckName:truck.name,eta:truck.eta||c.eta,cents,vatCents,netCents:cents-vatCents,
+    pickupText:c.copy?.pickup||{}}
 }

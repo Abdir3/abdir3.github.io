@@ -535,3 +535,49 @@ html[dir=rtl] .kitchen .lane2 .nextstage svg{transform:none}
 @media(max-height:480px) and (max-width:760px){
  .kitchen .kjump button{flex-direction:row;min-height:42px;gap:6px}.kitchen .kjump b{font-size:1.1rem}
 }
+/* A shared window or a single truck can use the same public display. */
+.display{background:#101719;color:var(--cream)}
+.display .wallbar{display:flex;gap:clamp(6px,1.25vw,24px);padding:max(9px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 9px max(12px,env(safe-area-inset-left));flex-wrap:nowrap;background:#162226;border-color:#ffffff24}
+.wallbar .mark{color:var(--cream)}
+.wallbar .mark svg{width:clamp(64px,7vw,114px)}
+.wallbar .language,.wallbar .kbutton{display:inline-flex;align-items:center;justify-content:center;min-height:44px}
+.wallbar .kbutton{width:44px;background:#ffffff10}
+.wallbar #wall-audio{display:flex}
+.wall-picker{position:relative;display:flex;margin-inline-end:auto;min-width:0;align-items:center}
+.wall-picker select{background:#0e1618;color:#fff;border:1px solid #ffffff36;appearance:none;max-width:min(36vw,360px);width:100%;height:46px;border-radius:12px;font:600 clamp(15px,1.16vw,21px) 'DM Sans',Arial,sans-serif;padding-inline:16px 35px;text-overflow:ellipsis}
+.wall-picker svg{position:absolute;inset-inline-end:12px;pointer-events:none}
+.wall-offline{background:#ff9f8a;color:#101819;font-weight:800;font-size:clamp(16px,2vw,36px);padding:10px;text-align:center}
+.display .pickup{grid-template-columns:repeat(2,minmax(0,1fr));min-width:0}
+.display .pickup section{display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0;padding:clamp(14px,2.7vw,56px);padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.display .pickup section+section{background:#59e9cf;color:#112523}
+.display .pickup .wall-heading{align-items:center;justify-content:space-between;flex-wrap:nowrap;gap:8px;border-bottom:2px solid currentColor;font:inherit;margin:0 0 clamp(12px,1.65vw,30px);padding-bottom:clamp(10px,1.3vw,24px)}
+.display .pickup section:first-child .wall-heading{color:#ffdc34}
+.display .pickup h2{font:400 clamp(24px,4.4vw,96px)/1.15 var(--display);font-style:normal;letter-spacing:-.015em;overflow-wrap:anywhere}
+[dir=rtl].display .pickup h2{font:800 clamp(18px,3.45vw,80px)/1.3 Tahoma,sans-serif;letter-spacing:0}
+.wall-count{display:flex;min-width:1.72em;height:1.72em;padding-inline:.35em;align-items:center;justify-content:center;border-radius:70px;border:1.5px solid;font-weight:700;font-size:clamp(15px,1.94vw,44px);line-height:1}
+.display .pickup .wall-lane{display:grid;grid-template-columns:repeat(var(--columns,1),minmax(0,1fr));align-content:start;align-items:start;gap:0;flex:1;min-height:0;margin:0;font:inherit}
+.wall-lane b{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;align-content:start;gap:.09em;min-width:0;font:400 var(--digits)/1.08 var(--display);letter-spacing:.01em;margin-bottom:.18em}
+.display .wall-lane b small{display:block;max-width:97%;font:700 clamp(14px,calc(var(--digits)*.27),26px)/1.16 'DM Sans',system-ui,sans-serif;letter-spacing:0;overflow-wrap:anywhere}
+.wall-empty,.wall-page{font:600 clamp(14px,1.7vw,38px)/1.25 'DM Sans',system-ui,sans-serif;opacity:.78}
+.wall-empty{grid-column:1/-1}
+.wall-page{min-height:1.35em;text-align:center}
+@media(max-width:640px){
+ .display .wallbar{gap:5px;padding-inline:8px}
+ .wallbar .mark svg{width:57px}
+ .wallbar .language{gap:0;font-size:13px}
+ .wallbar .language svg:first-child{display:none}
+ .wall-picker select{max-width:none;font-size:14px;padding-inline:8px 24px}
+ .wall-picker svg{inset-inline-end:6px}
+ .display .pickup section{padding-inline:clamp(10px,3.2vw,18px)}
+ .display .pickup h2{font-size:5.7vw}
+ [dir=rtl].display .pickup h2{font-size:4.5vw}
+}
+@media(max-width:369px){.wallbar .mark{display:none}}
+@media(max-height:465px) and (orientation:landscape){
+ .display .wallbar{padding-block:4px;gap:10px}
+ .display .pickup section{padding-block:7px}
+ .display .pickup .wall-heading{margin-bottom:6px;padding-bottom:6px}
+ .display .pickup h2{font-size:24px}
+ .wall-page{min-height:16px;font-size:12px}
+}
+.pickup-note{margin:16px 4px}

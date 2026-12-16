@@ -211,13 +211,111 @@ function adjust(){
  ${submitButton(txtSave())}</form><br>${langSelect()}<p><a class="textlink" href="#display" target="_blank" rel="noopener">${t('Åpne henteskjerm','Open pickup screen','باز کردن نمایشگر')}</a></p>`,'sheetbody');
  formHandler('#adjust',async d=>{await changeCfg({...config,eta:mode==='both'?+d.eta:config.eta,trucks:allTrucks().map(v=>v.id===mode?{...v,eta:+d.eta}:v),menu:config.menu.map(p=>selected(p)&&!p.hidden?{...p,sold:!!d[p.id]}:p)});close();drawKitchen()})
 }
-async function display(){
- let board=await rpc('board');if(active!=='display')return;
- const before=$('.pickup')?.dataset.ready,ready=board.filter(o=>o.status===2).map(o=>o.num).join(',');
- if(before!==undefined&&before!==ready&&ready)ding();
- app.innerHTML=`<div class="kbar">${logo()}<div class="flex">${langSelect()}${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton')}${iconBtn('home','close',t('Tilbake','Back','بازگشت'),'kbutton')}</div></div>
- <div class="pickup" data-ready="${ready}">${[1,2].map(s=>`<section><h2>${statusName(s)}</h2><div>${board.filter(o=>s===1?o.status<2:o.status===2).map(o=>`<b><bdi dir="ltr">${pickupCode(o)}</bdi><small>${esc(truckName(o.truck))}</small></b>`).join('')||'—'}</div></section>`).join('')}</div>`;wake()
+// Public pickup board. Keep the controls mounted while tickets change.
+let wallState
+function wallAudio(){
+ const enabled=!!(sound&&audioCtx?.state==='running')
+ const name=enabled?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','فعال کردن صدا')
+ return button('wallSound',ic(enabled?'sound':'mute'), 'kbutton',`aria-label="${name}" aria-pressed="${enabled}"`)
 }
+function mountWall(){
+ app.innerHTML=`<div class="kbar wallbar">${cocoMark()}
+   <div class="wall-picker"><select id="wall-filter" aria-label="${t('Vis vogn','Show truck','انتخاب ماشین')}"></select>${ic('down',16)}</div>
+   ${langSelect()}<span id="wall-audio">${wallAudio()}</span>
+   ${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton')}
+   ${iconBtn('home','close',t('Tilbake','Back','بازگشت'),'kbutton')}
+ </div>
+ <p class="wall-offline" role="status" hidden>${t('Frakoblet · sjekk med vognen','Offline · check at the truck','ارتباط قطع است. از مسئول ماشین بپرسید.')}</p>
+ <div class="pickup">${[1,2].map(s=>`<section>
+   <div class="wall-heading"><h2>${statusName(s)}</h2><span class="wall-count" dir="ltr"></span></div>
+   <div class="wall-lane"></div><span class="wall-page"></span>
+ </section>`).join('')}</div>`
+ const picker=$('#wall-filter')
+ let filter='both'
+ try{filter=sessionStorage.getItem('coco.pickupFilter')||filter}catch{}
+ wallState={root:$('.pickup'),filter,start:Date.now(),board:[],ready:null}
+ picker.onchange=()=>{
+   wallState.filter=picker.value
+   wallState.start=Date.now()
+   wallState.ready=null
+   try{sessionStorage.setItem('coco.pickupFilter',picker.value)}catch{}
+   paintWall()
+ }
+}
+function wallLane(section,rows,elapsed){
+ const lane=section.querySelector('.wall-lane')
+ const columns=Math.max(1,Math.floor(lane.clientWidth/188))
+ const width=lane.clientWidth/columns
+ const titleSize=Math.min(104,Math.max(34,Math.floor(width*.345)),Math.max(32,Math.floor(lane.clientHeight*.42)))
+ const names=[...new Set(rows.map(o=>truckName(o.truck)))]
+ const metricKey=JSON.stringify([width,titleSize,names,document.fonts.status])
+ if(lane.metricKey!==metricKey){
+   lane.metricKey=metricKey
+   lane.style.setProperty('--columns',columns)
+   lane.style.setProperty('--digits',titleSize+'px')
+   // A long truck name can take several lines. Measure with the actual fonts
+   // before deciding how many rows will be visible from the back of the crowd.
+   const probe=document.createElement('b')
+   probe.style.cssText='position:absolute;visibility:hidden;width:'+Math.floor(width)+'px'
+   probe.innerHTML='<bdi dir="ltr">#888</bdi><small dir="auto"></small>'
+   lane.append(probe)
+   let height=0
+   for(const name of names){
+     probe.lastChild.textContent=name
+     height=Math.max(height,probe.getBoundingClientRect().height)
+   }
+   probe.remove()
+   lane.rowHeight=Math.ceil(height+titleSize*.18+2)
+ }
+ const rowHeight=lane.rowHeight
+ const count=Math.max(1,Math.floor(lane.clientHeight/rowHeight))*columns
+ const pages=Math.max(1,Math.ceil(rows.length/count)),page=Math.floor(elapsed/7000)%pages
+ const shown=rows.slice(page*count,(page+1)*count)
+ const stamp=JSON.stringify([columns,titleSize,rows.length,page,shown.map(o=>[o.num,truckName(o.truck)])])
+ if(lane.dataset.stamp===stamp)return
+ lane.dataset.stamp=stamp
+ section.querySelector('.wall-count').textContent=rows.length
+ section.querySelector('.wall-page').textContent=pages>1?(lang==='fa'?'صفحه '+(page+1).toLocaleString(locale())+' از '+pages.toLocaleString(locale()):t('Side','Page','')+' '+(page+1)+' / '+pages):''
+ lane.innerHTML=shown.length?shown.map(o=>`<b><bdi dir="ltr">${pickupCode(o)}</bdi><small dir="auto">${esc(truckName(o.truck))}</small></b>`).join(''):
+   `<span class="wall-empty">${t('Ingen bestillinger','No orders','سفارشی نیست')}</span>`
+}
+function paintWall(){
+ const state=wallState
+ if(active!=='display'||!state?.root.isConnected)return
+ const picker=$('#wall-filter'),options=truckOptions(true)
+ const choices=JSON.stringify(options)
+ if(picker.dataset.choices!==choices){
+   picker.dataset.choices=choices
+   picker.replaceChildren(...options.map(([id,name])=>new Option(name,id)))
+   if(!options.some(([id])=>id===state.filter))state.filter='both'
+   picker.value=state.filter
+ }
+ const rows=state.board.filter(o=>state.filter==='both'||o.truck===state.filter)
+ const ready=rows.filter(o=>o.status===2),keys=ready.map(o=>o.truck+':'+o.num)
+ if(state.ready&&keys.some(key=>!state.ready.has(key)))ding()
+ state.ready=new Set(keys)
+ state.root.dataset.ready=ready.map(o=>o.num).join(',')
+ const elapsed=Math.max(0,Date.now()-state.start)
+ wallLane(state.root.children[0],rows.filter(o=>o.status<2),elapsed)
+ wallLane(state.root.children[1],ready,elapsed)
+}
+function wallStatus(offline){
+ const banner=$('.wall-offline')
+ if(banner)banner.hidden=!offline
+ const audio=$('#wall-audio')
+ if(audio&&audio.firstElementChild.getAttribute('aria-pressed')!==String(!!(sound&&audioCtx?.state==='running')))audio.innerHTML=wallAudio()
+ paintWall()
+}
+async function display(){
+ const run=viewKey,board=await rpc('board')
+ if(active!=='display'||viewKey!==run)return
+ if(!$('.pickup'))mountWall()
+ wallState.board=board
+ wallStatus(false)
+ wake()
+}
+window.addEventListener('resize',paintWall)
+window.addEventListener('offline',()=>{if(active==='display')wallStatus(true)})
 // Command drafts are isolated from the saved menu until staff accept the review.
 let voicePending=[],voiceDraft,voiceBusy=false;
 const digits=s=>s.replace(/[۰-۹٠-٩]/g,c=>String(c.charCodeAt(0)&15)).replace(/(\d)[ ,٬](?=\d{3}(?:\s|$))/g,'$1');
@@ -716,7 +814,11 @@ async function kitchenAction(k,v,x,b){
  case 'moreKitchen':return kitchenTools();
  case 'mode':return chooseMode();
  case 'focus':return enterMode(v);
- case 'full':if(sheet.open)close();focused=true;initAudio();toggleFull();return;
+ case 'full':if(sheet.open)close();focused=true;if(active==='kitchen')initAudio();toggleFull();return;
+ case 'wallSound':
+   sound=!(sound&&audioCtx?.state==='running');put('sound',sound)
+   if(sound){initAudio();if(audioCtx){await audioCtx.resume().catch(()=>{});ding()}}
+   wallStatus(!online);return;
  case 'quit':return go('manage');
  case 'pause':return setPause();
  case 'adjust':return adjust();
@@ -748,6 +850,10 @@ async function poll(){
  polling=true;
  try{
  if(active==='kitchen')await syncQueue();else if(active==='display')await display();else if(active==='order')await track();
+ if(active==='display'&&Date.now()-lastFetch>20000){
+   lastFetch=Date.now()
+   if(await catalog())paintWall()
+ }
  if(active==='manage'&&role&&typeof refreshShift==='function')await refreshShift()
  if(active==='manage'&&role&&Date.now()-lastFetch>12000){
    lastFetch=Date.now()
@@ -765,7 +871,13 @@ async function poll(){
      await renderPayment({state:result.num?'paid':'rejected'},token)
  }
  if(active==='shop'&&receipt&&Date.now()-lastFetch>12000){
- const o=await rpc('track',{token:receipt.token});if(!o||o.status>=3){receipt=null;put('receipt',null);$('.progresslink[href="#order"]')?.remove()}
+ const token=receipt.token
+   const o=await rpc('track',{token}).catch(e=>{if(!['invalid','missing'].includes(e.message))throw e})
+   if(active==='shop'&&token===receipt?.token&&(!o||o.status>=3||o.state==='rejected')){
+     receipt=null
+     if(get('receipt',null)?.token===token)put('receipt',null)
+     $('.progresslink[href="#order"]')?.remove()
+   }
  }
  if(Date.now()-lastFetch>(active==='shop'?(document.body.dataset.view==='home'?6000:3500):12000)&&!sheet.open&&['shop','kitchen'].includes(active)&&!fingers.size){
    lastFetch=Date.now()
@@ -778,7 +890,7 @@ async function poll(){
    if(changed&&active==='kitchen'){if(!role)return go('manage');drawKitchen()}
  }
  online=true;queueStatus='ok';connection()
- }catch{online=false;queueStatus='offline';connection();if(active==='display'||active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
+ }catch{online=false;queueStatus='offline';connection();if(active==='display')wallStatus(true);if(active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();wake()}});
 window.addEventListener('online',poll);

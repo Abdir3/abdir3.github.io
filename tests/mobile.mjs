@@ -20,7 +20,8 @@ const script=`window.Stripe=()=>({
 })`
 for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{channel:'chrome'}]]){
  const browser=await engine.launch({headless:true,...opts})
- const backend=await providers({walkthrough})
+ const pickupText={nb:'Vis nummeret ditt i henteluken.',en:'Show your number at the pickup window.',fa:'شماره سفارش را در محل تحویل نشان دهید.'}
+ const backend=await providers({walkthrough,pickupText})
  const shot=async (page,name)=>{
    if(!walkthrough)return
    await page.evaluate(()=>document.fonts.ready)
@@ -126,6 +127,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    await second.goto(base+'#checkout')
    await second.waitForSelector('#stripeform .paybtn:enabled')
    assert.equal(backend.intents.size,1)
+   const cancelledLink=await p.evaluate(()=>'#receipt-'+pending.token)
    await tap(p,'abandon')
    await second.waitForSelector('#guest')
    await guest()
@@ -170,6 +172,16 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    const link=backend.messages[0].Body.match(/#receipt-[0-9a-f-]+/)[0]
    const other=await phone();await other.goto(base+link)
    await other.waitForSelector('.orderpaper')
+   for(const device of [p,other])assert.equal(await device.innerText('.pickup-note'),pickupText.nb)
+   await other.locator('[data-lang]').first().selectOption('fa')
+   await other.getByText(pickupText.fa,{exact:true}).waitFor()
+   assert.equal(await other.evaluate(()=>document.documentElement.dir),'rtl')
+   await other.reload();await other.getByText(pickupText.fa,{exact:true}).waitFor()
+   // An old cancelled link must neither spin forever nor displace a valid receipt.
+   await other.goto(base+cancelledLink)
+   await other.waitForSelector('#expired-ticket')
+   await other.goto(base+'#order')
+   await other.getByText(pickupText.fa,{exact:true}).waitFor()
    const wall=walkthrough?await phone():null
    if(wall){
      await wall.goto(base+'#display')
