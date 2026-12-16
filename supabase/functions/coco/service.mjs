@@ -1,6 +1,7 @@
 import {initial, validate, quote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
 import {messages} from './sms.mjs'
 import {payments} from './payments.mjs'
+import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
 import {allocatePickup} from './pickup.mjs'
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
 
@@ -129,7 +130,7 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
     if(action==='catalog'){
       const {rev,config}=await store()
       const present=await db.query("select truck from coco.presence where seen>now()-interval '75 seconds'")
-      const selling=online?present.map(p=>p.truck).filter(id=>openTruck(config,id)?.location):[]
+      const selling=online?present.map(p=>p.truck).filter(id=>openTruck(config,id)?.location&&config.menu.some(m=>m.truck===id&&m.verified&&!m.sold&&!m.hidden)&&(!truck||truck===id)):[]
       if(role==='kitchen'){
         config.trucks=config.trucks.filter(t=>t.id===truck)
         config.menu=config.menu.filter(m=>m.truck===truck&&!m.hidden)
@@ -140,7 +141,8 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
         config.menu=config.menu.filter(m=>!m.hidden&&(m.verified===true||env.BROWSE_DRAFT_MENU==='true')&&config.trucks.some(t=>t.id===m.truck))
       }
       // Send images only when the menu has changed, even during busy service.
-      return {role,truck,rev,selling,online,publishable:p.staff===true?publishable:undefined,demo:env.BROWSE_DRAFT_MENU==='true'&&!online,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
+      const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
+      return {role,truck,rev,selling,open,online,publishable:p.staff===true?publishable:undefined,demo:env.BROWSE_DRAFT_MENU==='true'&&!online,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
     ok(role,'denied',403)
@@ -172,30 +174,29 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
           ok(vehicle,'denied',403)
           const items=config.menu.filter(m=>m.truck===truck&&!m.hidden)
           ok(p.sold.length<=items.length&&p.sold.every(id=>items.some(m=>m.id===id)),'denied',403)
+          const before=structuredClone(config)
           if(p.eta===null)delete vehicle.eta
           else vehicle.eta=p.eta
           config.pause=config.pause.filter(id=>id!==truck)
           if(p.paused)config.pause.push(truck)
           for(const item of items)item.sold=p.sold.includes(item.id)
-          await q('update coco.store set config=$1::text::jsonb,rev=rev+1 where id',[JSON.stringify(config)])
-          await q("insert into coco.audit(actor,action,subject) values($1,'availability',$2)",[actor,truck])
-          return rev+1
+          return persistConfig(q,{rev,config:before},config,actor,'kitchen')
         })
       }
-      case 'config':{
-        const {menu,trucks,stops,currency,eta,pause}=p.config
-        const data=validate({menu,trucks,stops,currency,eta,pause})
+      case 'history':return editLog(db.query)
+      case 'shift':return shift(db.query)
+      case 'config':
+      case 'undoConfig':{
         return db.tx(async q=>{
           const prior=await store(q,true)
           ok(prior.rev===p.rev,'refresh',409)
-          const affected=prior.config.trucks.filter(v=>!v.archived&&!data.trucks.some(t=>t.id===v.id&&!t.archived))
-          if(affected.length){
-            const current=await q("select distinct truck from coco.orders where state='reserved' or (state='paid' and stage<3)")
-            ok(!current.some(r=>affected.some(v=>v.id===r.truck)),'active',409)
+          if(action==='undoConfig'){
+            const restored=await undoConfig(q,prior.config,p.target)
+            return persistConfig(q,prior,restored,actor,'undo',p.target)
           }
-          const [row]=await q('update coco.store set config=$1::text::jsonb,rev=rev+1 where rev=$2 returning rev',[JSON.stringify(data),p.rev])
-          await q("insert into coco.audit(actor,action,subject) values($1,'menu',$2)",[actor,String(row.rev)])
-          return row.rev
+          const {menu,trucks,stops,currency,eta,pause,copy}=p.config
+          const data=validate({menu,trucks,stops,currency,eta,pause,...(copy?{copy}:{})})
+          return persistConfig(q,prior,data,actor,p.source==='voice'?'voice':'manual')
         })
       }
       case 'save':{
@@ -207,6 +208,7 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
       }
       case 'desk':{
         const records=await db.query('select * from coco.records order by changed desc')
+        if(p.overview)return {records,sales:[],stats:await shift(db.query),staffScopes:role==='owner',staff:[]}
         const sales=await db.query(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
            (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)

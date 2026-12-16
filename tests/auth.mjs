@@ -47,6 +47,7 @@ async function check(outcome){
     }
     if(action==='board')return route.fulfill({headers,json:[]})
     if(role&&action==='membership')return route.fulfill({headers,json:{role,truck:role==='kitchen'?'taco':null}})
+    if(role==='owner'&&action==='shift')return route.fulfill({headers,json:{totals:[],items:[],active:0,late:0}})
     if(role==='owner'&&action==='desk')return route.fulfill({headers,json:{records:[],sales:[],staff:[]}})
     if(role==='kitchen'&&action==='availability'){
      changes.push(p)

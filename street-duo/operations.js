@@ -15,7 +15,7 @@ function parseOptions(d){
  })
  return {extras,vat:Number(d.vat),verified:!!d.verified,omit:d.removals.split(/[,،]/).map(x=>x.trim()).filter(Boolean)}
 }
-function overview(){
+function dailyReport(){
  const day=desk.sales.filter(s=>new Date(s.date).toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'})===today())
  const sum=(rows,k='amount')=>rows.reduce((n,r)=>n+r[k],0)
  const late=queue.filter(o=>o.status<2&&Date.now()-Date.parse(o.created)>o.eta*60000)

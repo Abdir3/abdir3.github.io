@@ -696,9 +696,14 @@ async function poll(){
  polling=true;
  try{
  if(active==='kitchen')await syncQueue();else if(active==='display')await display();else if(active==='order')await track();
+ if(active==='manage'&&role&&typeof refreshShift==='function')await refreshShift()
  if(active==='manage'&&role&&Date.now()-lastFetch>12000){
    lastFetch=Date.now()
    const access=await rpc('membership')
+   if(active==='manage'&&access.role===role&&section==='overview'&&!sheet.open){
+     const changed=await catalog()
+     if(changed&&role&&active==='manage'&&!sheet.open)await manage()
+   }
    if(active==='manage'&&access.role!==role){clearStaffView();return await route()}
  }
  if(active==='checkout'&&pending&&$('#awaiting-payment')&&!submitting){
@@ -710,7 +715,7 @@ async function poll(){
  if(active==='shop'&&receipt&&Date.now()-lastFetch>12000){
  const o=await rpc('track',{token:receipt.token});if(!o||o.status>=3){receipt=null;put('receipt',null);$('.progresslink[href="#order"]')?.remove()}
  }
- if(Date.now()-lastFetch>12000&&!sheet.open&&['shop','kitchen'].includes(active)&&!fingers.size){
+ if(Date.now()-lastFetch>(active==='shop'?(document.body.dataset.view==='home'?6000:3500):12000)&&!sheet.open&&['shop','kitchen'].includes(active)&&!fingers.size){
    lastFetch=Date.now()
    const changed=await catalog()
    if(changed&&active==='shop'&&!sheet.open){

@@ -10,7 +10,7 @@ const id=()=>crypto.randomUUID()
 const owner='owner@example.invalid',manager='manager@example.invalid'
 const jsonWrites=new Map()
 const wrap=c=>async(s,params=[])=>{
-  const i=params.findIndex(value=>typeof value==='string'&&value.startsWith('{'))
+  const i=params.findIndex(value=>typeof value==='string'&&(value.startsWith('{')||value.startsWith('[')))
   if(i>=0)jsonWrites.set(s,i)
   return (await c.query(s,params)).rows
 }

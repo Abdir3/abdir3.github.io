@@ -1,5 +1,7 @@
 'use strict'
-const orderLabel=()=>t('Bestill mat','Order food','سفارش غذا')
+const copyFor=k=>config.copy?.[k]?.[lang]||''
+const orderLabel=()=>copyFor('order')||orderLabelDefault()
+const orderLabelDefault=()=>t('Bestill mat','Order food','سفارش غذا')
 const basketLabel=()=>t('Handlekurv','Basket','سبد خرید')
 const ourTrucks=()=>t('Våre vogner','Our trucks','ماشین‌های ما')
 const menuWord=()=>t('Meny','Menu','منو')
@@ -23,7 +25,7 @@ function home(){
  app.innerHTML=`<section class="cinema">
    <div class="signature">
     <h1 aria-label="Coco Street Food" dir="ltr"><span class="mark">${cocoScript()}</span><span class="strap">Street food</span></h1>
-    <a class="maincta" href="#market">${orderLabel()}${ic('arrow',25)}</a>
+    <a class="maincta" href="#market"><span>${esc(orderLabel())}</span>${ic('arrow',25)}</a>
     ${resumeLink()}
    </div>
    <div class="filmstage" tabindex="0" role="button" aria-keyshortcuts="Space">
@@ -141,11 +143,12 @@ function home(){
 }
 
 const readyToSell=id=>online&&navigator.onLine&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>p.verified&&!p.sold)
-const previewMenu=id=>(service.demo||loopback&&!service.online)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold)
+const previewMenu=id=>(!service.open||service.open.includes(id))&&(service.demo||loopback&&!service.online)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold)
 const canBrowse=id=>readyToSell(id)||previewMenu(id)||!online&&navigator.onLine===false
 function condition(id){
  const v=truckBy(id),items=dishesFor(id)
  if(config.pause.includes(id))return t('På pause','Paused','توقف موقت')
+ if(service.open&&!service.open.includes(id))return t('Stengt nå','Closed now','اکنون بسته است')
  if(!items.length)return t('Stengt · meny kommer','Closed · menu coming soon','بسته · منو به‌زودی')
  if(items.every(p=>p.sold))return sold()
  if(!readyToSell(id))return previewMenu(id)?t('Demomeny · bestilling stengt','Demo menu · ordering closed','منوی نمایشی · سفارش بسته است'):t('Stengt','Closed','بسته')
@@ -154,10 +157,16 @@ function condition(id){
 function market(){
  const order=fleet(true).sort((a,b)=>Number(readyToSell(b.id))-Number(readyToSell(a.id)))
  return `<div class="orderwrap chooser"><h1>${chooseTruckLabel()}</h1>
+ ${copyFor('intro')?'<p class="menu-intro">'+esc(copyFor('intro'))+'</p>':''}
  <div class="trucksgrid">${order.map(v=>`<a class="markettruck ${v.id}" href="#menu-${v.id}" style="--paint:${currentPaint(v.id)}">
  <div class="scenephoto">${miniature(v.id)}</div>
  <div class="choicecopy"><div><h2>${esc(v.name)}</h2><small class="${readyToSell(v.id)?'available':''}">${condition(v.id)}</small>
  ${v.location?`<small>${ic('pin',15)} ${esc(v.location)}</small>`:''}</div>${ic('next',24)}</div></a>`).join('')}</div></div>`
+}
+function categoriesFor(list){
+ const categories=[...new Set(list.map(d=>d.category).filter(Boolean))]
+ if(!categories.length)return ''
+ return `<div class="categories">${['',...categories].map((c,i)=>button('category:'+i,esc(c||t('Alle','All','همه')),'category','data-name="'+esc(c)+'" aria-pressed="'+(i===0)+'"')).join('')}</div>`
 }
 function itemsView(id){
  const list=dishesFor(id),v=truckBy(id)
@@ -173,7 +182,8 @@ function itemsView(id){
    ${miniature(id)}
   </div>
   <div class="listhead"><h2>${menuWord()}</h2><b>${list.length} ${t('retter','dishes','غذا')}</b></div>
-  <div class="foodgrid">${list.map(d=>`<button class="buyline" type="button" data-do="dish:${d.id}" ${d.sold?'disabled':''}>
+  ${categoriesFor(list)}
+  <div class="foodgrid">${list.map(d=>`<button class="buyline" type="button" data-category="${esc(d.category||'')}" data-do="dish:${d.id}" ${d.sold?'disabled':''}>
     ${photo(d)}<span class="itemdetails"><b>${esc(nameOf(d))}</b><span>${esc(descOf(d))}</span><strong>${d.sold?sold():money(d.price)}</strong></span>
     <span class="plus">${ic(d.sold?'close':'plus',20)}</span></button>`).join('')||`<p>${upcoming()}</p>`}</div></div>`
 }
@@ -504,7 +514,8 @@ async function track(){
  <div class="tickethead" role="status"><h2>${ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b><p>${ic('pin',18)} ${esc(o.location)}</p>
  ${o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
- <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
+ ${copyFor('pickup')?'<p class="pickup-note">'+esc(copyFor('pickup'))+'</p>':''}
+  <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
  <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
@@ -516,6 +527,10 @@ const changeCount=(v,n)=>{cart[v].qty=Math.min(999,cart[v].qty+n);cart=cart.filt
 const storeActions={
  keeptruck:()=>{close();go('menu-'+cart[0].truck)},
  switchtruck:id=>{if(!canBrowse(id)||pending)return go(pending?'checkout':'market');cart=[];close();updateBasket()},
+ category:(v,x,b)=>{
+   for(const h of $$('.category'))h.setAttribute('aria-pressed',String(h===b))
+   for(const item of $$('.buyline'))item.hidden=!!b.dataset.name&&item.dataset.category!==b.dataset.name
+ },
  removeitem:k=>changeCount(k,-cart[k].qty),
  dimension:(v,x,b)=>{
    const host=$('#orbit'),on=host.hidden

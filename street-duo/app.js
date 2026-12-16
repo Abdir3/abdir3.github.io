@@ -16,6 +16,7 @@ const isLocal=loopback&&!endpoint
 const cachePublic=d=>{
  if(d.role||!d.config)return
  const c=structuredClone(d.config)
+ for(const v of c.trucks||[])delete v.image
  for(const item of c.menu)if(item.image){delete item.image;item.noPhoto=true}
  put('menuCache',{at:Date.now(),config:c})
 }
@@ -81,7 +82,7 @@ function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('clo
 const close=()=>{sheet.close();sheet.innerHTML=''};
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
- const staff=action==='catalog'?['manage','kitchen'].includes(active):['membership','desk','config','availability','save','queue','move','staff','counter','refund'].includes(action)
+ const staff=action==='catalog'?['manage','kitchen'].includes(active):['membership','desk','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
  if(staff&&!isLocal&&session&&session.expires_at*1000<Date.now()+45000){
   const previous=session
   refreshing??=auth('token?grant_type=refresh_token',{refresh_token:previous.refresh_token})
@@ -131,7 +132,7 @@ async function catalog(){
  const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
  if(run!==viewKey)return false
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
- const changed=d.rev!==rev||scopeChanged||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online
+ const changed=d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online
  if(d.rev<rev&&!d.config)return false
  if(staff&&!d.role&&session){
    setSession(null)
@@ -142,6 +143,8 @@ async function catalog(){
  if(staff&&d.publishable)apikey=d.publishable
  role=d.role||null;service=d;online=true;googleReady=!!(d.google&&endpoint&&apikey)
  if(role==='kitchen')mode=d.truck
+ const cta=$('.cinema .maincta span')
+ if(cta)cta.textContent=orderLabel()
  return changed
 }
 Object.assign(icons,{
@@ -177,6 +180,8 @@ const chooseTruckLabel=()=>t('Velg en vogn','Choose a truck','انتخاب ما�
 const upcoming=()=>t('Meny kommer snart','Menu coming soon','منو به‌زودی آماده می‌شود');
 const currentPaint=id=>paintColors[truckPaint(id)];
 function miniature(id){
+ const image=truckBy(id)?.image
+ if(isDishImage(image))return `<img class="truck-mini own-truck" src="${image}" alt="">`
  const slot=['taco','gyros','crepe','thai'].indexOf(id)
  if(slot!==-1)return '<span class="truck-mini realvan van'+slot+'" aria-hidden="true"></span>'
  const i=Object.keys(paintColors).indexOf(truckPaint(id));
@@ -315,7 +320,7 @@ async function route(stay=false){
  if(!stay)scrollTo({top:0,behavior:'instant'})
  if(!staff&&hash==='home'){
    shop();if(stay==='book')booking()
-   if(!rev)catalog().catch(()=>{online=false})
+   catalog().catch(()=>{online=false})
    return
  }
  // A fresh in-memory menu keeps the customer path free of loading screens.

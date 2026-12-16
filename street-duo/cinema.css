@@ -71,7 +71,14 @@
 .maincta:hover svg{transform:translateX(5px)}
 @media(hover:none){.signature .maincta:hover,.signature .maincta:hover svg{transform:none}.signature .maincta:hover{box-shadow:0 5px 28px #16090542}}
 .linklist{display:flex;flex-direction:column;font-weight:900;font-size:24px;gap:20px}
-.footline{gap:24px;justify-content:center;font-weight:750;font-size:14px;padding:32px 0 110px}
+.scenephoto .truck-mini.own-truck{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;filter:none;transform:none}
+.truckcover .truck-mini.own-truck{border-radius:15px;aspect-ratio:1/1;object-fit:cover;filter:none;transform:none}
+.menu-intro,.pickup-note{font-size:16px;line-height:1.45;max-width:60ch;overflow-wrap:anywhere}
+.categories{display:flex;align-items:center;overflow-x:auto;overscroll-behavior-inline:contain;gap:9px;margin:0 0 18px;scrollbar-width:thin}
+.category{padding:11px 17px;border-radius:26px;border:1px solid #d8d4cc;background:#fff;min-height:46px;white-space:nowrap;font-size:15px;font-weight:760}
+.category[aria-pressed=true]{background:#1c1b15;color:#fff;border-color:#1c1b15}
+.buyline[hidden]{display:none}
+.footline{flex-wrap:wrap;gap:16px;justify-content:center;font-weight:750;font-size:14px;padding:32px 0 110px}
 .orderwrap{width:min(90%,1120px);margin:30px auto 60px}
 .orderwrap h1,.checkoutbox h1{font:400 clamp(2.9rem,5.6vw,6rem)/1.12 var(--display);letter-spacing:-.02em;margin:0 0 22px;text-transform:uppercase;overflow-wrap:anywhere}
 .trucksgrid,.foodgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}

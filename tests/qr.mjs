@@ -16,7 +16,11 @@ try{
  page.setDefaultTimeout(6000)
  await page.route('**/*',route=>route.request().url().startsWith(local)?route.continue():route.abort())
  await page.goto((await readFile(dir+'/operator.url.txt','utf8')).trim())
- const tap=k=>page.locator('[data-do="'+k+'"]').first().click()
+ const tap=async k=>{
+   const item=page.locator('[data-do="'+k+'"]:visible').first()
+   if(k.startsWith('section:')&&!await item.count())await page.click('[data-do="moreTools"]')
+   await item.click({timeout:5500})
+ }
  await page.waitForSelector('.workspace')
  await page.selectOption('[data-lang]','en')
  await page.getByText('Overview',{exact:true}).first().waitFor()
