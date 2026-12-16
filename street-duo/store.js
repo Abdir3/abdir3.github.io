@@ -1,0 +1,538 @@
+'use strict'
+const orderLabel=()=>t('Bestill mat','Order food','سفارش غذا')
+const basketLabel=()=>t('Handlekurv','Basket','سبد خرید')
+const ourTrucks=()=>t('Våre vogner','Our trucks','ماشین‌های ما')
+const menuWord=()=>t('Meny','Menu','منو')
+const navLinks=()=>`<a href="#market">${menuWord()}</a><a href="#trucks">${ourTrucks()}</a><a href="#locations">${findUs()}</a><a href="#book">${bookLabel()} ${ic('upRight',16)}</a>`
+const units=()=>cart.reduce((s,i)=>s+i.qty,0)
+function nav(){
+ return `<div class="topline">${cocoMark()}<nav>${navLinks()}</nav>
+   <div class="toptools">${langSelect()}
+   ${button('cart',ic('bag',21)+`<span>${units()}</span>`,'bagbtn','aria-label="'+basketLabel()+' · '+units()+'"')}
+   ${iconBtn('nav','bars',menuWord(),'mobilemenu')}</div></div>`
+}
+function navigation(){
+ modal(`<div class="linklist">${cocoMark()}${navLinks()}<a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a><a href="#manage">${management()}</a></div>`,'sheetbody')
+}
+const footerLinks=()=>`<div class="footline"><a href="#home">COCO</a><a href="#book">${bookLabel()}</a><a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a><a href="#manage">${management()}</a></div>`
+function resumeLink(){
+ return pending?`<a href="#checkout" class="progresslink">${ic('clock')}${t('Fortsett betaling','Continue payment','ادامه پرداخت')}</a>`:
+ receipt?.token?`<a href="#order" class="progresslink">${ic('bag')} ${receipt.num?pickupCode(receipt):''} ${t('Følg ordren','Track order','پیگیری سفارش')}</a>`:''
+}
+function home(){
+ app.innerHTML=`<section class="cinema">
+   <div class="signature">
+    <h1 aria-label="Coco Street Food" dir="ltr"><span class="mark">${cocoScript()}</span><span class="strap">Street food</span></h1>
+    <a class="maincta" href="#market">${orderLabel()}${ic('arrow',25)}</a>
+    ${resumeLink()}
+   </div>
+   <div class="filmstage" tabindex="0" role="button" aria-keyshortcuts="Space">
+    <img alt="" fetchpriority="high">
+    <video muted playsinline webkit-playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>
+    <span aria-hidden="true" hidden>${ic('start',20)}</span>
+   </div>
+   <button type="button" id="sound" aria-label="${t('Lyd','Sound','صدا')}" aria-pressed="false" aria-keyshortcuts="M">
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
+     <path d="M11.4 4 5.8 8.7H2.5v6.6h3.3l5.6 4.7Z" fill="currentColor" stroke-width="1.1"/>
+     <path class="mute" d="m16.2 9.3 5.4 5.4m0-5.4-5.4 5.4"/>
+     <path class="wave" d="M15.6 8.6a5 5 0 0 1 0 6.8m3.1-10a9.4 9.4 0 0 1 0 13.2"/>
+    </svg>
+   </button>
+ </section>`
+ const stage=$('.filmstage'),movie=stage.querySelector('video'),cover=stage.querySelector('img'),hint=stage.querySelector('span')
+ const tall=matchMedia('(orientation: portrait)'),speaker=$('#sound')
+ const events=new AbortController(),watch=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
+ let source='',position=0,paused=!!(reducedMotion.matches||saveData),audible=false,fade,loopGuard=0
+ function state(){
+   stage.setAttribute('aria-label',movie.error?t('Prøv på nytt','Retry video','تلاش دوباره'):paused?t('Spill av filmen','Play video','پخش ویدیو'):t('Sett filmen på pause','Pause video','مکث ویدیو'))
+   hint.hidden=!paused
+   speaker.setAttribute('aria-pressed',String(audible))
+   speaker.title=(audible?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','پخش صدا'))+' (M)'
+ }
+ function play(){
+   if(events.signal.aborted||paused||document.hidden||sheet.open||!source){movie.pause();return}
+   if(!movie.getAttribute('src')){
+     movie.muted=!audible
+     movie.autoplay=true
+     movie.src=source
+   }
+   movie.play().catch(e=>{
+     if(e.name==='AbortError'||events.signal.aborted||document.hidden||sheet.open)return
+     if(e.name==='NotAllowedError'&&audible){
+       cancelAnimationFrame(fade);audible=false;movie.muted=true;state();play();return
+     }
+     paused=true;state()
+   })
+ }
+ function select(){
+   const url=tall.matches?'assets/rhythm-tall.mp4':'assets/rhythm-wide.mp4'
+   if(url===source&&!movie.error)return
+   cover.src=url.replace(/\.mp4$/,'.webp')
+   if(movie.readyState)position=movie.currentTime
+   stage.classList.remove('rolling')
+   movie.pause();movie.removeAttribute('src');movie.load()
+   source=url
+   play()
+ }
+ function toggle(){
+   paused=!paused
+   if(movie.error){paused=false;select()}else play()
+   state()
+ }
+ // The audio is inside the same MP4. A mute change never reloads or seeks it.
+ function toggleSound(){
+   audible=!audible
+   cancelAnimationFrame(fade)
+   const from=movie.muted?0:movie.volume,to=audible?1:0,start=performance.now()
+   try{movie.volume=from}catch{}
+   if(audible){
+     movie.muted=false
+     if(paused||movie.error)toggle()
+     else if(movie.paused)play()
+   }
+   function ramp(){
+     const p=Math.min(1,(performance.now()-start)/82)
+     try{movie.volume=from+(to-from)*p*p*(3-2*p)}catch{}
+     if(p<1){fade=requestAnimationFrame(ramp);return}
+     movie.muted=!audible
+     if(!audible){try{movie.volume=1}catch{}}
+   }
+   ramp();state()
+ }
+ function ensureLoop(){
+   if(!movie.paused||movie.readyState<1||movie.currentTime>.1||paused||document.hidden||sheet.open||movie.error)return
+   const now=performance.now()
+   if(loopGuard&&now-loopGuard<700)return
+   loopGuard=now;play()
+ }
+ watch(stage,'click',toggle)
+ watch(speaker,'click',toggleSound)
+ watch(document,'keydown',e=>{
+   if(sheet.open||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,select,textarea,[contenteditable]'))return
+   if(e.key.toLowerCase()==='m')toggleSound()
+   else if((e.key===' '&&!e.target.closest?.('a,button'))||(e.key==='Enter'&&e.target===stage))toggle()
+   else return
+   e.preventDefault()
+ })
+ watch(movie,'loadedmetadata',()=>{
+   if(position>0&&position<movie.duration)movie.currentTime=position
+   position=0
+ })
+ watch(movie,'playing',()=>{stage.classList.add('rolling');state()})
+ watch(movie,'pause',ensureLoop)
+ watch(movie,'seeked',ensureLoop)
+ watch(movie,'error',()=>{
+   if(!movie.error)return
+   stage.classList.remove('rolling');paused=true;state()
+ })
+ watch(document,'visibilitychange',play)
+ watch(window,'pagehide',()=>movie.pause())
+ watch(window,'pageshow',e=>{if(e.persisted)play()})
+ watch(tall,'change',select)
+ watch(reducedMotion,'change',()=>{paused=!!(reducedMotion.matches||saveData);state();play()})
+ const overlay=new MutationObserver(play)
+ overlay.observe(sheet,{attributes:true,attributeFilter:['open']})
+ state();select()
+ shutScene=()=>{
+   cancelAnimationFrame(fade)
+   events.abort();overlay.disconnect()
+   movie.pause();movie.removeAttribute('src');movie.load()
+ }
+}
+
+const readyToSell=id=>online&&navigator.onLine&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>p.verified&&!p.sold)
+const previewMenu=id=>(service.demo||loopback&&!service.online)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold)
+const canBrowse=id=>readyToSell(id)||previewMenu(id)||!online&&navigator.onLine===false
+function condition(id){
+ const v=truckBy(id),items=dishesFor(id)
+ if(config.pause.includes(id))return t('På pause','Paused','توقف موقت')
+ if(!items.length)return t('Stengt · meny kommer','Closed · menu coming soon','بسته · منو به‌زودی')
+ if(items.every(p=>p.sold))return sold()
+ if(!readyToSell(id))return previewMenu(id)?t('Demomeny · bestilling stengt','Demo menu · ordering closed','منوی نمایشی · سفارش بسته است'):t('Stengt','Closed','بسته')
+ return t('Åpent','Open','باز')+' · '+(v.eta||config.eta)+' '+t('min','min','دقیقه')
+}
+function market(){
+ const order=fleet(true).sort((a,b)=>Number(readyToSell(b.id))-Number(readyToSell(a.id)))
+ return `<div class="orderwrap chooser"><h1>${chooseTruckLabel()}</h1>
+ <div class="trucksgrid">${order.map(v=>`<a class="markettruck ${v.id}" href="#menu-${v.id}" style="--paint:${currentPaint(v.id)}">
+ <div class="scenephoto">${miniature(v.id)}</div>
+ <div class="choicecopy"><div><h2>${esc(v.name)}</h2><small class="${readyToSell(v.id)?'available':''}">${condition(v.id)}</small>
+ ${v.location?`<small>${ic('pin',15)} ${esc(v.location)}</small>`:''}</div>${ic('next',24)}</div></a>`).join('')}</div></div>`
+}
+function itemsView(id){
+ const list=dishesFor(id),v=truckBy(id)
+ if(!listed(id))return `<div class="orderwrap"><h2>${t('Vognen er ikke tilgjengelig','Truck unavailable','این ماشین در دسترس نیست')}</h2><a class="maincta" href="#market">${chooseTruckLabel()}</a></div>`
+ truck=id
+ if(!canBrowse(id))return `<div class="orderwrap closed-truck"><p>${esc(v.name)}</p><h1>${condition(id)}</h1>
+   ${v.location?`<p>${ic('pin',16)} ${esc(v.location)}</p>`:''}<a class="maincta" href="#market">${allTrucksLabel()} ${ic('arrow')}</a></div>`
+ return `<div class="orderwrap">
+  <a class="backlink" href="#market">${ic('prev',16)} ${allTrucksLabel()}</a>
+  <div class="truckcover" style="--paint:${currentPaint(id)}">
+   <div><h1>${esc(v.name)}</h1><div class="subrow">${ic('clock',18)} ${condition(id)}
+   ${v.location?ic('pin',18)+esc(v.location):''}</div></div>
+   ${miniature(id)}
+  </div>
+  <div class="listhead"><h2>${menuWord()}</h2><b>${list.length} ${t('retter','dishes','غذا')}</b></div>
+  <div class="foodgrid">${list.map(d=>`<button class="buyline" type="button" data-do="dish:${d.id}" ${d.sold?'disabled':''}>
+    ${photo(d)}<span class="itemdetails"><b>${esc(nameOf(d))}</b><span>${esc(descOf(d))}</span><strong>${d.sold?sold():money(d.price)}</strong></span>
+    <span class="plus">${ic(d.sold?'close':'plus',20)}</span></button>`).join('')||`<p>${upcoming()}</p>`}</div></div>`
+}
+function shop(){
+ const hash=document.body.dataset.view
+ if(hash==='home')return home()
+ if(hash.startsWith('dish-'))return dishPage(hash.slice(5))
+ // Preserve this history entry for Back → Forward → Back. A menu refresh
+ // from polling must not reposition the customer or reopen a closed basket.
+ const from=!$('#quickbag')&&history.state?.fromDish
+ if(!listed(truck))truck=fleet(true)[0]?.id
+ const content=hash==='market'?market():hash.startsWith('menu-')?itemsView(hash.slice(5)):
+ hash==='trucks'?`<div class="fleetview">${truck?showroom():''}${market()}</div>`:hash==='locations'?stops():market()
+ app.innerHTML=nav()+content+footerLinks()+`<div id="quickbag"></div>`+resumeLink()
+ if(hash.startsWith('menu-')&&cart.length&&cart[0].truck!==hash.slice(5)&&listed(hash.slice(5))&&canBrowse(hash.slice(5))){
+   const id=hash.slice(5)
+   modal(`<h3>${t('Bytte vogn?','Switch trucks?','تغییر ماشین؟')}</h3>
+    <p>${t('Kurven fra','Your basket from','سبد خرید')} <bdi>${esc(truckName(cart[0].truck))}</bdi> ${t('tømmes hvis du bytter.','will be cleared if you switch.','با تغییر ماشین خالی می‌شود.')}</p>
+    ${button('switchtruck:'+id,t('Tøm og bytt til','Clear and switch to','تغییر به')+' '+esc(truckName(id)),'btn dark full')}
+    ${button('keeptruck',t('Behold kurven','Keep my basket','حفظ سبد خرید'),'addmore')}`,'sheetbody')
+ }
+ if($('#orbit'))$('#orbit').hidden=true
+ updateBasket()
+ if(from){
+  scrollTo({top:from.y||0,behavior:'instant'})
+  if(from.basket)cartView()
+  else $$('.buyline').find(b=>b.dataset.do==='dish:'+from.id)?.focus({preventScroll:true})
+ }
+}
+const calcUnit=(p,i)=>p.price+(i.extras||[]).reduce((sum,j)=>sum+(p.extras?.[j]?.price||0),0)
+const total=()=>cart.reduce((n,i)=>n+i.unit*i.qty,0)
+const lineKey=p=>JSON.stringify([p.price,p.title,p.truck,p.omit||[],p.extras||[],p.allergens,p.description,p.vat])
+const blocked=i=>{const p=itemBy(i.id);return !p||p.sold||p.hidden||!listed(i.truck)||p.truck!==i.truck||lineKey(p)!==i.version}
+function updateBasket(){
+ if(cart.length&&!cart[0].attempt)cart[0].attempt=uid()
+ put('cart',cart)
+ const b=$('.bagbtn')
+ if(b){b.querySelector('span').textContent=units();b.setAttribute('aria-label',basketLabel()+' · '+units())}
+ const q=$('#quickbag')
+ if(q)q.innerHTML=cart.length?button('cart',`<b>${units()}</b>${t('Se kurv','View basket','سبد خرید')}<strong>${money(total())}</strong>`,'bagbar'):''
+}
+const exclude=()=>t('Uten','No','بدون')
+const optionName=s=>({Løk:t('løk','onion','پیاز'),Koriander:t('koriander','coriander','گشنیز'),Krem:t('Krem','Cream','خامه'),Guacamole:t('Guacamole','Guacamole','گواکاموله'),Melk:t('Melk','Milk','شیر')})[s]||s
+const addText=()=>t('Legg i kurv','Add to basket','افزودن به سبد')
+const comments=()=>t('Beskjed til kjøkkenet','Note for the kitchen','پیام برای آشپزخانه')
+const alerg=()=>t('Allergener','Allergens','مواد حساسیت‌زا')
+function choices(p,i,full=false){
+ const group=(heading,rows)=>!rows?.length?'':full
+  ?`<fieldset><legend>${heading}</legend>${rows.join('')}</fieldset>`
+  :`<h4>${heading}</h4>${rows.join('')}`
+ const omitted=p.omit?.map((n,j)=>`<label class="option"><input type="checkbox" name="omit" value="${j}" ${i?.omit?.includes(j)?'checked':''}>${exclude()} ${esc(optionName(n))}</label>`)
+ const extras=p.extras?.map((x,j)=>`<label class="option"><input type="checkbox" name="extras" value="${j}" ${i?.extras?.includes(j)?'checked':''}>
+  <span>${esc(optionName(x.name))}<small>${alerg()} · ${esc(optionName(x.allergens)||t('Spør oss','Ask us','از ما بپرسید'))}</small></span>
+  <b>+ ${money(x.price)}</b></label>`)
+ return `<div class="options">
+  ${group(t('Tilpass','Customize','سفارشی‌سازی'),omitted)}
+  ${group(t('Ekstra','Extras','افزودنی‌ها'),extras)}
+  <label class="dishnote">${comments()}<textarea rows="2" maxlength="220" name="note" placeholder="${t('Valgfritt','Optional','اختیاری')}">${esc(i?.note)}</textarea></label>
+ </div>`
+}
+function readChoices(form,p,n){
+ const data=new FormData(form),i={id:p.id,truck:p.truck,qty:n,title:nameOf(p),version:lineKey(p),note:data.get('note')?.trim(),omit:data.getAll('omit').map(Number),extras:data.getAll('extras').map(Number)}
+ return {...i,unit:calcUnit(p,i)}
+}
+let replacing
+function customize(id,index=-1){
+ const p=itemBy(id)
+ if(!p||p.sold||p.hidden||!listed(p.truck))return say(sold())
+ // Keep the menu position on its own history entry, with no personal data in links.
+ const fromDish={y:scrollY,id,basket:index>=0}
+ history.replaceState({...history.state,fromDish},'')
+ history.pushState({dish:id,index,attempt:cart[0]?.attempt},'','#dish-'+id)
+ route()
+}
+function leaveDish(id,basket=false){
+ if(!basket&&history.state?.dish===id)return history.back()
+ const target=itemBy(id)?.truck||truck
+ history.replaceState({fromDish:{id,basket}},'',listed(target)?'#menu-'+target:'#market')
+ route()
+}
+function refreshDish(){
+ // A catalog refresh may change a price mid-edit. Keep the draft visible and
+ // check the current item against the options the customer actually saw.
+ $('#buildmeal')?.onchange()
+}
+function dishPage(id){
+ const p=itemBy(id)
+ if(!p||p.sold||p.hidden||!listed(p.truck)||!canBrowse(p.truck)){
+  const target=p&&listed(p.truck)?'menu-'+p.truck:'market'
+  app.innerHTML=`<section class="orderwrap"><h1>${p?.sold?sold():t('Ikke tilgjengelig','Unavailable','در دسترس نیست')}</h1>
+   <a class="maincta" href="#${target}">${menuLabel()} ${ic('arrow')}</a></section>`
+  return
+ }
+ truck=p.truck
+ const state=history.state
+ const index=state?.dish===id&&state.attempt===cart[0]?.attempt&&cart[state.index]?.id===id?state.index:-1
+ const i=cart[index],original=i&&!blocked(i)?i:null
+ qty=original?.qty||1
+ const backName=i?basketLabel():truckName(p.truck)
+ const backLabel=t('Tilbake til','Back to','بازگشت به')+' '+backName
+ app.innerHTML=`<form id="buildmeal" aria-labelledby="dishname">
+  <div class="dishhero">
+   ${button('dishback',ic('prev',21)+'<bdi>'+esc(backName)+'</bdi>','dishback','aria-label="'+esc(backLabel)+'"')}
+   ${photo(p)}
+  </div>
+  <div class="dishdetails">
+   <div class="dishcopy">
+    <div class="dishtitle"><h1 id="dishname" tabindex="-1">${esc(nameOf(p))}</h1><strong>${money(p.price)}</strong></div>
+    <p>${esc(descOf(p))}</p>
+    <div class="dishallergy"><b>${alerg()}</b> · ${esc(allergens(p))}</div>
+    ${choices(p,original,true)}
+   </div>
+   <div class="dishbar">
+    <div class="dishalert" role="status"></div>
+    <div class="dishbuttons">
+     ${stepper('quantity:-1',qty,'quantity:1')}
+     <button type="submit" class="paybtn">${i?txtSave():addText()} <span aria-live="polite"></span></button>
+    </div>
+   </div>
+  </div>
+ </form>`
+ const f=$('#buildmeal'),save=f.querySelector('.paybtn'),version=lineKey(p)
+ const [minus,plus]=f.querySelectorAll('.stepper button')
+ let saving=false
+ $('#dishname').focus({preventScroll:true})
+ f.onchange=()=>{
+  const current=itemBy(id)
+  const stale=!current||current.sold||current.hidden||!listed(p.truck)||!canBrowse(p.truck)||lineKey(current)!==version
+  save.disabled=saving||stale
+  minus.disabled=qty===1;plus.disabled=qty===999
+  save.querySelector('span').textContent=money(readChoices(f,p,qty).unit*qty)
+  f.querySelector('.dishalert').innerHTML=stale?`${current?.sold?sold():t('Menyen er endret','The menu changed','منو تغییر کرد')} <a href="#menu-${p.truck}">${menuLabel()}</a>`:''
+ }
+ f.onchange()
+ f.onsubmit=e=>{
+  e.preventDefault()
+  f.onchange()
+  if(save.disabled)return
+  const item=readChoices(f,p,qty)
+  if(cart.length&&item.truck!==cart[0].truck){
+    replacing=item
+    return modal(`<h3>${t('Bytte vogn?','Change trucks?','تغییر ماشین؟')}</h3><p>${t('Du kan bestille fra én vogn om gangen.','Order from one truck at a time.','در هر سفارش فقط از یک ماشین خرید کنید.')}</p>${button('switchbag',t('Tøm kurven og legg til','Replace basket','جایگزین کردن سبد'),'btn dark full')}${button('cart',basketLabel(),'btn full')}`,'sheetbody')
+  }
+  saving=true
+  save.disabled=true
+  if(i)cart[index]=item;else cart.push(item)
+  cart[0].attempt=uid()
+  updateBasket()
+  leaveDish(id)
+  if(!i)say(t('Lagt i kurven','Added to basket','به سبد اضافه شد')+' ✓',1200)
+ }
+}
+function rowDescription(i){
+ const p=itemBy(i.id)
+ if(blocked(i))return t('Retten er endret eller utsolgt. Velg på nytt.','Changed or sold out. Choose again.','غذا تغییر کرده یا تمام شده است. دوباره انتخاب کنید.')
+ return [...i.omit.map(j=>exclude()+' '+optionName(p.omit[j])),...i.extras.map(j=>'+ '+optionName(p.extras[j].name)),i.note].filter(Boolean).map(esc).join(' · ')
+}
+function cartRows(editable){
+ return cart.map((i,k)=>`<div class="cartline"><div class="row"><b>${editable?'':i.qty+' × '}${esc(i.title)}</b><strong>${money(i.unit*i.qty)}</strong></div>
+ <small class="${blocked(i)?'warn':''}">${rowDescription(i)}</small>
+ ${editable?`<div class="row">${button('editline:'+k,ic('edit',16)+t('Endre','Edit','ویرایش'),'modify')}${iconBtn('removeitem:'+k,'trash',t('Fjern','Remove','حذف')+' '+i.title)}${stepper('less:'+k,i.qty,'more:'+k)}</div>`:''}</div>`).join('')
+}
+function cartView(){
+ const id=cart[0]?.truck
+ const locked=cart.some(blocked)
+ modal(`<h3>${basketLabel()}</h3>${!id?`<p>${t('Kurven er tom','Your basket is empty','سبد خرید شما خالی است')}</p><a class="maincta" href="#market">${menuLabel()} ${ic('arrow')}</a>`:
+ `<h4>${esc(truckName(id))}</h4>${cartRows(true)}
+ <a class="addmore" href="#menu-${id}">${ic('plus',18)} ${t('Legg til mer','Add more','افزودن غذای بیشتر')}</a>
+ <div class="row sumline"><b>${t('Totalt','Total','جمع')}</b><b>${money(total())}</b></div>
+ ${button('pay',t('Til betaling','Checkout','پرداخت')+ic('arrow'),'paybtn wide',locked?'disabled':'')}`}`,'sheetbody basketpanel')
+}
+
+let stripeClient,stripeUI,stripeField,submitting=false
+const checkoutTitle=()=>t('Betaling','Payment','پرداخت')
+const checkText=()=>t('Vi sjekker betalingen. Ikke betal på nytt.','Checking payment. Please do not pay again.','پرداخت در حال بررسی است. دوباره پرداخت نکنید.')
+const unavailableText=()=>t('Nettbestilling er stengt. Bestill ved vognen.','Online ordering is closed. Order at the truck.','سفارش آنلاین بسته است. حضوری سفارش دهید.')
+const orderCopy=()=>t('Bestillingen din','Your order','سفارش شما')
+const phoneChoice=()=>service.sms&&site.smsSupport?`<label class="option"><input type="checkbox" name="sms">${t('Send SMS når maten er klar','Text me when ready','هنگام آماده شدن پیامک بفرست')}</label>
+ <div id="phonechoice" hidden>${field(t('Norsk mobilnummer','Norwegian mobile number','شماره موبایل نروژ'),'phone','tel','',false,'autocomplete="tel" inputmode="tel" placeholder="+47"')}<small>${t('Én SMS fra Coco Food. Avmelding','One text from Coco Food. Opt out','یک پیامک از Coco Food. لغو')} · ${esc(site.smsSupport)}</small></div>`:''
+function phoneData(f){
+ if(f.id!=='guest'&&!f.elements.sms?.checked)return {}
+ let phone=f.elements.phone.value.replace(/[-\s().]/g,'').replace(/^00/,'+')
+ if(/^\d{8}$/.test(phone))phone='+47'+phone
+ if(!/^\+[1-9]\d{6,14}$/.test(phone)||phone.startsWith('+47')&&!/^\+47[49]\d{7}$/.test(phone))throw problem(t('Sjekk mobilnummeret og landskoden.','Check your mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.'))
+ return {phone,consent:!!f.elements.sms?.checked}
+}
+function phoneToggle(f){
+ if(f.elements.sms)f.elements.sms.onchange=()=>{$('#phonechoice').hidden=!f.elements.sms.checked;f.elements.phone.required=f.elements.sms.checked}
+}
+function paymentError(e){
+ if(e.friendly)return e.friendly
+ if(e.message==='phone')return t('Sjekk mobilnummeret og landskoden.','Check the mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.')
+ if(e.message==='name')return t('Skriv inn navnet ditt.','Enter your name.','نام خود را وارد کنید.')
+ if(['changed','unavailable','closed','phone'].includes(e.message))return t('Sjekk menyen og tilgjengeligheten på nytt.','Review the latest menu and availability.','منو و موجودی را دوباره بررسی کنید.')
+ return errorMsg()
+}
+const setPending=p=>{pending=p;return put('pending',p)}
+function stripeSDK(){
+ if(window.Stripe)return Promise.resolve()
+ return new Promise((resolve,reject)=>{
+   const script=document.createElement('script');script.src='https://js.stripe.com/v3/';script.onload=resolve;script.onerror=reject;document.head.append(script)
+ })
+}
+async function checkoutView(){
+ pending=get('pending',null)
+ if(!pending&&!cart.length)return go('market')
+ const id=pending?.truck||cart[0].truck,v=truckBy(id)
+ const eligible=readyToSell(id)&&cart.every(i=>!blocked(i)&&itemBy(i.id)?.verified)
+ app.innerHTML=nav()+`<section class="checkoutbox">
+ <h1>${checkoutTitle()}</h1>
+ <div class="cartsummary"><b>${esc(v?.name||pending?.label)}</b><p>${ic('pin',17)} ${esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</p>
+ ${pending?'':cartRows(false)}<div class="row sumline"><b>${t('Totalt','Total','جمع')}</b><b>${money(pending?pending.cents/100:total())}</b></div></div>
+ <div id="paymentbody"></div></section>`
+ const box=$('#paymentbody')
+ if(pending)return settle()
+ if(!eligible){
+  box.innerHTML=`<p role="status" class="closednote">${online?unavailableText():t('Frakoblet · kurven er lagret','Offline · your basket is saved','آفلاین · سبد خرید ذخیره شد')}</p>${button('cart',t('Endre kurven','Edit basket','ویرایش سبد خرید'),'addmore')}`
+  return
+ }
+ const selection={rev,items:cart,truck:id,cents:Math.round(total()*100)}
+ const bag=JSON.stringify(cart)
+ box.innerHTML=`<p role="status">${t('Sjekker pris og meny …','Checking price and availability…','در حال بررسی قیمت و منو…')}</p>`
+ let quote
+ try{quote=await rpc('quote',selection)}
+ catch(e){
+   if(box.isConnected)box.innerHTML=`<p role="alert" class="closednote">${esc(paymentError(e))}</p>${button('retry',t('Prøv igjen','Retry','تلاش دوباره'),'btn dark')} <a class="textlink" href="#menu-${id}">${menuWord()}</a>`
+   return
+ }
+ if(!box.isConnected)return
+ if(quote.cents!==selection.cents||bag!==JSON.stringify(cart))return route()
+ $('.cartsummary .sumline b:last-child').textContent=money(quote.cents/100)
+ $('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
+ box.innerHTML=`<form id="guest">${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
+ ${field(t('Mobilnummer','Mobile number','شماره همراه'),'phone','tel','+47 ',true,'autocomplete="tel" dir="ltr" inputmode="tel" maxlength="32" placeholder="+47 123 45 678"')}
+ ${service.sms?`<label class="option"><input type="checkbox" name="sms" required>${t('Send meg to SMS fra Coco Food om bestillingen, ved betaling og når maten er klar.','Send me two Coco Food order texts, after payment and when ready.','دو پیامک از کوکو فود پس از پرداخت و هنگام آماده شدن غذا برایم بفرستید.')}</label>`:''}
+ <div role="alert" class="err"></div>
+ <button class="paybtn wide">${t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')} ${ic('arrow')}</button>
+ ${button('cart',t('Endre kurven','Edit basket','ویرایش سبد خرید'),'addmore')}</form>`
+ const f=$('#guest')
+ f.onsubmit=async e=>{
+  e.preventDefault()
+  if(submitting||pending)return
+  if(get('pending',null)||JSON.stringify(get('cart',[]))!==JSON.stringify(cart)){
+    cart=get('cart',[]);return route()
+  }
+  const btn=f.querySelector('.paybtn')
+  try{
+    const name=f.elements.name.value.trim()
+    if(!/\p{L}/u.test(name))throw Error('name')
+    const data={token:cart[0].attempt||uid(),...selection,...phoneData(f),name,lang}
+    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart)})){
+      pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
+    }
+    submitting=true;btn.disabled=true
+    const r=await rpc('checkout',data)
+    if(active==='checkout')await renderPayment(r)
+  }catch(e){
+    if(['changed','closed','name','phone','consent','vat','unavailable','invalid'].includes(e.message))setPending(null)
+    if(pending)pendingUI()
+    else f.querySelector('.err').textContent=paymentError(e)
+  }finally{btn.disabled=false;submitting=false}
+ }
+}
+function pendingUI(){
+ const box=$('#paymentbody')
+ if(box)box.innerHTML=`<p role="status" id="awaiting-payment">${checkText()}</p>${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}`
+}
+async function settle(){
+ if(!pending||active!=='checkout')return
+ stripeField?.destroy();stripeField=null
+ pendingUI()
+ try{await renderPayment(await rpc('resume',{token:pending.token}))}
+ catch(e){if(e.message==='invalid'){setPending(null);return route()}pendingUI()}
+}
+async function renderPayment(r){
+ if(!pending||active!=='checkout')return
+ const box=$('#paymentbody')
+ if(r.state==='paid'){
+   receipt={token:pending.token};put('receipt',receipt)
+   if(JSON.stringify(cart)===pending.bag){cart=[];updateBasket()}
+   setPending(null)
+   return go('order')
+ }
+ if(r.state==='rejected'){
+   if(cart[0]){cart[0].attempt=uid();updateBasket()}
+   setPending(null);say(t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'));return route()
+ }
+ if(!r.secret||!service.pk){pendingUI();return}
+ await stripeSDK()
+ if(!box.isConnected||!pending)return
+ box.innerHTML=`<form id="stripeform"><div id="card"></div><div role="alert" class="err"></div>
+   <button disabled class="paybtn wide">${t('Betal','Pay','پرداخت')} ${money(pending.cents/100)}</button>
+   ${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}</form>`
+ stripeClient=Stripe(service.pk,{locale:lang==='nb'?'nb':'en'})
+ stripeUI=stripeClient.elements({clientSecret:r.secret,appearance:{variables:{colorPrimary:'#161511',borderRadius:'12px'}}})
+ stripeField=stripeUI.create('payment',{wallets:{applePay:'auto',googlePay:'auto'}})
+ stripeField.mount('#card')
+ const f=$('#stripeform'),btn=f.querySelector('.paybtn')
+ stripeField.on('ready',()=>btn.disabled=false)
+ stripeField.on('loaderror',pendingUI)
+ shutScene=()=>stripeField?.destroy()
+ f.onsubmit=async e=>{
+   e.preventDefault()
+   if(submitting||!pending)return
+   submitting=true;btn.disabled=true
+   try{
+     const {error}=await stripeClient.confirmPayment({elements:stripeUI,redirect:'if_required',confirmParams:{return_url:siteBase()+'?payment=return#checkout'}})
+     if(error){f.querySelector('.err').textContent=error.message;return}
+     await settle()
+   }catch{pendingUI()}finally{submitting=false;btn.disabled=false}
+ }
+}
+async function track(){
+ if(!receipt)return go('market')
+ const token=receipt.token
+ const o=await rpc('track',{token})
+ if(active!=='order'||receipt?.token!==token||!o.num)return
+ if(pending?.token===token){
+   if(JSON.stringify(cart)===pending.bag){cart=[];updateBasket()}
+   setPending(null)
+ }
+ if(location.hash==='#receipt-'+token)history.replaceState(null,'',location.pathname+'#order')
+ const key=[o.num,o.status,o.refunded,lang].join('.')
+ if($('.orderpaper')?.dataset.key===key)return
+ receipt.num=o.pickup??o.num;put('receipt',receipt)
+ const ready=o.status===2
+ app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
+ <div class="tickethead" role="status"><h2>${ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
+ <b>${esc(o.truckName)}</b><p>${ic('pin',18)} ${esc(o.location)}</p>
+ ${o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
+ <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
+ <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
+ ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
+ ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
+ ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
+ ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></section>`
+ if(ready)navigator.vibrate?.([120,90,120])
+}
+const changeCount=(v,n)=>{cart[v].qty=Math.min(999,cart[v].qty+n);cart=cart.filter(i=>i.qty);if(cart[0])cart[0].attempt=uid();updateBasket();cartView()}
+const storeActions={
+ keeptruck:()=>{close();go('menu-'+cart[0].truck)},
+ switchtruck:id=>{if(!canBrowse(id)||pending)return go(pending?'checkout':'market');cart=[];close();updateBasket()},
+ removeitem:k=>changeCount(k,-cart[k].qty),
+ dimension:(v,x,b)=>{
+   const host=$('#orbit'),on=host.hidden
+   $('#fleetart').hidden=on;host.hidden=!on
+   b.setAttribute('aria-pressed',String(on))
+   if(on&&!viewer)shutScene=mountTruck()
+   else viewer?.visible(on)
+ },
+ nav:navigation,cart:cartView,dish:id=>customize(id),editline:k=>customize(cart[k].id,+k),
+ dishback:()=>leaveDish(document.body.dataset.view.slice(5)),
+ quantity:n=>{qty=Math.max(1,Math.min(999,qty+Number(n)));$('#buildmeal .stepper strong').textContent=qty;refreshDish()},
+ switchbag:()=>{
+  if(blocked(replacing)){close();refreshDish();return}
+  cart=[replacing];updateBasket();leaveDish(replacing.id,true)
+ },
+ less:v=>changeCount(v,-1),more:v=>changeCount(v,1),pay:()=>{close();go('checkout')},
+ resume:settle,abandon:async()=>{if(!pending||submitting)return;await renderPayment(await rpc('cancel',{token:pending.token}))},
+ finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){receipt=null;put('receipt',null)}go('home')},
+ noSMS:async(v,x,b)=>{await rpc('noSMS',{token:receipt.token});b.remove()}
+}

@@ -1,43 +1,52 @@
-let section='overview',savedConfig,localDesk=get('localDesk',{records:[],sales:[]}),financeCur='NOK',financialTruck='both',filterPeriod='all',isListening=false,sr,voiceLang=get('voiceLang','fa-IR'),googleReady=false;
+let section='overview',savedConfig,financeCur='NOK',financialTruck='both',filterPeriod='all',isListening=false,sr,voiceLang=get('voiceLang','fa-IR'),googleReady=false;
 const titleSet=()=>({overview:t('Oversikt','Overview','مرور'),menu:t('Meny','Menu','منو'),trucks:t('Vogner','Trucks','ماشین‌ها'),markets:t('Markeder','Markets','بازارها'),bookings:t('Booking','Bookings','رزروها'),finance:t('Økonomi','Finance','مالی'),qr:t('QR-koder','QR codes','کد QR'),settings:t('Innstillinger','Settings','تنظیمات')});
 const orderMode=()=>t('Ordremodus','Order Mode','حالت سفارش');
 const txtSave=()=>t('Lagre','Save','ذخیره');
-const trialTxt=()=>t('Prøvemodus','Demo workspace','محیط آزمایشی');
-const demo=()=>!role&&!config.live;
 const records=type=>desk.records.filter(r=>r.kind===type&&!r.data.archived);
 const problem=m=>Object.assign(Error(m),{friendly:m});
 const stale=()=>t('Noe ble endret. Oppdater siden og prøv igjen.','Something changed. Refresh and try again.','اطلاعات تغییر کرد. صفحه را تازه کنید.');
 const linksBar=()=>`<div class="wrap bar">${logo()}<div class="tools">${langSelect()}<a href="#home">${iconBtn('home','close',t('Tilbake','Close','بازگشت'))}</a></div></div>`;
 function login(){
- app.innerHTML=linksBar()+`<div class="receipt login"><div class="eyebrow"><span class="checks"></span>Coco</div><h2>${management()}</h2>
- <p>${t('Privat tilgang for teamet. Bruk e-postadressen til Supabase-kontoen din.','Private team access. Use your Supabase account email.','دسترسی خصوصی تیم. از ایمیل حساب سوپابیس خود استفاده کنید.')}</p>
- <form id="signin">${field(t('E-post','Email','ایمیل'),'email','email')+submitButton(t('Send innloggingslenke','Send sign-in link','ارسال لینک ورود'))}</form>
- ${googleReady?button('google','Google','btn full'):''}
- ${demo()?`<div class="trialbox"><b>${trialTxt()}</b><p>${t('Prøv meny og drift i denne nettleseren. Kun egne testordrer vises.','Try the controls in this browser. Only your own test orders appear.','در این مرورگر مدیریت را امتحان کنید. فقط سفارش‌های آزمایشی خودتان نمایش داده می‌شوند.')}</p><div class="flex">${button('demo',t('Prøv drift','Try management','آزمایش مدیریت'),'btn sun')+button('quick',orderMode(),'btn')}</div></div>`:''}</div>`;
- formHandler('#signin',async ({email},form)=>{
- try{let challenge=await pkce();await auth('otp?redirect_to='+encodeURIComponent(siteBase()),{email,create_user:true,code_challenge:challenge,code_challenge_method:'s256'});
- form.innerHTML=`<p class="notice">${t('Åpne lenken i e-posten i denne nettleseren. Kun godkjente teammedlemmer får tilgang.','Open the email link in this browser. Only approved staff can enter.','لینک ایمیل را در همین مرورگر باز کنید. ورود فقط برای افراد مجاز است.')}</p>`}catch{throw problem(t('Kunne ikke sende lenken. Kontroller adressen, eller prøv senere.','Link unavailable. Check your email address or try later.','لینک ارسال نشد. ایمیل را بررسی یا بعداً تلاش کنید.'))}
- })
+ app.innerHTML=linksBar()+`<div class="receipt login"><div class="eyebrow"><span class="checks"></span>COCO</div><h2>${management()}</h2>
+ <p>${t('Tilgang for inviterte medarbeidere.','Access for invited staff.','ورود ویژه کارکنان دعوت‌شده.')}</p>
+ ${googleReady?button('google',t('Logg inn med Google','Sign in with Google','ورود با گوگل'),'btn dark full'):`<p>${t('Google-innlogging er ikke aktivert ennå.','Google sign-in is not connected yet.','ورود با گوگل هنوز فعال نیست.')}</p>`}
+ <p><a class="textlink" href="https://abdir3.github.io/street-duo/personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a></p></div>`
 }
-const siteBase=()=>location.origin+location.pathname;
-async function pkce(){let verifier=uid()+uid();put('verifier',verifier);return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_')}
+const siteBase=()=>location.origin+location.pathname.replace(/\/index\.html$/,'/').replace(/\/?$/,'/');
+async function pkce(){
+ const verifier=uid()+uid()
+ sessionStorage.setItem('coco.pkce',JSON.stringify({verifier,at:Date.now()}))
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))
+ return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_')
+}
 async function signInCheck(){
- let url=new URL(location.href),code=url.searchParams.get('code');if(!code)return;
- history.replaceState(null,'',location.pathname+'#manage');
- try{let s=await auth('token?grant_type=pkce',{auth_code:code,code_verifier:get('verifier','')});setSession(s);put('verifier',null);preview=false;await catalog();if(!role){setSession(null);say(t('Ingen tilgang','Staff access required','دسترسی ندارید'))}}catch{say(t('Lenken er utløpt eller feil nettleser.','Link expired or opened in another browser.','لینک منقضی شده یا مرورگر متفاوت است.'))}
+ const url=new URL(location.href),code=url.searchParams.get('code')
+ const denied=url.searchParams.has('error')||new URLSearchParams(url.hash.slice(1)).has('error')
+ if(!code&&!denied)return
+ history.replaceState(null,'',siteBase()+'#manage')
+ chooseLanguage('manage')
+ try{
+   const state=sessionStorage.getItem('coco.pkce')
+   sessionStorage.removeItem('coco.pkce')
+   if(denied)return say(t('Innlogging avbrutt','Sign-in cancelled','ورود لغو شد'))
+   const flow=JSON.parse(state)
+   if(!flow?.verifier||!(Date.now()-flow.at<600000))throw Error('expired')
+   const s=await auth('token?grant_type=pkce',{auth_code:code,code_verifier:flow.verifier})
+   setSession(s)
+ }catch{say(t('Lenken er utløpt eller feil nettleser.','Link expired or opened in another browser.','لینک منقضی شده یا مرورگر متفاوت است.'))}
 }
 async function manage(){
- if(!role&&(!preview||config.live)){login();return}
+ if(!role){login();return}
  if(role==='kitchen')return go('kitchen');
- desk=role?await rpc('desk'):localDesk;
+ desk=await rpc('desk');
  queue=await rpc('queue',{device});if(active!=='manage')return;
- if(role==='manager'&&section==='finance')section='overview';renderDesk()
+ renderDesk()
 }
 function renderDesk(){
  const titles=titleSet();
- app.innerHTML=`<div class="workspace"><div class="deskbar">${logo()}<div class="flex">${demo()?`<b class="badge">${trialTxt()}</b>`:''}${langSelect()}${button('logout',t('Avslutt','Exit','خروج'),'pill')}</div></div>
+ app.innerHTML=`<div class="workspace"><div class="deskbar">${logo()}<div class="flex">${langSelect()}${button('logout',t('Avslutt','Exit','خروج'),'pill')}</div></div>
  <div class="deskhead"><h2>${titles[section]}</h2><div class="flex">${button('voice',ic('mic',24)+t('Snakk','Speak','صحبت کنید'),'btn sun')+button('mode',ic('screen')+orderMode(),'btn dark')}</div></div>
- <div class="desknav">${Object.entries(titles).filter(([v])=>v!=='finance'||role!=='manager').map(([k,n])=>button('section:'+k,n,'pill '+(section===k?'active':''))).join('')}</div>
+ <div class="desknav">${Object.entries(titles).map(([k,n])=>button('section:'+k,n,'pill '+(section===k?'active':''))).join('')}</div>
  <div id="panel">${panel()}</div></div>`;
  if(section==='qr')makeQR();if(section==='settings')settingsForm()
 }
@@ -73,6 +82,7 @@ function editTruck(id){
  modal(`<h3>${fresh?addTruckLabel():t('Rediger vogn','Edit truck','ویرایش ماشین')}</h3><form id="truckform">
  <div id="paint-preview">${truckIcon(v.paint)}</div>
  ${field(t('Navn på vognen','Truck name','نام ماشین'),'name','text',v.name,true,'maxlength="46" dir="auto"')}
+ ${field(t('Hentested','Pickup point','محل تحویل'),'location','text',v.location||'',false,'maxlength="140"')+field(t('Tilberedning (min)','Prep time (min)','زمان آماده‌سازی (دقیقه)'),'eta','number',v.eta||config.eta,true,'min="1" max="180"')}
  <fieldset class="paints"><legend>${t('Farge på 3D-vognen','3D truck color','رنگ ماشین سه‌بعدی')}</legend>${Object.keys(paintColors).map((paint,i)=>`<label title="${colors[i]}"><input type="radio" aria-label="${colors[i]}" name="paint" value="${paint}" ${v.paint===paint?'checked':''}><span style="background:${paintColors[paint]}"></span></label>`).join('')}</fieldset>
  <label class="checkline"><input type="checkbox" name="publish" ${v.draft?'':'checked'}>${t('Vis på nettsiden og i booking','Show on website and in bookings','نمایش در سایت و رزروها')}</label>
  ${submitButton(txtSave())}${fresh?'':button('truckRemove:'+id,removeTruckLabel(),'textlink danger')}</form>`,'sheetbody');
@@ -80,7 +90,7 @@ function editTruck(id){
  formHandler('#truckform',async d=>{
   const name=d.name.trim();
   if(!name||fleet().some(other=>other.id!==id&&truckName(other.id).toLowerCase()===name.toLowerCase()))throw problem(t('Velg et unikt navn.','Enter a unique truck name.','یک نام متفاوت وارد کنید.'));
-  const next={...v,name,paint:d.paint||'aqua',draft:!d.publish};
+  const next={...v,name,location:d.location.trim(),eta:+d.eta,paint:d.paint||'aqua',draft:!d.publish};
   await changeCfg({...config,trucks:fresh?[...allTrucks(),next]:allTrucks().map(x=>x.id===id?next:x)});
   close();say(txtSave()+' ✓')
  })
@@ -107,27 +117,35 @@ function dishesPanel(){
 function panel(){
  const markets=records('market').sort((a,b)=>a.data.date.localeCompare(b.data.date)),bookings=records('booking');
  switch(section){
- case 'overview':return `<div class="voicehero"><div><h3>${t('Hva vil du gjøre?','What would you like to do?','چه کاری انجام بدهم؟')}</h3><p>${t('Si «Legg til vogn Pizza» eller «Sett Birria til 159».','Say “Add truck Pizza” or “Set Birria to 159”.','بگویید «ماشین پیتزا اضافه کن» یا «قیمت بیریا را به ۱۵۹ تغییر بده».')}</p>${button('voiceType',t('Skriv kommando','Type command','نوشتن دستور'),'voice-type')}</div>${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'bigmic circle')}</div>`+metrics([[t('Aktive ordrer','Active orders','سفارش‌های فعال'),queue.filter(o=>o.status<3).length],[t('Ventetid','Wait time','زمان انتظار'),config.eta+' min'],[titleSet().bookings,bookings.filter(o=>o.data.status==='new').length],[titleSet().markets,markets.filter(r=>r.data.end>=today()).length]])+`<div class="row"><h3>${t('Kommende markeder','Upcoming markets','بازارهای آینده')}</h3>${iconBtn('record:market','plus',titleSet().markets)}</div>`+cardsList('market',markets.filter(r=>r.data.end>=today()).slice(0,5));
+ case 'overview':return overview()+`<div class="voicehero"><div><h3>${t('Hva vil du gjøre?','What would you like to do?','چه کاری انجام بدهم؟')}</h3><p>${t('Si «Legg til vogn Pizza» eller «Sett Birria til 159».','Say “Add truck Pizza” or “Set Birria to 159”.','بگویید «ماشین پیتزا اضافه کن» یا «قیمت بیریا را به ۱۵۹ تغییر بده».')}</p>${button('voiceType',t('Skriv kommando','Type command','نوشتن دستور'),'voice-type')}</div>${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'bigmic circle')}</div>`+metrics([[t('Aktive ordrer','Active orders','سفارش‌های فعال'),queue.filter(o=>o.status<3).length],[t('Ventetid','Wait time','زمان انتظار'),config.eta+' min'],[titleSet().bookings,bookings.filter(o=>o.data.status==='new').length],[titleSet().markets,markets.filter(r=>r.data.end>=today()).length]])+`<div class="row"><h3>${t('Kommende markeder','Upcoming markets','بازارهای آینده')}</h3>${iconBtn('record:market','plus',titleSet().markets)}</div>`+cardsList('market',markets.filter(r=>r.data.end>=today()).slice(0,5));
  case 'menu':return dishesPanel();
  case 'trucks':return fleetPanel();
  case 'markets':return button('record:market',ic('plus')+t('Nytt marked','New market','بازار جدید'),'btn sun')+cardsList('market',markets);
  case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
- case 'finance':return finances();
- case 'qr':return `<div class="qr"><div>${select(t('Lenke','Destination','مقصد'),'destination',[['home','Coco'],...fleet(true).map(v=>['menu-'+v.id,truckName(v.id)+' · '+titleSet().menu]),['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]],'menu-taco')}<a class="textlink" id="target"></a><a class="btn dark full" id="download" download="Coco.png">${t('Last ned QR-kode','Download QR','دانلود QR')}</a></div><canvas id="qr"></canvas></div>`;
- case 'settings':return `<div class="notice">${tests()}</div><form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK'],['SEK','SEK']],config.currency)}
+ case 'finance':return finances()+refundList();
+ case 'qr':return qrPanel()
+ case 'settings':return teamPanel()+`<form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK']],config.currency)}
  ${fleet().map(({id:s})=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${esc(truckName(s))}</label>`).join('')}
  ${submitButton(txtSave())}</form><br><h3>${t('Firma','Company','شرکت')}</h3><form id="company">${field(t('Navn','Name','نام'),'name','text',records('profile')[0]?.data.name||'Coco')+field(t('Kontakt','Contact','تماس'),'contact','text',records('profile')[0]?.data.contact||'',false)+notesField(records('profile')[0]?.data.notes)+submitButton(txtSave())}</form>`
  }
 }
 async function changeCfg(next){
- if(role){try{rev=await rpc('config',{rev,config:next})}catch(e){if(e.message==='refresh')throw problem(stale());throw e}}
- else if(demo()&&preview){try{put('trial',next)}catch{throw problem(t('Nettleseren er full. Fjern et bilde før du prøver igjen.','Browser storage is full. Remove a photo and try again.','فضای مرورگر پر است. یک عکس را حذف کنید و دوباره تلاش کنید.'))}}else throw problem(t('Logg inn','Sign in','وارد شوید'));
+ if(!role)throw Error('denied')
+ try{
+   if(role==='kitchen'){
+     const truck=service.truck
+     rev=await rpc('availability',{rev,truck,paused:next.pause.includes(truck),
+       eta:next.trucks.find(v=>v.id===truck)?.eta??null,
+       sold:next.menu.filter(m=>m.truck===truck&&m.sold).map(m=>m.id)})
+   }else rev=await rpc('config',{rev,config:next})
+ }catch(e){if(e.message==='refresh')throw problem(stale());throw e}
+
  savedConfig=config;config=next;if(active==='manage')renderDesk()
 }
 async function saveRecord(kind,id,data){
  let old=desk.records.find(r=>r.id===id),record={kind,id:id||uid(),data,changed:old?.changed};
  if(role){await rpc('save',record);desk=await rpc('desk')}
- else if(preview&&demo()){localDesk.records=[record,...localDesk.records.filter(r=>r.id!==record.id)];put('localDesk',localDesk);desk=localDesk}
+
  else throw Error();
  if(active==='manage')renderDesk();return record
 }
@@ -172,7 +190,7 @@ function editDish(id){
  ${field(t('Navn','Name','نام'),'title','text',fresh?'':nameOf(p),true,'maxlength="70" dir="auto"')}
  <div class="twocol">${select(truckLabel(),'truck',truckOptions().slice(1),p.truck)+field(t('Pris','Price','قیمت')+' ('+config.currency+')','price','number',p.price,true,'min="1" max="9999"')}</div>
  ${field(t('Beskrivelse','Description','توضیحات'),'description','text',descOf(p),true,'maxlength="200" dir="auto"')+field(t('Allergener','Allergens','مواد حساسیت‌زا'),'allergens','text',fresh?'':allergens(p),true,'maxlength="150" dir="auto"')}
- ${submitButton(txtSave())}${fresh?'':button('archive:'+id,t('Fjern fra menyen','Remove from menu','حذف از منو'),'textlink danger')}</form>`,'sheetbody');
+ ${editorOptions(p)}${submitButton(txtSave())}${fresh?'':button('archive:'+id,t('Fjern fra menyen','Remove from menu','حذف از منو'),'textlink danger')}</form>`,'sheetbody');
  const form=$('#dishform'),input=$('#dish-file'),clear=$('#clear-image'),status=$('#pic-status'),box=$('#dish-preview'),pick=$('#pick-label'),save=form.querySelector('button:not([type=button])');
  const draw=()=>{
   const hasPicture=!!image||stock&&!hiddenPhoto;
@@ -193,10 +211,10 @@ function editDish(id){
  };
  formHandler('#dishform',async d=>{
   if(busy)return;
-  const n={...p,...d,price:+d.price};
+  const n={...p,...d,price:+d.price,...parseOptions(d)};delete n.choices;delete n.removals;
   if(image)n.image=image;else delete n.image;
   if(stock&&hiddenPhoto&&!image)n.noPhoto=true;else delete n.noPhoto;
-  for(let [key,val] of [['title',nameOf(p)],['allergens',allergens(p)],['description',descOf(p)]])if(d[key]===val&&!p[key])delete n[key];
+
   const old=menuTruck;
   if(menuTruck!=='both')menuTruck=n.truck;
   try{await changeCfg({...config,menu:fresh?[...config.menu,n]:config.menu.map(i=>i.id===id?n:i)})}
@@ -221,7 +239,14 @@ function recordEdit(type,id){
  if(market){let stops=records('market').filter(r=>r.data.publish&&r.data.status==='confirmed').map(({data:{title,location,date,end,hours,truck}})=>({title,location,date,end,hours,truck}));await changeCfg({...config,stops})}close()})
 }
 
-function ledger(){return [...records('entry').map(r=>r.data),...desk.sales.map(s=>({...s,kind:'in',label:'#'+s.num,date:s.date.slice(0,10)}))].filter(e=>e.currency===financeCur&&(financialTruck==='both'||e.truck===financialTruck)&&(filterPeriod==='all'||e.date.startsWith(today().slice(0,+filterPeriod))))}
+function ledger(){return [...records('entry').map(r=>r.data),...desk.sales.flatMap(s=>{
+ const date=new Date(s.date).toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'})
+ const gross={...s,kind:'in',amount:s.gross,label:'#'+s.num+' · '+channelName(s.channel),date}
+ const result=[gross]
+ if(s.refunded)result.push({...gross,amount:s.refunded,kind:'out',label:refundText()+' #'+s.num})
+ if(s.stripe_fee>0)result.push({...gross,amount:s.stripe_fee/100,kind:'out',label:'Stripe · '+t('Gebyr','Fee','کارمزد')+' #'+s.num})
+ return result
+})].filter(e=>e.currency===financeCur&&(financialTruck==='both'||e.truck===financialTruck)&&(filterPeriod==='all'||e.date.startsWith(today().slice(0,+filterPeriod))))}
 function finances(){
  let list=ledger().sort((a,b)=>b.date.localeCompare(a.date)),sum=k=>list.filter(x=>x.kind===k).reduce((n,x)=>n+Math.round(x.amount*100),0),inc=sum('in'),out=sum('out');
  return `<div class="row flex">${button('entry',ic('plus')+t('Ny post','Add entry','ثبت مالی'),'btn sun')+button('csv','CSV','pill')}</div>
@@ -232,11 +257,51 @@ function entryForm(){
  ${select(t('Type','Type','نوع'),'kind',[['out',t('Utgift','Expense','هزینه')],['in',t('Inntekt','Income','درآمد')]])+field(t('Beløp','Amount','مبلغ'),'amount','number','',true,'min="0.01" step="0.01"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK'],['SEK','SEK']],financeCur)+select(t('Vogn','Truck','ماشین'),'truck',truckOptions(),financialTruck)+field(t('Dato','Date','تاریخ'),'date','date',today())+field(t('Beskrivelse','Description','شرح'),'label')+field(t('Marked','Market','بازار'),'market','text','',false)+submitButton(txtSave())}</form>`,'sheetbody');
  formHandler('#entryform',async d=>{if(records('entry').some(r=>Object.keys(d).every(k=>r.data[k]===d[k])))throw problem(t('Posten finnes allerede','Duplicate entry','قبلا ثبت شده'));financeCur=d.currency;await saveRecord('entry',key,d);close()})
 }
+function qrPanel(){
+ const trucks=fleet(true).map(v=>['menu-'+v.id,truckName(v.id)])
+ const options=[...trucks,['market',chooseTruckLabel()],['home','COCO'],['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]]
+ return `<div class="qr"><div>${select(t('Velg vogn eller side','Choose a truck or page','انتخاب ماشین یا صفحه'),'destination',options,options[0][0])}
+ <a class="textlink" id="target" dir="ltr" target="_blank" rel="noopener"></a>
+ <div class="qr-actions"><a class="btn dark" id="download" download>PNG</a><a class="btn dark" id="download-pdf" download>PDF</a>
+ ${button('printQR',t('Skriv ut','Print','چاپ'),'btn')}</div></div>
+ <figure><strong id="qr-title" dir="auto"></strong><canvas id="qr" aria-label="QR"></canvas><figcaption>Skann for å bestille · Scan to order</figcaption></figure></div>`
+}
+// A4 vector code. Hex text keeps punctuation in truck names out of the PDF syntax.
+function qrPdf(qr,url){
+ const n=qr.getModuleCount(),unit=Math.floor(460/(n+8)),x=(595-n*unit)/2,y=(842-n*unit)/2
+ const name=$('#qr-title').textContent
+ const title=/^[\x20-\xff]+$/.test(name)?name:'COCO Street Food'
+ const hex=[...title].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('')
+ let commands='1 0.85 0.16 rg 0 812 595 30 re f\n0 g\nBT /F 18 Tf 70 760 Td (COCO   /   STREET FOOD) Tj ET\n'
+ commands+='BT /F '+Math.min(42,Math.floor(620/title.length))+' Tf 70 707 Td <'+hex+'> Tj ET\nBT /F 22 Tf 70 660 Td (Skann for \\345 bestille) Tj ET\n'
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(qr.isDark(i,j))commands+=[x+j*unit,y+(n-i-1)*unit,unit,unit,'re f\n'].join(' ')
+ commands+='BT /F 22 Tf 70 140 Td (Scan to order) Tj ET\nBT /F '+Math.min(11,Math.floor(780/url.length))+' Tf 70 110 Td ('+url+') Tj ET\n'
+ const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count 1 /Kids [3 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>','<< /Length '+commands.length+' >>\nstream\n'+commands+'endstream']
+ let pdf='%PDF-1.4\n',index='xref\n0 6\n0000000000 65535 f \n'
+ objects.forEach((object,i)=>{index+=String(pdf.length).padStart(10,'0')+' 00000 n \n';pdf+=(i+1)+' 0 obj\n'+object+'\nendobj\n'})
+ return new Blob([pdf+index+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pdf.length+'\n%%EOF\n'],{type:'application/pdf'})
+}
+let qrBlob
 function makeQR(){
- const s=$('[name=destination]');if(!s)return;
- const draw=()=>{let url=siteBase()+'#'+s.value;$('#target').href=url;$('#target').textContent=url;
- if(!window.qrcode)return;let qr=qrcode(0,'M');qr.addData(url);qr.make();let n=qr.getModuleCount(),cv=$('#qr'),ctx=cv.getContext('2d');cv.width=cv.height=(n+8)*22;ctx.fillStyle='white';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='black';for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(qr.isDark(i,j))ctx.fillRect((j+4)*22,(i+4)*22,22,22);$('#download').href=cv.toDataURL()};
- s.onchange=draw;draw();if(!window.qrcode){let lib=document.createElement('script');lib.src='https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js';lib.onload=()=>{if($('#qr'))draw()};lib.onerror=()=>say(errorMsg());document.head.append(lib)}
+ const s=$('[name=destination]');if(!s)return
+ const draw=()=>{
+   if(!s.isConnected||!window.qrcode||!/^[a-z0-9_-]+$/i.test(s.value))return
+   const url='https://abdir3.github.io/street-duo/#'+s.value
+   $('#target').href=url;$('#target').textContent=url
+   $('#qr-title').textContent=s.selectedOptions[0].text
+   const qr=qrcode(0,'M');qr.addData(url);qr.make()
+   const n=qr.getModuleCount(),cv=$('#qr'),ctx=cv.getContext('2d')
+   cv.width=cv.height=(n+8)*28;ctx.fillStyle='white';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='black'
+   for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(qr.isDark(i,j))ctx.fillRect((j+4)*28,(i+4)*28,28,28)
+   const file='COCO-'+s.value
+   $('#download').href=cv.toDataURL();$('#download').download=file+'.png'
+   if(qrBlob)URL.revokeObjectURL(qrBlob)
+   qrBlob=URL.createObjectURL(qrPdf(qr,url))
+   $('#download-pdf').href=qrBlob;$('#download-pdf').download=file+'.pdf'
+ }
+ s.onchange=draw
+ if(window.qrcode)return draw()
+ const lib=document.createElement('script');lib.src='assets/qr.js';lib.onload=draw;lib.onerror=()=>say(errorMsg());document.head.append(lib)
 }
 function managementChange(e){
  if(active!=='manage')return;
@@ -247,10 +312,14 @@ document.addEventListener('change',managementChange);
 async function managementAction(k,v,x,b){
  switch(k){
  case 'home':return go('home');
- case 'demo':preview=true;return route();
- case 'quick':preview=true;return chooseMode();
- case 'logout':preview=false;setSession(null);section='overview';menuTruck='both';savedConfig=null;rev=0;lastFetch=0;config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:false};go('home');return;
- case 'google':location.href=endpoint+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(siteBase())+'&code_challenge_method=s256&code_challenge='+await pkce();return;
+ case 'printQR':if($('#qr'))window.print();return
+ case 'logout':{
+   const token=session?.access_token
+   setSession(null);close();exitFocus();go('home')
+   if(token&&!isLocal)fetch(endpoint+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey,Authorization:'Bearer '+token},keepalive:true}).catch(()=>{})
+   return
+ }
+ case 'google':location.href=endpoint+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(loopback?location.origin:siteBase())+'&code_challenge_method=s256&code_challenge='+await pkce();return;
  case 'section':section=v;if(v==='menu')menuTruck='both';return manage();
  case 'truckEdit':return editTruck(v);
  case 'truckRemove':return confirmTruckRemoval(v);

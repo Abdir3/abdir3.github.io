@@ -1,0 +1,259 @@
+import {initial, validate, quote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
+import {messages} from './sms.mjs'
+import {payments} from './payments.mjs'
+import {allocatePickup} from './pickup.mjs'
+import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
+
+export function mobileNumber(raw){
+  ok(typeof raw==='string'&&raw.length<40&&/^[+0-9 ().-]+$/.test(raw),'phone')
+  const n=parsePhoneNumberFromString(raw.trim(),{defaultCountry:'NO',extract:false})
+  ok(n?.isValid()&&['MOBILE','FIXED_LINE_OR_MOBILE'].includes(n.getType()),'phone')
+  return n.number
+}
+
+export const stamp=d=>d?new Date(d).toISOString():null
+export function ticket(o){
+  const {selection,...details}=o.snapshot
+  return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:o.stage,...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
+    created:stamp(o.paid),ready:stamp(o.ready),currency:'NOK',name:o.guest,channel:o.channel,refunded:o.refunded/100}
+}
+export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
+  const one=async (sql,params=[])=>(await db.query(sql,params))[0]
+  const get=async token=>{ok(uuid(token));return one('select * from coco.orders where token=$1',[token])}
+  const owner=(env.OWNER_EMAIL||'').trim().toLowerCase()
+  const online=!!(stripe&&env.STRIPE_WEBHOOK_SECRET&&env.STRIPE_PUBLISHABLE_KEY&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
+  async function access(bearer){
+    if(!bearer)return {}
+    const actor=(await identity(bearer))?.toLowerCase()
+    ok(actor,'session',401)
+    if(actor===owner)return {actor,role:'owner'}
+    // Check membership on every command, even when the verified identity is cached.
+    const member=await one(`select truck from coco.staff where email=$1 and (truck is null or exists (
+      select 1 from coco.store s, jsonb_array_elements(s.config->'trucks') t
+      where t->>'id'=truck and not coalesce((t->>'archived')::boolean,false)
+      and not coalesce((t->>'draft')::boolean,false)))`,[actor])
+    if(!member)return {actor,role:null}
+    return member.truck===null?{actor,role:'manager'}:{actor,role:'kitchen',truck:member.truck}
+  }
+  const store=async(q=db.query,lock=false)=>{
+    const [row]=await q('select * from coco.store where id'+(lock?' for update':''))
+    return row
+  }
+  async function connected(q,id){
+    return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
+  }
+  const sms=messages({db,env,send})
+  const pay=payments({db,env,stripe,online,get,store,connected,clock})
+  async function init(){
+    // Bind serialized JSON as text so Postgres.js does not stringify it again.
+    await db.query('insert into coco.store(config) values ($1::text::jsonb) on conflict do nothing',[JSON.stringify(initial)])
+  }
+  async function submit(p,channel,actor){
+    const counter=channel!=='stripe'
+    ok(uuid(p.token)&&['terminal','vipps','stripe'].includes(channel))
+    ok(typeof (p.name??'')==='string'&&(p.name||'').length<=40)
+    const name=(p.name||'').trim()
+    if(!counter)ok(name.length&&/\p{L}/u.test(name)&&!/[\u0000-\u001f]/.test(name),'name')
+    const phone=counter&&!p.phone?null:mobileNumber(p.phone)
+    if(phone&&sms.enabled)ok(p.consent===true,'consent')
+    const row=await db.tx(async q=>{
+      const {config,rev}=await store(q,true)
+      const [prior]=await q('select * from coco.orders where token=$1',[p.token])
+      if(prior){ok(prior.channel===channel&&prior.truck===p.truck&&prior.amount===p.cents,'changed',409);return prior}
+      ok(rev===p.rev,'changed',409)
+      if(!counter)ok(online&&await connected(q,p.truck),'closed',409)
+      const snapshot=quote(config,p,counter)
+      // Keep original selections for the check at authorization. Never consume the client's unit prices.
+      snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
+      const pickup=counter?await allocatePickup(q,p.truck):null
+      const [o]=await q(`insert into coco.orders(token,truck,channel,amount,state,num,paid,updated,snapshot,guest,contact,consent,locale,pickup_day,pickup_num)
+        values ($1,$2,$3,$4,$5,case when $6 then nextval('coco.pickup') end,
+        case when $6 then now() end,now(),$7::text::jsonb,$8,$9,case when $11 then now() end,$10,$12,$13) returning *`,
+        [p.token,p.truck,channel,snapshot.cents,counter?'paid':'pending',counter,JSON.stringify(snapshot),name,phone,['nb','en','fa'].includes(p.lang)?p.lang:'nb',
+         !!(phone&&sms.enabled&&p.consent===true),pickup?.day??null,pickup?.number??null])
+      if(counter)await q("insert into coco.audit(actor,action,subject) values($1,'counter',$2)",[actor,String(o.num)])
+      return o
+    })
+    return counter?ticket(row):pay.begin(row)
+  }
+  async function move(p,actor,truck){
+    ok(Number.isInteger(p.num)&&Number.isInteger(p.from)&&Number.isInteger(p.status)&&Math.abs(p.status-p.from)===1&&p.status>=0&&p.status<=3)
+    return db.tx(async q=>{
+      const [o]=await q(`update coco.orders set stage=$3, updated=now(),
+        ready=case when $3=2 and $2=1 then now() when $3<2 then null else ready end
+        where num=$1 and stage=$2 and state='paid' and ($4::text is null or truck=$4)
+        and ($3>$2 or updated>=now()-interval '10 seconds') returning *`,[p.num,p.from,p.status,truck])
+      ok(o,'stale',409)
+      await q("insert into coco.audit(actor,action,subject) values ($1,$2,$3)",[actor,'stage '+p.status,String(p.num)])
+      if(p.status===2&&o.contact&&o.consent&&p.from===1)
+        await q("insert into coco.outbox(num,kind,due) values ($1,'ready',now()) on conflict do nothing",[o.num])
+      if(p.status!==2)await q("delete from coco.outbox where num=$1 and kind='ready' and state='queued' and attempts=0",[o.num])
+      return true
+    })
+  }
+  const publishable=env.GOOGLE_ENABLED==='true'&&/^sb_publishable_[\w-]{20,}$/.test(env.COCO_PUBLISHABLE_KEY||'')?env.COCO_PUBLISHABLE_KEY:undefined
+  async function command(action,p={},bearer){
+    if(action==='client')return {publishable}
+    if(action==='board')return db.query("select pickup_num as num,stage as status,truck from coco.orders where state='paid' and stage<3 order by paid,num")
+    if(action==='quote'){
+      const {config,rev}=await store()
+      ok(rev===p.rev,'changed',409)
+      ok(online&&await connected(db.query,p.truck),'closed',409)
+      const {cents,vatCents,netCents}=quote(config,p)
+      return {cents,vatCents,netCents}
+    }
+    if(action==='track'){
+      let o=await get(p.token)
+      ok(o,'missing',404)
+      if(o.state==='paid')return {...ticket(o),smsOptIn:!!(o.contact&&o.consent)}
+      return {state:o.state}
+    }
+    if(action==='noSMS'){
+      ok(uuid(p.token));await db.query('update coco.orders set contact=null where token=$1',[p.token]);return true
+    }
+    if(action==='checkout')return submit(p,'stripe')
+    if(action==='cancel')return pay.cancel(await get(p.token))
+    if(action==='resume')return pay.resume(await get(p.token))
+    if(action==='book'){
+      ok(uuid(p.id)&&typeof p.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)&&/^\d{4}-\d\d-\d\d$/.test(p.date))
+      const data={status:'new'}
+      for(const f of ['name','email','event','truck','location','date','start','phone','notes','guests','duration']){
+        ok(typeof (p[f]??'')==='string'&&(p[f]||'').length<=500)
+        data[f]=p[f]||''
+      }
+      ok(data.name&&data.location&&data.event&&Number(data.guests)>0)
+      await db.query("insert into coco.records(id,kind,data) values($1,'booking',$2::text::jsonb) on conflict do nothing",[p.id,JSON.stringify(data)])
+      return true
+    }
+    const {role,actor,truck=null}=await access(bearer)
+    if(action==='catalog'){
+      const {rev,config}=await store()
+      const present=await db.query("select truck from coco.presence where seen>now()-interval '75 seconds'")
+      const selling=online?present.map(p=>p.truck).filter(id=>openTruck(config,id)?.location):[]
+      if(role==='kitchen'){
+        config.trucks=config.trucks.filter(t=>t.id===truck)
+        config.menu=config.menu.filter(m=>m.truck===truck&&!m.hidden)
+        config.pause=config.pause.filter(id=>id===truck)
+        config.stops=config.stops.filter(s=>s.truck===truck)
+      }else if(!role){
+        config.trucks=config.trucks.filter(t=>!t.draft&&!t.archived)
+        config.menu=config.menu.filter(m=>!m.hidden&&(m.verified===true||env.BROWSE_DRAFT_MENU==='true')&&config.trucks.some(t=>t.id===m.truck))
+      }
+      // Send images only when the menu has changed, even during busy service.
+      return {role,truck,rev,selling,online,publishable:p.staff===true?publishable:undefined,demo:env.BROWSE_DRAFT_MENU==='true'&&!online,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
+        config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
+    }
+    ok(role,'denied',403)
+    if(action==='membership')return {role,truck}
+    if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)
+    switch(action){
+      case 'queue':{
+        if(p.station){
+          ok(!truck||p.station===truck||p.station==='both','denied',403)
+          const {config}=await store()
+          const ids=config.trucks.filter(t=>!t.archived&&!t.draft&&(!truck||t.id===truck)&&(p.station==='both'||t.id===p.station)).map(t=>t.id)
+          for(const id of ids)await db.query(`insert into coco.presence(truck) values ($1)
+            on conflict(truck) do update set seen=now() where coco.presence.seen<now()-interval '12 seconds'`,[id])
+        }
+        return (await db.query(`select o.*,exists(select 1 from coco.outbox b where b.num=o.num and b.state in ('failed','undelivered','unknown')) sms_issue
+          from coco.orders o where state='paid' and stage<3 and ($1::text is null or truck=$1) order by paid,num`,[truck])).map(ticket)
+      }
+      case 'counter':
+        ok(!truck||p.truck===truck,'denied',403)
+        ok(['terminal','vipps'].includes(p.channel));return submit(p,p.channel,actor)
+      case 'move':return move(p,actor,truck)
+      case 'availability':{
+        ok(role==='kitchen'&&p.truck===truck,'denied',403)
+        ok(typeof p.paused==='boolean'&&(p.eta===null||Number.isInteger(p.eta)&&p.eta>=1&&p.eta<=180)&&Array.isArray(p.sold))
+        return db.tx(async q=>{
+          const {rev,config}=await store(q,true)
+          ok(rev===p.rev,'refresh',409)
+          const vehicle=config.trucks.find(t=>t.id===truck&&!t.draft&&!t.archived)
+          ok(vehicle,'denied',403)
+          const items=config.menu.filter(m=>m.truck===truck&&!m.hidden)
+          ok(p.sold.length<=items.length&&p.sold.every(id=>items.some(m=>m.id===id)),'denied',403)
+          if(p.eta===null)delete vehicle.eta
+          else vehicle.eta=p.eta
+          config.pause=config.pause.filter(id=>id!==truck)
+          if(p.paused)config.pause.push(truck)
+          for(const item of items)item.sold=p.sold.includes(item.id)
+          await q('update coco.store set config=$1::text::jsonb,rev=rev+1 where id',[JSON.stringify(config)])
+          await q("insert into coco.audit(actor,action,subject) values($1,'availability',$2)",[actor,truck])
+          return rev+1
+        })
+      }
+      case 'config':{
+        const {menu,trucks,stops,currency,eta,pause}=p.config
+        const data=validate({menu,trucks,stops,currency,eta,pause})
+        return db.tx(async q=>{
+          const prior=await store(q,true)
+          ok(prior.rev===p.rev,'refresh',409)
+          const affected=prior.config.trucks.filter(v=>!v.archived&&!data.trucks.some(t=>t.id===v.id&&!t.archived))
+          if(affected.length){
+            const current=await q("select distinct truck from coco.orders where state='reserved' or (state='paid' and stage<3)")
+            ok(!current.some(r=>affected.some(v=>v.id===r.truck)),'active',409)
+          }
+          const [row]=await q('update coco.store set config=$1::text::jsonb,rev=rev+1 where rev=$2 returning rev',[JSON.stringify(data),p.rev])
+          await q("insert into coco.audit(actor,action,subject) values($1,'menu',$2)",[actor,String(row.rev)])
+          return row.rev
+        })
+      }
+      case 'save':{
+        ok(['booking','entry','market','profile'].includes(p.kind)&&uuid(p.id))
+        const result=await one(`insert into coco.records(id,kind,data) values($1,$2,$3::text::jsonb)
+          on conflict(id) do update set data=excluded.data,changed=now() where coco.records.kind=$2 and
+          date_trunc('milliseconds',coco.records.changed)=$4::timestamptz returning id`,[p.id,p.kind,JSON.stringify(p.data),p.changed||null])
+        ok(result,'stale',409);return true
+      }
+      case 'desk':{
+        const records=await db.query('select * from coco.records order by changed desc')
+        const sales=await db.query(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
+           (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
+           (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)
+        return {records,sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
+          staffScopes:role==='owner',staff:role==='owner'?await db.query('select email,truck from coco.staff order by email'):[]}
+      }
+      case 'staff':{
+        ok(role==='owner','denied',403)
+        const email=String(p.email).trim().toLowerCase()
+        ok(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)&&email.length<255&&email!==owner)
+        return db.tx(async q=>{
+          if(p.remove===true)await q('delete from coco.staff where email=$1',[email])
+          else{
+            ok(p.role==='manager'||p.role==='kitchen')
+            if(p.role==='kitchen'){
+              const {config}=await store(q,true)
+              ok(config.trucks.some(t=>t.id===p.truck&&!t.draft&&!t.archived))
+            }else ok(p.truck==null)
+            const added=await q('insert into coco.staff(email,truck) values ($1,$2) on conflict do nothing returning email',[email,p.truck??null])
+            ok(added.length,'existing',409)
+          }
+          await q('insert into coco.audit(actor,action,subject) values($1,$2,$3)',[actor,p.remove===true?'remove':'invite '+p.role+(p.truck?' '+p.truck:''),email])
+          return true
+        })
+      }
+      case 'refund':ok(role==='owner','denied',403);return pay.refund(p,actor)
+      default:ok(false,'unknown')
+    }
+  }
+  let running=false,repeat=false,lastSweep=0
+  async function work(){
+    if(running){repeat=true;return}
+    running=true
+    try{
+      do{
+        repeat=false
+        await sms.drain()
+      }while(repeat)
+      if(clock()-lastSweep>30000){
+        await pay.recover()
+        await db.query("update coco.orders set guest='',contact=null,consent=null where (guest<>'' or contact is not null) and submitted<now()-interval '24 hours' and (stage>=3 or state='rejected')")
+        lastSweep=clock()
+      }
+    }finally{
+      running=false
+      if(repeat)await work()
+    }
+  }
+  return {init,command,work,pay,sms}
+}

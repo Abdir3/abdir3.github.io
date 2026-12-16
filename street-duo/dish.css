@@ -1,0 +1,107 @@
+/* A dish is its own page. The document is the only scroll container. */
+body[data-view^="dish-"]{background:#fffdf8}
+#buildmeal{
+ --gutter:clamp(20px,4.6vw,84px);
+ display:grid;
+ grid-template-columns:minmax(0,1fr) minmax(460px,1fr);
+ min-height:100svh;min-height:100dvh;
+}
+.dishhero{position:sticky;top:0;align-self:start;height:100dvh}
+.dishhero .dish{height:100%;aspect-ratio:auto;border:0}
+.dishhero .dish.artplate{background-image:radial-gradient(ellipse at 30% 28%,#fff5ca6b,transparent 68%),linear-gradient(135deg,transparent 56%,#8b30121f)}
+.dishhero .dish.artplate:not(.newpic):before{
+ width:min(86cqw,81cqh);
+ filter:drop-shadow(0 3px 3px #411b0038) drop-shadow(0 17px 16px #4e180036);
+}
+.dishhero .dish.artplate.food-0:not(.newpic):before{
+ background:url(assets/asado-nb.webp) center/contain no-repeat;
+ width:min(102cqw,96cqh);
+}
+.dishback{
+ position:absolute;z-index:1;top:calc(env(safe-area-inset-top) + clamp(16px,3vw,40px));inset-inline-start:clamp(16px,3vw,40px);
+ display:flex;gap:8px;align-items:center;max-width:80%;min-height:46px;
+ padding:10px 20px 10px 14px;border-radius:40px;
+ background:#fffdf8;box-shadow:0 3px 16px #49190017;font-weight:850;
+}
+.dishback bdi{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+[dir=rtl] .dishback svg{transform:scaleX(-1)}
+.dishdetails{
+ display:flex;min-width:0;flex-direction:column;justify-content:space-between;
+ overflow-wrap:anywhere;width:min(100%,calc(624px + var(--gutter)*2));margin-inline:auto;
+}
+.dishcopy{padding:clamp(36px,7svh,90px) var(--gutter) 20px}
+.dishtitle{display:flex;align-items:center;justify-content:space-between;gap:18px}
+.dishtitle h1{font:400 clamp(2.5rem,4.25vw,5rem)/1.15 var(--display);text-transform:uppercase;letter-spacing:-.017em;outline:none}
+.dishtitle strong{font-size:clamp(1.25rem,1.87vw,2rem);white-space:nowrap;letter-spacing:-.04em;font-weight:900}
+.dishcopy p{margin:12px 0 9px;font-size:clamp(1rem,1.25vw,1.25rem);line-height:1.43}
+.dishallergy{color:#605d55;line-height:1.35;font-size:.93rem}
+.dishcopy .options{margin-top:28px}
+.dishcopy fieldset{padding:0;margin:0 0 22px;border:0;min-width:0}
+.dishcopy legend,.dishcopy label.dishnote{padding:0;font-size:1.3rem;letter-spacing:-.035em;font-weight:850}
+.dishcopy label.option{
+ padding:13px 0;gap:14px;margin:0;border:0;border-bottom:1px solid #19171521;
+ cursor:pointer;min-height:56px;font-size:1.06rem;font-weight:650;scroll-margin-block-end:110px;
+}
+.dishcopy .option b{white-space:nowrap;font-size:.98rem}
+.dishcopy .option small{margin-top:3px;font-size:.84rem;font-weight:500}
+.dishcopy .option input{
+ appearance:none;padding:0;cursor:pointer;height:25px;width:25px;
+ border:1.5px solid #8c877a;border-radius:8px;background:white;
+}
+.dishcopy .option input:checked{
+ background:var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath stroke='white' stroke-width='2.7' stroke-linecap='round' stroke-linejoin='round' fill='none' d='M5 13l4 4 10-10'/%3E%3C/svg%3E") center/21px no-repeat;
+ border-color:var(--ink);
+}
+.dishcopy label.dishnote{margin:0;gap:12px}
+.dishnote textarea{padding:14px;line-height:1.4;border-radius:15px;letter-spacing:0;scroll-margin-block-end:112px}
+.dishbar{
+ position:sticky;bottom:0;
+ padding:18px var(--gutter) calc(18px + env(safe-area-inset-bottom));
+ background:#fffdf8;border-top:1px solid #19171517;
+}
+.dishalert:not(:empty){padding-bottom:12px;color:#992242;font-weight:700}
+.dishalert a{text-decoration:underline;text-underline-offset:3px;margin-inline-start:8px}
+.dishbuttons{display:flex;align-items:center;gap:clamp(12px,1.65vw,28px)}
+.dishbuttons .stepper{gap:7px;font-size:1.2rem}
+.dishbuttons .circle{width:46px;height:46px;border:1.5px solid var(--ink);background:transparent}
+.dishbuttons .stepper strong{min-width:22px}
+.dishbuttons .paybtn{justify-content:space-between;min-height:60px;font-size:1.12rem;padding-inline:24px;letter-spacing:-.025em}
+.dishbuttons .paybtn span{white-space:nowrap}
+.dishbuttons .paybtn:hover:enabled{background:#332f26}
+[dir=rtl] .dishtitle h1{font-size:clamp(2rem,3vw,4rem);font-weight:900;line-height:1.32}
+@media(max-width:880px){
+ #buildmeal{display:flex;flex-direction:column;--gutter:clamp(16px,5.2vw,36px)}
+ .dishhero{position:relative;width:100%;height:clamp(226px,min(41svh,79vw),415px)}
+ .dishhero .dish.artplate:not(.newpic):before{width:min(78cqw,83cqh);top:52%}
+ .dishhero .dish.artplate.food-0:not(.newpic):before{width:min(92cqw,98cqh)}
+ .dishback{font-size:.93rem;gap:4px;padding:9px 15px 9px 10px;min-height:44px}
+ .dishdetails{flex:1}
+ .dishcopy{padding-top:24px}
+ .dishtitle h1{font-size:clamp(2.25rem,9.5vw,3.2rem)}
+ .dishcopy p{margin:8px 0}
+ .dishcopy .options{margin-top:22px}
+ .dishcopy legend,.dishcopy label.dishnote{font-size:1.18rem}
+ .dishcopy fieldset{margin-bottom:18px}
+ .dishcopy label.option{min-height:52px;font-size:1rem}
+ .dishbar{padding:12px var(--gutter) calc(12px + env(safe-area-inset-bottom))}
+ .dishbuttons .paybtn{font-size:1rem;min-height:56px;padding-inline:18px;gap:6px}
+ .dishbuttons .stepper{gap:4px;font-size:1.04rem}
+ .dishbuttons .circle{width:44px;height:44px}
+}
+@media(max-width:380px){
+ .dishbuttons{gap:9px}
+ .dishbuttons .paybtn{font-size:.92rem;padding-inline:12px;justify-content:center}
+ .dishbuttons .stepper{gap:0}
+}
+@media(max-width:340px){
+ .dishbuttons .paybtn{padding-inline:8px;font-size:.87rem}
+ .dishtitle{gap:8px}
+ .dishtitle h1{font-size:2rem}
+}
+@media(prefers-reduced-motion:no-preference){
+ .dishhero .dish.artplate:before{animation:plateIn .44s cubic-bezier(.16,.84,.25,1)}
+ .dishcopy{animation:showDish .28s ease-out}
+ @keyframes plateIn{from{transform:translate(-50%,-50%) scale(.89) rotate(-7deg)}}
+ @keyframes showDish{from{transform:translateY(9px);opacity:.68}}
+}
+@media(forced-colors:active){.dishcopy .option input{appearance:auto}}

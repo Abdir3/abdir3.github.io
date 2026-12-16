@@ -1,0 +1,6 @@
+project_id = "coco-food"
+
+[functions.coco]
+# Guest orders, signed provider callbacks, and Google-authenticated staff share this endpoint.
+# The handler checks the appropriate credential per action.
+verify_jwt = false
