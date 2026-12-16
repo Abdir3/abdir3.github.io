@@ -82,7 +82,7 @@ function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('clo
 const close=()=>{sheet.close();sheet.innerHTML=''};
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
- const staff=action==='catalog'?['manage','kitchen'].includes(active):['membership','desk','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
+ const staff=action==='catalog'?['manage','kitchen'].includes(active):['importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
  if(staff&&!isLocal&&session&&session.expires_at*1000<Date.now()+45000){
   const previous=session
   refreshing??=auth('token?grant_type=refresh_token',{refresh_token:previous.refresh_token})
@@ -92,7 +92,7 @@ async function rpc(action,p={}){
   await refreshing
  }
  const current=session
- const res=await fetch(site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(15000)})
+ const res=await fetch(site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(['marketSearch','letterDraft'].includes(action)?52000:action==='letterSend'?22000:15000)})
  const body=await res.json()
  if(staff&&current!==session)throw Error('session')
  if(!res.ok){
@@ -111,6 +111,7 @@ async function auth(path,data){
  let r=await fetch(endpoint+'/auth/v1/'+path,{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify(data)});let body=await r.json();if(!r.ok)throw Object.assign(new Error(body.msg||'auth'),{status:r.status});return body
 }
 function clearStaffView(){
+ if(typeof clearMarketTools==='function')clearMarketTools()
  role=null;desk={records:[],sales:[]};queue=[];walk=null;lastMove=null;voiceDraft=null;voicePending=[]
  section='overview';menuTruck='both';savedConfig=null;rev=0;lastFetch=0;service={selling:[]}
  config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:true}
@@ -299,6 +300,7 @@ function setLang(){document.documentElement.lang=lang;document.documentElement.d
 function replaceLang(l){put(['manage','kitchen'].includes(active)?'staffLang':'lang',l);close();route(true)}
 async function route(stay=false){
  const run=++viewKey
+ if(typeof disposeAtlas==='function')disposeAtlas()
  close();shutScene();shutScene=()=>{}
  let hash=location.hash.slice(1)||'home'
  if(hash.startsWith('operator-')&&isLocal&&/^operator-[a-f0-9]{64}$/.test(hash)){

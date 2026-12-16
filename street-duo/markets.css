@@ -1,0 +1,93 @@
+/* Market opportunities are private. The map is loaded only from this section. */
+.atlas{--active:#1c1a14;color:var(--active);min-width:0}
+.atlas-actions,.market-actions,.market-tools,.letter-copy-actions,.atlas-count,.atlas-sources,.map-legend,.switch-view,.market-status,.apply-actions,.market-deadline,.copy-line,.market-line .market-status{display:flex;align-items:center;gap:10px}
+.atlas-actions{margin-bottom:17px;flex-wrap:wrap}
+.switch-view{background:#eae8df;border-radius:28px;gap:3px;padding:4px}
+.atlas-mode,.soft-action,.atlas-add,.source-link{display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:44px;padding:9px 17px;border-radius:26px;font-weight:730;font-size:14px;white-space:nowrap;color:var(--active,#1e1b14)}
+.atlas-mode{padding:7px 18px}
+.atlas-mode[aria-pressed=true]{background:#1c1a14;color:white}
+.soft-action{background:white;border:1px solid #e6e3da}
+.soft-action:active,.atlas-mode:active,.atlas-add:active,.market-line:active,.copy-line:active{transform:scale(.985)}
+.atlas-add{margin-inline-start:auto;min-height:48px;background:var(--gold);border:0;padding:11px 19px}
+.atlas-main{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(295px,1fr);align-items:start;gap:15px}
+.atlas-main.as-list{display:block}
+.cartography,.atlas-list{border-radius:22px;background:#fff;border:1px solid var(--line);overflow:hidden;min-width:0}
+#venue-map{height:clamp(370px,51vh,585px);background:#e1ece6;isolation:isolate;z-index:0;font:inherit}
+#venue-map .leaflet-control-attribution{font-size:11px;background:#fffe;color:#28281e;line-height:1.5}
+#venue-map .leaflet-control-attribution a{color:#284d59}
+#venue-map .leaflet-control-zoom{box-shadow:0 1px 8px #39260325;border:0;border-radius:15px;overflow:hidden}
+#venue-map .leaflet-control-zoom a{display:grid;place-items:center;font:700 20px "DM Sans",sans-serif;line-height:1;width:43px;height:43px;background:white;color:#26261d;border-bottom:1px solid #ecebe8}
+#venue-map .leaflet-control-zoom a.leaflet-disabled{color:#87877e}
+.map-legend{padding:14px 14px 6px;font-size:12px;line-height:1.3;color:#353630;font-weight:650;flex-wrap:wrap;gap:6px 14px}
+.map-legend span{display:inline-flex;align-items:center;gap:5px}
+.map-note{display:block;padding:3px 14px 15px;font-size:12px;line-height:1.4;color:var(--muted)}
+.atlas :is(.urgent,.soon,.later,.past,.uncertain){--pin:#d0d3d0;--contrast:#272b2a}
+.atlas .urgent{--pin:#d92343;--contrast:#fff}
+.atlas .soon{--pin:#ffdb37;--contrast:#292408}
+.atlas .later{--pin:#087855;--contrast:#fff}
+.atlas .uncertain{--pin:#d7d8d4;--contrast:#292924}
+.map-legend i{width:10px;height:10px;background:var(--pin);border-radius:50%}
+#venue-map .atlas-pin,.atlas-number{display:grid;place-items:center;flex:none;border-radius:50%;font:bold 15px "DM Sans",sans-serif;font-style:normal;background:var(--pin);color:var(--contrast)}
+#venue-map .atlas-pin{border:3px solid white;box-shadow:0 3px 8px #21271155,0 0 0 1px #0002;cursor:pointer}
+#venue-map .atlas-pin:focus-visible{outline:3px solid #111}
+.atlas-number{width:34px;height:34px}
+.atlas-list{padding:16px}
+.atlas-count{padding:3px 4px 10px;justify-content:space-between}
+.shift .atlas-count h3{font:800 18px/1.2 'DM Sans',Vazirmatn,sans-serif;margin:0;letter-spacing:normal;text-transform:none}
+.atlas-count button{font-size:13px}
+.market-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:17px 3px;text-align:start;color:inherit}
+.market-line+.market-line{border-top:1px solid var(--line)}
+.market-line b,.market-line small{display:block;overflow-wrap:anywhere}
+.market-line b{font-size:16px;font-weight:820;line-height:1.28}
+.market-line small{font-size:13px;color:var(--muted);line-height:1.36;margin-top:3px;font-weight:540}
+.market-line .market-status{font-size:12px;font-weight:715;gap:9px;margin-top:9px;flex-wrap:wrap}
+.market-status .due{margin:0;font-size:11px;padding:4px 9px}
+.due.uncertain{background:#f1f0ec;color:#5e5d55}
+[dir=rtl] .market-line svg{transform:scaleX(-1)}
+.market-actions{margin:12px 0;flex-wrap:wrap}
+.manage .market-sheet{background:#fffcf5;color:#1d1c16;max-width:min(94vw,590px);width:100%;box-shadow:0 22px 60px #23201625;border:0;overscroll-behavior-y:contain;padding-bottom:max(26px,env(safe-area-inset-bottom))}
+.manage .market-sheet h3,.manage .market-sheet h4{font-family:inherit;font-weight:840;font-size:23px;text-transform:none;line-height:1.25;overflow-wrap:anywhere;letter-spacing:normal;margin:12px 0;padding-inline-end:32px}
+.manage .market-sheet h4{font-size:18px}
+.market-view p,.market-sheet .letter-body,.market-sheet>p,.market-sheet form p{font-size:15px;line-height:1.5;overflow-wrap:anywhere}
+.market-view small,.market-sheet small,.stage-label,.market-sheet .source-note{font-size:13px;color:var(--muted);font-weight:600;line-height:1.45}
+.market-deadline{background:#f3f1e9;border-radius:17px;gap:14px;padding:14px;margin-block:14px}
+.market-deadline b,.copy-line small,.copy-line bdi,.market-tools{display:block}
+.market-deadline span{font-size:13px}
+.market-deadline b{font-size:15px}
+.market-view dl,.terms-view{font-size:15px;line-height:1.5;margin-block:12px}
+.market-view dl div,.terms-view div{border-top:1px solid #e6e3da;padding:11px 0}
+.market-view dd,.terms-view dd{margin:3px 0;white-space:pre-line;overflow-wrap:anywhere}
+.market-view dt,.terms-view dt{font-size:13px;font-weight:790;color:#675f55}
+.atlas-sources,.market-tools,.letter-copy-actions{display:flex;flex-wrap:wrap;gap:5px 12px;margin:10px 0}
+.source-link{font-size:13px;padding:2px 0;text-decoration:underline;text-underline-offset:3px;min-height:40px;white-space:normal;color:#164e49}
+.market-tools{margin:14px 0}
+.apply-actions{position:sticky;bottom:-2px;background:#fffcf5;border-top:1px solid var(--line);padding-block:13px;z-index:1;gap:8px}
+.apply-actions>*{flex:1;white-space:normal;min-height:52px;font-size:14px;text-align:center;padding:10px}
+.market-sheet .full{min-height:52px;margin:6px 0}
+.market-sheet .letter-body{white-space:pre-wrap;background:#fff;border:1px solid var(--line);padding:15px;border-radius:15px}
+.market-sheet #letter-editor textarea{min-height:245px;line-height:1.55;font-family:inherit}
+.market-sheet textarea,.market-sheet input,.market-sheet select{font-size:16px}
+.market-sheet .detail-fields{padding:8px 0;border-bottom:1px solid var(--line)}
+.market-sheet summary{cursor:pointer;font-weight:740;padding:12px 0;min-height:45px;font-size:15px}
+.copy-line{min-height:50px;width:100%;text-align:start;padding:13px 0;justify-content:space-between;white-space:normal;font-size:14px;color:inherit}
+.copy-line span{min-width:0;max-width:90%;overflow-wrap:anywhere}
+.copy-line+.copy-line{border-top:1px solid var(--line)}
+.copy-line svg{flex:none}.copy-line bdi{white-space:pre-wrap}
+.lead{padding:10px 0;border-top:1px solid var(--line)}.lead p{margin:6px 0}
+@media(max-width:1060px){.atlas-main{grid-template-columns:minmax(0,1fr) minmax(270px,.92fr)}.atlas-list{padding:13px}.market-line{gap:9px}.market-line b{font-size:15px}}
+@media(max-width:720px){
+ .atlas-main{display:flex;flex-direction:column;gap:12px}.cartography,.atlas-list{width:100%;border-radius:18px}
+ .atlas-actions{margin-bottom:12px;gap:7px}.atlas-add span{display:none}
+ .atlas-add{width:46px;height:46px;min-height:46px;padding:0;border-radius:50%}
+ .atlas-mode{padding:7px 14px;min-height:38px;font-size:13px}
+ .soft-action{padding:10px 13px;gap:6px;font-size:13px}
+ #venue-map{height:clamp(242px,37svh,348px)}
+ .map-legend{font-size:11px;gap:5px 10px;padding:11px 11px 4px}.map-note{padding:2px 11px 11px;font-size:11px}
+ .market-line{padding:14px 1px;gap:11px}
+ .market-line:last-child{padding-bottom:6px}
+ .manage .market-sheet{max-width:100%;width:100%;margin:auto 0 0;bottom:0;max-height:94svh;padding:20px 17px calc(15px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0}
+ .manage .market-sheet .x{top:14px;inset-inline-end:13px}
+ .apply-actions{bottom:calc(-15px - env(safe-area-inset-bottom));padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+ .market-deadline{gap:8px;padding:11px}.market-deadline .due{font-size:11px}
+}
+@media(max-width:360px){.market-actions{gap:6px}.market-actions .soft-action{padding:10px 11px;font-size:12px}.atlas-mode{padding:6px 11px}.apply-actions>*{padding:9px}}

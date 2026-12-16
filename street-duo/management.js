@@ -55,13 +55,15 @@ async function manage(){
  if(role==='kitchen')return go('kitchen')
  const run=++deskRun
  const page=section
- const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css')])
+ const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css'),staffModule('markets.js'),staffModule('markets.css')])
  if(active!=='manage'||!role||run!==deskRun||section!==page)return
  desk=next;queue=orders;renderDesk()
 }
 function renderDesk(){
  if(active!=='manage'||!role||typeof controlRoom!=='function')return
+ disposeAtlas()
  app.innerHTML=controlRoom()
+ if(section==='markets')showMap()
  if(section==='qr')makeQR()
  if(section==='settings')settingsForm()
 }
@@ -131,18 +133,18 @@ function dishesPanel(){
 }
 
 function panel(){
- const markets=records('market').sort((a,b)=>a.data.date.localeCompare(b.data.date)),bookings=records('booking');
+ const bookings=records('booking');
  switch(section){
  case 'overview':return overview()
  case 'menu':return dishesPanel();
  case 'trucks':return fleetPanel();
- case 'markets':return button('record:market',ic('plus')+t('Nytt marked','New market','بازار جدید'),'btn sun')+cardsList('market',markets);
+ case 'markets':return atlas()
  case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
  case 'finance':return finances()+dailyReport()+refundList();
  case 'qr':return qrPanel()
  case 'settings':return teamPanel()+`<form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK']],config.currency)}
  ${fleet().map(({id:s})=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${esc(truckName(s))}</label>`).join('')}
- ${submitButton(txtSave())}</form><br><h3>${t('Firma','Company','شرکت')}</h3><form id="company">${field(t('Navn','Name','نام'),'name','text',records('profile')[0]?.data.name||'Coco')+field(t('Kontakt','Contact','تماس'),'contact','text',records('profile')[0]?.data.contact||'',false)+notesField(records('profile')[0]?.data.notes)+submitButton(txtSave())}</form>`
+ ${submitButton(txtSave())}</form><br>${button('profile',ic('user',19)+marketWords().profile,'soft-action')} ${button('webCopy',ic('edittext',19)+shiftWords().text,'soft-action')}`
  }
 }
 async function changeCfg(next){
@@ -171,7 +173,6 @@ async function saveRecord(kind,id,data){
 }
 function settingsForm(){
  formHandler('#settings',async d=>{await changeCfg({...config,eta:+d.eta,currency:d.currency,pause:fleet().map(v=>v.id).filter(k=>d[k])});say(txtSave()+' ✓')});
- formHandler('#company',async d=>{await saveRecord('profile',records('profile')[0]?.id,d);say(txtSave()+' ✓')})
 }
 icons.camera='M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z';
 
@@ -264,6 +265,7 @@ function editDish(id){
  })
 }
 function recordEdit(type,id){
+ if(type==='market'&&typeof marketEditor==='function')return marketEditor(id)
  const d=desk.records.find(r=>r.id===id)?.data||{},market=type==='market';
  modal(`<h3>${market?titleSet().markets:titleSet().bookings}</h3><form id="rec">
  ${field(market?t('Marked','Market','بازار'):t('Arrangement','Event','مراسم'),market?'title':'event','text',d.title||d.event)+field(t('Sted','Location','مکان'),'location','text',d.location)}

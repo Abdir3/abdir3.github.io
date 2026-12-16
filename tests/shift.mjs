@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import {office} from './office-fixture.mjs'
 for(const engine of ['webkit','chromium'])await office(engine,48768,async({p,tap,op,snap,url,local,b,model})=>{
- await op('save',{id:crypto.randomUUID(),kind:'market',data:{title:'Sommerfest',location:'Bergen',date:'2031-03-12',end:'2031-03-14',status:'confirmed',truck:'taco'}})
- await op('save',{id:crypto.randomUUID(),kind:'market',data:{title:'Havnedager',location:'Aker',date:'2031-09-01',end:'2031-09-04',deadline:new Date(Date.now()+86400*3e3).toISOString().slice(0,10),verified:true,status:'plan'}})
+ await op('save',{id:crypto.randomUUID(),kind:'market',data:{title:'Sommerfest',source:'https://fixture.invalid/sommer',location:'Bergen',date:'2031-03-12',end:'2031-03-14',status:'confirmed',truck:'taco'}})
+ await op('save',{id:crypto.randomUUID(),kind:'market',data:{title:'Havnedager',source:'https://fixture.invalid/havn',evidence:'Fixture only',location:'Aker',date:'2031-09-01',end:'2031-09-04',deadline:new Date(Date.now()+86400*3e3).toISOString().slice(0,10),verified:true,status:'plan'}})
  await op('save',{id:crypto.randomUUID(),kind:'booking',data:{event:'Bryllup',location:'Oslo',date:'2031-06-02',status:'new'}})
  await p.goto(url)
  await p.waitForSelector('.shift-grid')

@@ -1,6 +1,7 @@
 import {initial, validate, quote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
 import {messages} from './sms.mjs'
 import {payments} from './payments.mjs'
+import {markets,marketActions} from './markets.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
 import {allocatePickup} from './pickup.mjs'
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
@@ -18,7 +19,7 @@ export function ticket(o){
   return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:o.stage,...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
     created:stamp(o.paid),ready:stamp(o.ready),currency:'NOK',name:o.guest,channel:o.channel,refunded:o.refunded/100}
 }
-export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
+export function service({db,env,stripe,send,identity,marketTransport,clock=()=>Date.now()}){
   const one=async (sql,params=[])=>(await db.query(sql,params))[0]
   const get=async token=>{ok(uuid(token));return one('select * from coco.orders where token=$1',[token])}
   const owner=(env.OWNER_EMAIL||'').trim().toLowerCase()
@@ -44,6 +45,7 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
   }
   const sms=messages({db,env,send})
+  const research=markets({db,env,store,request:marketTransport})
   const pay=payments({db,env,stripe,online,get,store,connected,clock})
   async function init(){
     // Bind serialized JSON as text so Postgres.js does not stringify it again.
@@ -148,6 +150,7 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
     ok(role,'denied',403)
     if(action==='membership')return {role,truck}
     if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)
+    if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
       case 'queue':{
         if(p.station){
@@ -200,7 +203,9 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
         })
       }
       case 'save':{
-        ok(['booking','entry','market','profile'].includes(p.kind)&&uuid(p.id))
+        if(p.kind==='market')return research.command('marketSave',p,actor,role)
+        if(p.kind==='profile')return research.command('profileSave',p,actor,role)
+        ok(['booking','entry'].includes(p.kind)&&uuid(p.id))
         const result=await one(`insert into coco.records(id,kind,data) values($1,$2,$3::text::jsonb)
           on conflict(id) do update set data=excluded.data,changed=now() where coco.records.kind=$2 and
           date_trunc('milliseconds',coco.records.changed)=$4::timestamptz returning id`,[p.id,p.kind,JSON.stringify(p.data),p.changed||null])
@@ -208,11 +213,12 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
       }
       case 'desk':{
         const records=await db.query('select * from coco.records order by changed desc')
-        if(p.overview)return {records,sales:[],stats:await shift(db.query),staffScopes:role==='owner',staff:[]}
+        const extras={leads:await research.leads(records),providers:research.capabilities}
+        if(p.overview)return {...extras,records,sales:[],stats:await shift(db.query),staffScopes:role==='owner',staff:[]}
         const sales=await db.query(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
            (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)
-        return {records,sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
+        return {...extras,records,sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
           staffScopes:role==='owner',staff:role==='owner'?await db.query('select email,truck from coco.staff order by email'):[]}
       }
       case 'staff':{
@@ -257,5 +263,5 @@ export function service({db,env,stripe,send,identity,clock=()=>Date.now()}){
       if(repeat)await work()
     }
   }
-  return {init,command,work,pay,sms}
+  return {init,command,work,pay,sms,research:()=>research.discover(true)}
 }

@@ -6,13 +6,13 @@ import {PGlite} from '@electric-sql/pglite'
 import {migrateLocal} from '../server/migrate.mjs'
 import {handler} from '../supabase/functions/coco/http.mjs'
 
-export async function providers(){
+export async function providers(options={}){
  const origin='https://coco.invalid'
  const random=()=>randomBytes(24).toString('hex')
  const env={OWNER_EMAIL:'owner@example.invalid',SITE_ORIGIN:origin,PAYMENTS_ENABLED:'true',SMS_ENABLED:'true',
   STRIPE_ACCOUNT:'merchant_fixture',STRIPE_SECRET_KEY:random(),STRIPE_PUBLISHABLE_KEY:'fixture',STRIPE_WEBHOOK_SECRET:random(),
   TWILIO_KEY:random(),TWILIO_SECRET:random(),TWILIO_AUTH_TOKEN:random(),TWILIO_ACCOUNT_SID:'fixture',
-  TWILIO_MESSAGING_SERVICE_SID:'fixture',TWILIO_CALLBACK:origin+'/api/twilio',SMS_SUPPORT:'support.invalid'}
+  TWILIO_MESSAGING_SERVICE_SID:'fixture',TWILIO_CALLBACK:origin+'/api/twilio',SMS_SUPPORT:'support.invalid',...options.env}
  const pg=new PGlite()
  await migrateLocal(pg)
  const wrap=c=>async(text,params)=>(await c.query(text,params)).rows
@@ -43,7 +43,7 @@ export async function providers(){
   if(responses.length)return responses.shift()()
   return Response.json({sid:'SM'+messages.length})
  }
- const api=await handler({env,stripe,db,send,identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
+ const api=await handler({env,stripe,db,send,marketTransport:options.marketTransport||(()=>{throw Error('External services must be mocked')}),identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
  const call=(action,p={},staff=false)=>api.respond(new Request(origin+'/api',{method:'POST',
   headers:{'Content-Type':'application/json',Origin:origin,...(staff?{Authorization:'Bearer '+(staff===true?'operator':staff)}:{})},
   body:JSON.stringify({action,p})}))

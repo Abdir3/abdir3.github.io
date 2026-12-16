@@ -5,8 +5,8 @@ import path from 'node:path'
 const root=fileURLToPath(new URL('../',import.meta.url)),out=path.join(root,'.coco/site')
 const {PUBLIC_SUPABASE_URL:supabase,PUBLIC_SUPABASE_PUBLISHABLE_KEY:publishable,PUBLIC_SMS_SUPPORT:smsSupport=''}=process.env
 if(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabase||'')||!/^sb_publishable_[\w-]+$/.test(publishable||''))throw Error('Supply the HTTPS Supabase project URL and a publishable client key only')
-const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
-const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','operations.js','shift.js','shift.css','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
+const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','leaflet.js','leaflet.css','leaflet-license.txt','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
+const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','operations.js','shift.js','shift.css','markets.js','markets.css','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
 for(const cut of ['wide','tall'])files.push('assets/rhythm-'+cut+'.mp4','assets/rhythm-'+cut+'.webp')
 await mkdir(out,{recursive:true})
 for(const f of files)await cp(path.join(root,'street-duo',f),path.join(out,f))
@@ -21,7 +21,7 @@ await writeFile(path.join(out,'_headers'),`/*
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
-  Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.stripe.com; connect-src 'self' ${supabase} https://*.stripe.com; frame-src https://*.stripe.com https://*.stripe.network; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.stripe.com; connect-src 'self' ${supabase} https://*.stripe.com; frame-src https://*.stripe.com https://*.stripe.network; frame-ancestors 'none'
 /sw.js
   Cache-Control: no-cache
 /site.js

@@ -69,7 +69,7 @@ function shiftFleet(){
 }
 function comingUp(){
  const events=plannedMarkets().filter(d=>d.date>today()).slice(0,2)
- const deadlines=records('market').map(r=>r.data).filter(d=>validDay(d.deadline)&&d.verified===true&&d.deadline>=today()&&['plan','apply'].includes(d.status)).sort((a,b)=>a.deadline.localeCompare(b.deadline))
+ const deadlines=opportunities().map(r=>r.data).filter(d=>validDay(d.deadline)&&d.verified===true&&d.deadline>=today()&&['plan','apply'].includes(d.status)).sort((a,b)=>a.deadline.localeCompare(b.deadline))
  const first=deadlines[0],left=first?timeLeft(first.deadline):0
  return `<div class="coming">
  ${button('section:markets',ic('calendar',19)+`<span><small>${t('Neste marked','Next market','بازار بعدی')}</small><b>${events.length?events.map(d=>esc(d.title||d.event)+' · '+asDay(d.date)).join('<br>'):t('Ingen bookinger ennå','No upcoming bookings','هنوز رزروی ندارید')}</b></span>`,'upcoming')}

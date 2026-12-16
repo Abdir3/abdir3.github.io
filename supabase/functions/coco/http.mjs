@@ -42,7 +42,7 @@ export async function handler(options){
       if(req.method==='OPTIONS')return new Response(null,{headers})
       ok(req.method==='POST')
       const bearer=req.headers.get('authorization')?.replace(/^Bearer /,'')
-      if(base==='work'){ok(env.WORK_TOKEN&&env.WORK_TOKEN===bearer,'denied',403);await app.work();return reply(true)}
+      if(base==='work'){ok(env.WORK_TOKEN&&env.WORK_TOKEN===bearer,'denied',403);await app.work();await app.research();return reply(true)}
       const raw=await req.text()
       ok(raw.length<=6000000,'size',413)
       if(base==='stripe'){await app.pay.webhook(raw,req.headers.get('stripe-signature'));schedule(true);return reply(true)}

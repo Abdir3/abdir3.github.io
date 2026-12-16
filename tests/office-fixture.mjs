@@ -18,7 +18,7 @@ export async function office(engineName,port,run){
    p.setDefaultTimeout(7000)
    const errors=[]
    p.on('pageerror',e=>errors.push(e.message))
-   await ctx.route('**/*',route=>(route.request().url().startsWith(local)||route.request().url().startsWith('blob:'+local))?route.continue():route.abort())
+   if(process.env.COCO_MAP_PREVIEW!=='1')await ctx.route('**/*',route=>(route.request().url().startsWith(local)||route.request().url().startsWith('blob:'+local))?route.continue():route.abort())
    const tap=async name=>{
     const loc=p.locator('[data-do="'+name+'"]:visible').first()
     if(name.startsWith('section:')&&!await loc.count())await p.click('[data-do=moreTools]')
