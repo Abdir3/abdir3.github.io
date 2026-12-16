@@ -762,7 +762,7 @@ async function poll(){
    const token=pending.token
    const result=await rpc('track',{token})
    if(pending?.token===token&&$('#awaiting-payment')&&(result.num||result.state==='rejected'))
-     await renderPayment({state:result.num?'paid':'rejected'})
+     await renderPayment({state:result.num?'paid':'rejected'},token)
  }
  if(active==='shop'&&receipt&&Date.now()-lastFetch>12000){
  const o=await rpc('track',{token:receipt.token});if(!o||o.status>=3){receipt=null;put('receipt',null);$('.progresslink[href="#order"]')?.remove()}

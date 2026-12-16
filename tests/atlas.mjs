@@ -15,7 +15,9 @@ for(const engine of ['chromium','webkit'])await office(engine,48772,async({p,tap
  assert.equal(await p.locator('.atlas-pin').count(),3)
  if(process.env.COCO_MAP_PREVIEW==='1'){
    await p.waitForSelector('img.leaflet-tile-loaded',{timeout:11000})
-   await p.waitForTimeout(500)
+   await p.waitForFunction(()=>[...document.querySelectorAll('#venue-map img.leaflet-tile')].every(x=>x.complete&&x.naturalWidth>0))
+   await p.waitForTimeout(350)
+   await snap('public-map')
  }
  await snap('map')
  await p.locator('.atlas-pin[title*="Tons"]').click()

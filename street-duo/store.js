@@ -198,7 +198,7 @@ function shop(){
  const content=hash==='market'?market():hash.startsWith('menu-')?itemsView(hash.slice(5)):
  hash==='trucks'?`<div class="fleetview">${truck?showroom():''}${market()}</div>`:hash==='locations'?stops():market()
  app.innerHTML=nav()+content+footerLinks()+`<div id="quickbag"></div>`+resumeLink()
- if(hash.startsWith('menu-')&&cart.length&&cart[0].truck!==hash.slice(5)&&listed(hash.slice(5))&&canBrowse(hash.slice(5))){
+ if(!pending&&hash.startsWith('menu-')&&cart.length&&cart[0].truck!==hash.slice(5)&&listed(hash.slice(5))&&canBrowse(hash.slice(5))){
    const id=hash.slice(5)
    modal(`<h3>${t('Bytte vogn?','Switch trucks?','تغییر ماشین؟')}</h3>
     <p>${t('Kurven fra','Your basket from','سبد خرید')} <bdi>${esc(truckName(cart[0].truck))}</bdi> ${t('tømmes hvis du bytter.','will be cleared if you switch.','با تغییر ماشین خالی می‌شود.')}</p>
@@ -206,7 +206,7 @@ function shop(){
     ${button('keeptruck',t('Behold kurven','Keep my basket','حفظ سبد خرید'),'addmore')}`,'sheetbody')
  }
  if($('#orbit'))$('#orbit').hidden=true
- updateBasket()
+ updateBasket(false)
  if(from){
   scrollTo({top:from.y||0,behavior:'instant'})
   if(from.basket)cartView()
@@ -217,9 +217,11 @@ const calcUnit=(p,i)=>p.price+(i.extras||[]).reduce((sum,j)=>sum+(p.extras?.[j]?
 const total=()=>cart.reduce((n,i)=>n+i.unit*i.qty,0)
 const lineKey=p=>JSON.stringify([p.price,p.title,p.truck,p.omit||[],p.extras||[],p.allergens,p.description,p.vat])
 const blocked=i=>{const p=itemBy(i.id);return !p||p.sold||p.hidden||!listed(i.truck)||p.truck!==i.truck||lineKey(p)!==i.version}
-function updateBasket(){
- if(cart.length&&!cart[0].attempt)cart[0].attempt=uid()
- put('cart',cart)
+function updateBasket(save=true){
+ if(save){
+  if(cart.length&&!cart[0].attempt)cart[0].attempt=uid()
+  put('cart',cart)
+ }
  const b=$('.bagbtn')
  if(b){b.querySelector('span').textContent=units();b.setAttribute('aria-label',basketLabel()+' · '+units())}
  const q=$('#quickbag')
@@ -311,17 +313,18 @@ function dishPage(id){
  $('#dishname').focus({preventScroll:true})
  f.onchange=()=>{
   const current=itemBy(id)
-  const stale=!current||current.sold||current.hidden||!listed(p.truck)||!canBrowse(p.truck)||lineKey(current)!==version
+  const moved=!!i&&cart[index]!==i
+  const stale=moved||!current||current.sold||current.hidden||!listed(p.truck)||!canBrowse(p.truck)||lineKey(current)!==version
   save.disabled=saving||stale
   minus.disabled=qty===1;plus.disabled=qty===999
   save.querySelector('span').textContent=money(readChoices(f,p,qty).unit*qty)
-  f.querySelector('.dishalert').innerHTML=stale?`${current?.sold?sold():t('Menyen er endret','The menu changed','منو تغییر کرد')} <a href="#menu-${p.truck}">${menuLabel()}</a>`:''
+  f.querySelector('.dishalert').innerHTML=stale?`${moved?t('Kurven er endret','Basket changed','سبد تغییر کرد'):current?.sold?sold():t('Menyen er endret','The menu changed','منو تغییر کرد')} <a href="#menu-${p.truck}">${menuLabel()}</a>`:''
  }
  f.onchange()
  f.onsubmit=e=>{
   e.preventDefault()
   f.onchange()
-  if(save.disabled)return
+  if(save.disabled||!canEditBasket())return
   const item=readChoices(f,p,qty)
   if(cart.length&&item.truck!==cart[0].truck){
     replacing=item
@@ -347,6 +350,7 @@ function cartRows(editable){
  ${editable?`<div class="row">${button('editline:'+k,ic('edit',16)+t('Endre','Edit','ویرایش'),'modify')}${iconBtn('removeitem:'+k,'trash',t('Fjern','Remove','حذف')+' '+i.title)}${stepper('less:'+k,i.qty,'more:'+k)}</div>`:''}</div>`).join('')
 }
 function cartView(){
+ if(!canEditBasket())return
  const id=cart[0]?.truck
  const locked=cart.some(blocked)
  modal(`<h3>${basketLabel()}</h3>${!id?`<p>${t('Kurven er tom','Your basket is empty','سبد خرید شما خالی است')}</p><a class="maincta" href="#market">${menuLabel()} ${ic('arrow')}</a>`:
@@ -357,6 +361,57 @@ function cartView(){
 }
 
 let stripeClient,stripeUI,stripeField,submitting=false
+// A menu redraw must never write an old basket over an order completed in a
+// different tab. The attempt is shared until a deliberate basket edit.
+function syncGuest(){
+ const saved=get('cart',cart),next=get('pending',null),latest=get('receipt',null)
+ const changed=Array.isArray(saved)&&JSON.stringify(saved)!==JSON.stringify(cart)
+ const previous=pending?.token,different=next?.token!==previous
+ if(changed)cart=saved
+ pending=next
+ if(active!=='order')receipt=latest
+ if(active==='checkout'&&(changed||different)){
+   if(previous&&!next&&latest?.token===previous)return go('order')
+   return route(true)
+ }
+ if(active!=='shop')return
+ if(changed||different){
+   updateBasket(false)
+   const form=$('#buildmeal')
+   if(form)form.onchange?.()
+   if($('.basketpanel')&&sheet.open){
+     if(next)close()
+     else cartView()
+   }
+ }
+ const container=$('.signature')||($('#quickbag')?app:null)
+ if(container){
+   $('.progresslink')?.remove()
+   container.insertAdjacentHTML('beforeend',resumeLink())
+ }
+}
+let guestEvent
+function queueGuestSync(){
+ clearTimeout(guestEvent)
+ guestEvent=setTimeout(()=>{if(!submitting)syncGuest();else queueGuestSync()},70)
+}
+window.addEventListener('storage',e=>{
+ if(['coco.cart','coco.pending','coco.receipt'].includes(e.key))queueGuestSync()
+})
+window.addEventListener('pageshow',e=>{if(e.persisted)queueGuestSync()})
+function canEditBasket(){
+ if(get('pending',null)){
+   pending=get('pending',null)
+   close();go('checkout')
+   return false
+ }
+ if(JSON.stringify(get('cart',cart))!==JSON.stringify(cart)){
+   syncGuest()
+   say(t('Kurven ble endret i en annen fane. Sjekk den igjen.','The basket changed in another tab. Check it again.','سبد در برگهٔ دیگری عوض شد. دوباره بررسی کنید.'))
+   return false
+ }
+ return true
+}
 const checkoutTitle=()=>t('Betaling','Payment','پرداخت')
 const checkText=()=>t('Vi sjekker betalingen. Ikke betal på nytt.','Checking payment. Please do not pay again.','پرداخت در حال بررسی است. دوباره پرداخت نکنید.')
 const unavailableText=()=>t('Nettbestilling er stengt. Bestill ved vognen.','Online ordering is closed. Order at the truck.','سفارش آنلاین بسته است. حضوری سفارش دهید.')
@@ -380,7 +435,12 @@ function paymentError(e){
  if(['changed','unavailable','closed','phone'].includes(e.message))return t('Sjekk menyen og tilgjengeligheten på nytt.','Review the latest menu and availability.','منو و موجودی را دوباره بررسی کنید.')
  return errorMsg()
 }
-const setPending=p=>{pending=p;return put('pending',p)}
+const setPending=p=>{
+ const saved=get('pending',null)
+ if(saved&&saved.token!==(p||pending)?.token){queueGuestSync();return false}
+ pending=p
+ return put('pending',p)
+}
 function stripeSDK(){
  if(window.Stripe)return Promise.resolve()
  return new Promise((resolve,reject)=>{
@@ -426,7 +486,7 @@ async function checkoutView(){
  f.onsubmit=async e=>{
   e.preventDefault()
   if(submitting||pending)return
-  if(get('pending',null)||JSON.stringify(get('cart',[]))!==JSON.stringify(cart)){
+  if(get('pending',null)||JSON.stringify(get('cart',[]))!==bag||bag!==JSON.stringify(cart)){
     cart=get('cart',[]);return route()
   }
   const btn=f.querySelector('.paybtn')
@@ -439,7 +499,7 @@ async function checkoutView(){
     }
     submitting=true;btn.disabled=true
     const r=await rpc('checkout',data)
-    if(active==='checkout')await renderPayment(r)
+    if(active==='checkout'&&pending?.token===data.token)await renderPayment(r,data.token)
   }catch(e){
     if(['changed','closed','name','phone','consent','vat','unavailable','invalid'].includes(e.message))setPending(null)
     if(pending)pendingUI()
@@ -455,11 +515,13 @@ async function settle(){
  if(!pending||active!=='checkout')return
  stripeField?.destroy();stripeField=null
  pendingUI()
- try{await renderPayment(await rpc('resume',{token:pending.token}))}
- catch(e){if(e.message==='invalid'){setPending(null);return route()}pendingUI()}
+ const token=pending.token
+ try{await renderPayment(await rpc('resume',{token}),token)}
+ catch(e){if(token!==pending?.token||active!=='checkout')return;if(e.message==='invalid'){setPending(null);return route()}pendingUI()}
 }
-async function renderPayment(r){
- if(!pending||active!=='checkout')return
+async function renderPayment(r,token){
+ if(!pending||active!=='checkout'||token!==pending.token)return
+ if(get('pending',null)?.token!==token){queueGuestSync();return}
  const box=$('#paymentbody')
  if(r.state==='paid'){
    receipt={token:pending.token};put('receipt',receipt)
@@ -473,7 +535,7 @@ async function renderPayment(r){
  }
  if(!r.secret||!service.pk){pendingUI();return}
  await stripeSDK()
- if(!box.isConnected||!pending)return
+ if(!box.isConnected||pending?.token!==token)return
  box.innerHTML=`<form id="stripeform"><div id="card"></div><div role="alert" class="err"></div>
    <button disabled class="paybtn wide">${t('Betal','Pay','پرداخت')} ${money(pending.cents/100)}</button>
    ${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}</form>`
@@ -487,7 +549,8 @@ async function renderPayment(r){
  shutScene=()=>stripeField?.destroy()
  f.onsubmit=async e=>{
    e.preventDefault()
-   if(submitting||!pending)return
+   if(submitting||pending?.token!==token)return
+   if(get('pending',null)?.token!==token){queueGuestSync();return}
    submitting=true;btn.disabled=true
    try{
      const {error}=await stripeClient.confirmPayment({elements:stripeUI,redirect:'if_required',confirmParams:{return_url:siteBase()+'?payment=return#checkout'}})
@@ -523,10 +586,10 @@ async function track(){
  ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></section>`
  if(ready)navigator.vibrate?.([120,90,120])
 }
-const changeCount=(v,n)=>{cart[v].qty=Math.min(999,cart[v].qty+n);cart=cart.filter(i=>i.qty);if(cart[0])cart[0].attempt=uid();updateBasket();cartView()}
+const changeCount=(v,n)=>{if(!canEditBasket()||!cart[v])return;cart[v].qty=Math.min(999,cart[v].qty+n);cart=cart.filter(i=>i.qty);if(cart[0])cart[0].attempt=uid();updateBasket();cartView()}
 const storeActions={
  keeptruck:()=>{close();go('menu-'+cart[0].truck)},
- switchtruck:id=>{if(!canBrowse(id)||pending)return go(pending?'checkout':'market');cart=[];close();updateBasket()},
+ switchtruck:id=>{if(!canEditBasket())return;if(!canBrowse(id)||pending)return go(pending?'checkout':'market');cart=[];close();updateBasket()},
  category:(v,x,b)=>{
    for(const h of $$('.category'))h.setAttribute('aria-pressed',String(h===b))
    for(const item of $$('.buyline'))item.hidden=!!b.dataset.name&&item.dataset.category!==b.dataset.name
@@ -543,11 +606,12 @@ const storeActions={
  dishback:()=>leaveDish(document.body.dataset.view.slice(5)),
  quantity:n=>{qty=Math.max(1,Math.min(999,qty+Number(n)));$('#buildmeal .stepper strong').textContent=qty;refreshDish()},
  switchbag:()=>{
+  if(!canEditBasket())return
   if(blocked(replacing)){close();refreshDish();return}
   cart=[replacing];updateBasket();leaveDish(replacing.id,true)
  },
  less:v=>changeCount(v,-1),more:v=>changeCount(v,1),pay:()=>{close();go('checkout')},
- resume:settle,abandon:async()=>{if(!pending||submitting)return;await renderPayment(await rpc('cancel',{token:pending.token}))},
+ resume:settle,abandon:async()=>{if(!pending||submitting)return;const token=pending.token;await renderPayment(await rpc('cancel',{token}),token)},
  finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){receipt=null;put('receipt',null)}go('home')},
  noSMS:async(v,x,b)=>{await rpc('noSMS',{token:receipt.token});b.remove()}
 }

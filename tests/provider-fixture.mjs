@@ -44,9 +44,9 @@ export async function providers(options={}){
   return Response.json({sid:'SM'+messages.length})
  }
  const api=await handler({env,stripe,db,send,clock:options.clock,marketTransport:options.marketTransport||(()=>{throw Error('External services must be mocked')}),identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
- const call=(action,p={},staff=false)=>api.respond(new Request(origin+'/api',{method:'POST',
+ const call=(action,p={},staff=false,device='local')=>api.respond(new Request(origin+'/api',{method:'POST',
   headers:{'Content-Type':'application/json',Origin:origin,...(staff?{Authorization:'Bearer '+(staff===true?'operator':staff)}:{})},
-  body:JSON.stringify({action,p})}))
+  body:JSON.stringify({action,p})}),device)
  const command=async(action,p={},staff=false)=>{
   const r=await call(action,p,staff),data=await r.json()
   if(!r.ok)throw Error(data.message)
@@ -54,10 +54,10 @@ export async function providers(options={}){
  }
  const op=(action,p)=>command(action,p,true)
  const {config,rev}=await op('catalog')
- for(const v of config.trucks)v.location='Oslo · '+v.id
+ for(const v of config.trucks)v.location=options.walkthrough?'Oslo · luke 2':'Oslo · '+v.id
  for(const m of config.menu){
-  m.verified=true;m.allergens='Fixture'
-  for(const x of m.extras)x.allergens='Fixture'
+  m.verified=true;m.allergens=options.walkthrough?'Demo · ikke bekreftet':'Fixture'
+  for(const x of m.extras)x.allergens=m.allergens
  }
  const version=await op('config',{config,rev})
  await op('queue',{station:'both'})
