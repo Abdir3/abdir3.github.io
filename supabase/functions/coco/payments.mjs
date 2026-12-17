@@ -2,7 +2,7 @@ import {quote,requireOK as ok,uuid} from './catalog.mjs'
 import {confirmPaid} from './pickup.mjs'
 const key=s=>({idempotencyKey:s})
 const equal=(a,b)=>JSON.stringify(a,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===JSON.stringify(b,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)
-export function payments({db,env,stripe,online,get,store,connected,clock}){
+export function payments({db,env,stripe,online,get,store,connected,clock,windowOpen=()=>true}){
   const expired=o=>clock()-new Date(o.submitted).getTime()>15*60000
   const api=stripe?.paymentIntents
   const valid=(o,pi)=>{
@@ -10,7 +10,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock}){
   }
   async function begin(o){
     if(o.intent||o.state!=='pending')return resume(o)
-    ok(online&&!expired(o),'closed',409)
+    ok(online&&windowOpen()&&!expired(o),'closed',409)
     const pi=await api.create({amount:o.amount,currency:'nok',capture_method:'manual',payment_method_types:['card'],
       metadata:{order_id:o.order_id,truck_id:o.truck}},key('coco-'+o.order_id))
     const [linked]=await db.query("update coco.orders set intent=$2 where token=$1 and state='pending' and (intent is null or intent=$2) returning *",[o.token,pi.id])
@@ -28,7 +28,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock}){
         const {config}=await store(q,true)
         const [row]=await q('select * from coco.orders where token=$1 for update',[token])
         if(row.state!=='pending')return row.state
-        let allowed=online&&!expired(row)&&await connected(q,row.truck)
+        let allowed=online&&windowOpen()&&!expired(row)&&await connected(q,row.truck)
         if(allowed){
           try{const fresh=quote(config,row.snapshot.selection)
             allowed=equal(fresh.items,row.snapshot.items)&&fresh.location===row.snapshot.location&&fresh.truckName===row.snapshot.truckName
@@ -69,7 +69,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock}){
     const pi=await api.retrieve(o.intent)
     valid(o,pi)
     if(['requires_payment_method','requires_confirmation','requires_action'].includes(pi.status)){
-      if(expired(o)||!online)return cancel(o)
+      if(expired(o)||!online||!windowOpen())return cancel(o)
       return {state:'pending',secret:pi.client_secret}
     }
     await reconcile(pi)

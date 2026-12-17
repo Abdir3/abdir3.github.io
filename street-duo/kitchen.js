@@ -27,6 +27,9 @@ const soundText=()=>sound?t('Slå av lyd','Mute','قطع صدا'):t('Slå på ly
 const pauseText=()=>isPaused()?t('Åpne for ordrer','Resume orders','پذیرش سفارش‌ها'):t('Sett på pause','Pause orders','توقف سفارش‌ها');
 const affected=()=>mode==='both'?fleet().map(v=>v.id):[mode],isPaused=()=>affected().length>0&&affected().every(m=>config.pause.includes(m));
 function kbar(){
+ if(site.sandbox)return `<div class="kbar"><div class="flex"><bdi>COCO Taco · TEST</bdi>
+  <span class="connection" id="connection" role="status"></span></div>
+  <div class="ktools">${langSelect()}${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}${iconBtn('home','close',t('Lukk','Close','بستن'),'kbutton')}</div></div>`
  return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO${service.demoOrders?' · DEMO':''}</span>
  ${role==='kitchen'?`<bdi class="kselect">${esc(truckName(mode))}</bdi>`:button('mode','<bdi>'+esc(truckName(mode))+'</bdi>'+ic('down',18),'kselect')}
  <span class="connection" id="connection" role="status"></span></div>
@@ -898,7 +901,7 @@ window.addEventListener('online',()=>{
  poll()
 });
 async function start(){
- chooseLanguage(location.hash.slice(1));await signInCheck();
+ chooseLanguage(location.hash.slice(1));if(!site.sandbox)await signInCheck();
  if(location.search.includes('payment=return'))history.replaceState(null,'',location.pathname+'#checkout')
  await route();lastFetch=Date.now();
  // Keep foreground kitchen and payment updates quick without refetching hidden tabs.

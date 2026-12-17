@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "libphonenumber-js/max": "npm:libphonenumber-js@1.13.18/max"
+  }
+}

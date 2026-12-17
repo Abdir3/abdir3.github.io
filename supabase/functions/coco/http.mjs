@@ -25,7 +25,7 @@ export async function handler(options){
   const now=options.clock||Date.now
   const publicMode=/^pk_(live|test)_[a-zA-Z0-9]+$/.exec(env.STRIPE_PUBLISHABLE_KEY||'')?.[1]
   const privateMode=/^(?:sk|rk)_(live|test)_[a-zA-Z0-9]+$/.exec(env.STRIPE_SECRET_KEY||'')?.[1]
-  // Only the in-process simulator explicitly provides sandbox transports.
+  // Only the in-process simulator and the isolated test entry point opt in to test keys.
   const production=options.allowTestTransport!==true
   const configured=!!(stripe&&publicMode&&publicMode===privateMode&&env.STRIPE_WEBHOOK_SECRET&&env.STRIPE_ACCOUNT&&(!production||publicMode==='live'))
   if(!configured&&(stripe||env.PAYMENTS_ENABLED==='true'))console.warn('COCO Stripe configuration incomplete')

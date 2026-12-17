@@ -3,13 +3,13 @@ import {requireOK as ok,uuid} from './catalog.mjs'
 // One logical job per (paid order, notification kind). Only an explicit
 // non-acceptance can be retried without risking a duplicate handset message.
 const code=o=>'#'+String(o.pickup_num).padStart(3,'0')
-export function messages({db,env,send=fetch,home}){
+export function messages({db,env,send=fetch,home,formatTest}){
   const {TWILIO_ACCOUNT_SID:account,TWILIO_MESSAGING_SERVICE_SID:service,TWILIO_KEY:key,TWILIO_SECRET:secret,TWILIO_AUTH_TOKEN:auth,TWILIO_CALLBACK:url,SMS_SUPPORT:support}=env
   const enabled=!!(home&&account&&service&&key&&secret&&auth&&url&&support&&env.SMS_ENABLED==='true')
   const statusURL=id=>url+'?job='+id
   async function deliver(o){
     const truck=o.snapshot.truckName.replace(/[\r\n]+/g,' ')
-    const text=o.kind==='receipt'
+    const text=formatTest?formatTest(o.kind,code(o),o.token):o.kind==='receipt'
       ?'Takk! Bestilling '+code(o)+' hos '+truck+' er mottatt. Du får SMS når den er klar. Status: '+home+'#receipt-'+o.token
       :code(o)+' er klar for henting hos '+truck+'! '+o.snapshot.location.replace(/[\r\n]+/g,' ')
     let state='unknown',sid=null,reason='no_response',delay=0

@@ -4,3 +4,7 @@ project_id = "coco-food"
 # Guest orders, signed provider callbacks, and Google-authenticated staff share this endpoint.
 # The handler checks the appropriate credential per action.
 verify_jwt = false
+
+[functions.coco-sandbox]
+# Owner login is checked in the function. Provider callbacks have their own signatures.
+verify_jwt = false

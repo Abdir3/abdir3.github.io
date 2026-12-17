@@ -31,6 +31,43 @@ The server checks the current menu, quantities, options and total. Two independe
 
 The demo uses the private `coco_demo.tickets` table with row level security. Staff membership and truck scope apply to every kitchen update. The public board returns only the number, truck, status and demo flag. Demo tickets stay out of sales reports and the SMS outbox. Counter sales are locked during the demo. The queue accepts up to 300 concurrent tickets. Tickets expire after 24 hours and the next new demo submission removes expired records.
 
+## Owner sandbox
+
+Use the [private test screen](https://abdir3.github.io/street-duo/sandbox.html) only for the single approved COCO Taco test. Sign in to [Management](https://abdir3.github.io/street-duo/#manage) with the owner’s Google account in the same browser. The shell is public. Server-side owner authorization protects the controls. Only someone holding the private receipt link can follow that order without a staff account. Use the ordinary truck QR for the public demo.
+
+The `coco-sandbox` function uses a separate private `coco_sandbox` schema in FOODTRUCK. It shares the Supabase project and Google identity service with the main site. Separate tables, pickup numbers, webhook events, message jobs and browser storage keep the test out of the demo queue, real kitchen, sales and analytics. The only shared browser entry is the staff login. The commercial build excludes the sandbox page.
+
+### Connect the sandbox
+
+1. In **Coco Food → Sandbox → [Workbench](https://docs.stripe.com/webhooks)** add one webhook destination. Choose **Your account** and **Snapshot** events. Use this exact endpoint.
+
+   `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco-sandbox/stripe`
+
+   Select `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed` and `charge.updated`. Copy the signing secret for this specific destination directly into the secrets editor.
+
+2. Save the following values in [FOODTRUCK Edge Function Secrets](https://supabase.com/dashboard/project/lkqjzsjpmlqiunhvhgtj/functions/secrets). All names begin with `COCO_TEST_`. Keep secret values out of chat, commits, screenshots and client code.
+
+   | Secret name | Value to store |
+   | --- | --- |
+   | `COCO_TEST_STRIPE_PUBLISHABLE_KEY` | Sandbox publishable key |
+   | `COCO_TEST_STRIPE_SECRET_KEY` | Sandbox server key for the same account |
+   | `COCO_TEST_STRIPE_WEBHOOK_SECRET` | Signing secret for the destination above |
+   | `COCO_TEST_TWILIO_ACCOUNT_SID` | Owning account SID for the real Norwegian Messaging Service |
+   | `COCO_TEST_TWILIO_KEY` | [Twilio API key SID](https://www.twilio.com/docs/iam/api-keys) |
+   | `COCO_TEST_TWILIO_SECRET` | Matching API key secret |
+   | `COCO_TEST_TWILIO_AUTH_TOKEN` | Account Auth Token for [status callback signature verification](https://www.twilio.com/docs/usage/webhooks/webhooks-security) |
+
+   The deployment already has `COCO_TEST_STRIPE_ACCOUNT`, `COCO_TEST_TWILIO_MESSAGING_SERVICE_SID` and `COCO_TEST_RECIPIENT_SHA256`. The recipient restriction is a digest of the single approved E.164 phone number. Twilio gets the callback URL and job identifier from the server with each send. Leave `COCO_TEST_WINDOW_UNTIL` unset during setup. Leave the shop’s `PAYMENTS_ENABLED` and `SMS_ENABLED` off.
+
+3. Refresh the owner screen. **Saved** means the expected fields passed local format checks. **Check connections** reads the [Stripe account](https://docs.stripe.com/api/accounts/retrieve), [webhook settings](https://docs.stripe.com/api/webhook_endpoints/list) and [Norwegian sender assignment](https://www.twilio.com/docs/messaging/api/destination-alphasender-resource). Resolve any mismatch or unknown result before proceeding. A restricted key may lack read access. This check cannot verify a signing secret, handset delivery or the ability to take live payments.
+
+### Run one authorized test
+
+- Immediately before the approved session, the operator can set `COCO_TEST_WINDOW_UNTIL` to a UTC ISO timestamp up to one hour ahead. Remove it when finished. No scheduled runs. The time limit never enables the public checkout.
+- Open the sandbox **Order Mode** first. Keep that tab active on a second screen for the kitchen heartbeat. Use the sandbox **COCO Taco** link on the customer device with the same owner login. Select two Pollo Asado, omit onion and add guacamole to both. Review the **288 kr** total. Only that selection, the approved number and explicit SMS consent are accepted. Use [Stripe’s test card](https://docs.stripe.com/testing) ending in 4242. Real cards and live credentials are outside this test.
+- A signed payment success event releases the kitchen ticket. Check one pickup number, receipt SMS and private status link. Advance through Preparing and Ready, check the pickup text and then mark the order collected. The two messages are real and may incur carrier charges. **Sent** records provider acceptance. **Delivered** requires a signed delivery callback. Check the phone as well.
+- If interrupted, resume the same order. A database constraint blocks a second one, even after cancellation. Never delete the row to bypass that limit. If confirmation stalls, inspect the original Stripe event and its delivery before retrying. If a message is delayed, check the original Twilio job. Never resend blindly. The receipt works independently of SMS.
+
 ## Opening a shift
 
 1. On the phone, use **Mer → Sjekk nettbestilling** (More → Check online ordering). Review the service status separately for each truck. Before opening, check the approved sales host, provider status and staff access.
@@ -106,8 +143,8 @@ Online checkout asks for explicit confirmation of the two order texts when SMS i
 
 ### 4. Validate checkout before launch
 
-1. Use a separate Stripe Sandbox, an isolated database, sandbox keys and the matching sandbox webhook secret. Use [Stripe’s documented test payment methods](https://docs.stripe.com/testing). Keep tests out of the live merchant account and the public demo. The local mock suite checks the application independently of provider connectivity.
-2. In that isolated environment verify the signed success event, one pickup number, the correct kitchen, preparation, collection and refunds. Check retry and reconnect behavior against the same order. Use a simulated messaging provider unless there is separate permission for a specific real recipient and message count.
+1. Use a separate Stripe Sandbox, isolated test data, sandbox keys and the matching sandbox webhook secret. The [one-order owner sandbox](#owner-sandbox) uses a private schema in the existing project. Use [Stripe’s documented test payment methods](https://docs.stripe.com/testing). Keep tests out of the live merchant account and the public demo. The local mock suite checks the application independently of provider connectivity.
+2. Verify the signed success event, one pickup number, the correct kitchen, preparation and collection. Verify refunds separately in an approved non-production environment. The single-order test excludes refunds. Check retry and reconnect behavior against the same order. Use a simulated messaging provider unless there is separate permission for a specific real recipient and message count.
 3. Before commercial operation confirm merchant verification, pricing, allergens, VAT, staff permissions and kitchen readiness. Set `BROWSE_DRAFT_MENU=false` and `DEMO_ORDERS_ENABLED=false` on the approved sales host. Get explicit owner approval for enabling payments and for enabling SMS. Keep unready trucks paused.
 4. Reserve live mode for genuine customer purchases. Monitor settlement, the receipt and order status during service. Reconcile any legitimate refund through owner controls. Keep sales paused if readiness is uncertain.
 
@@ -135,12 +172,13 @@ Use Node 22 or newer, the locked dependencies, Chrome and Playwright WebKit. The
 2. For a separate local demo use `COCO_DEMO_ORDERS=true` with a private local `COCO_DIR` when starting the server. The browser suite starts disposable demo databases automatically. In a second terminal run `npm run check`, `npm test`, `npm run test:rush` and `npm run test:browser`. The stress test uses a local database and simulated transports. It exercises 300 orders and 75 overlapping retries, 500 signed success deliveries, six queues, repeated Ready taps and 600 accepted local message jobs. These numbers do not establish hosted capacity.
 3. For the optional private identity fixture, `npm run check:google` reads `.coco/private/google-staff.env` with `OWNER_EMAIL`, `SUPABASE_URL` and `COCO_PUBLISHABLE_KEY`. It simulates Auth responses. The separate `start:google` profile requires an approved development callback. Leave production's Site URL unchanged.
 4. `npm run review` captures the simulated order #042 and management examples into `.coco/COCO-review.html` and checks both device views offline. `node tests/qr.mjs` regenerates the demonstration signs under `.coco/qr/`. No local URL should be printed.
-5. Run `node tools/history-audit.mjs` with full repository history and all intended files staged. This is a pattern check across reachable objects and the index. Review every finding before pushing. If a real credential is exposed, replace it at its source, including any shared in conversation.
+5. `node --test tests/sandbox.test.mjs` and `node tests/sandbox.mjs` use local provider fixtures. The browser test intercepts all traffic, verifies customer and kitchen screens and opens the SMS receipt as a signed-out guest. No real payment or SMS is submitted.
+6. Run `node tools/history-audit.mjs` with full repository history and all intended files staged. This is a pattern check across reachable objects and the index. Review every finding before pushing. If a real credential is exposed, replace it at its source, including any shared in conversation.
 
 ### Publishing and recovery
 
 - Review staged files and use a fast-forward push to the existing `main` branch. Commit only public site files, server source, tests and documentation. Leave unrelated repository paths intact. Keep `.coco/`, local state, credentials and raw media out of the release. [Environment template](https://github.com/Abdir3/abdir3.github.io/blob/main/.env.example) lists names only.
 - The portable sales build requires the two public addresses described above and exports only allowlisted files. The private operator shortcut, local state and server source stay out. GitHub Pages serves the demo in `street-duo/` directly. Supabase changes have their own release process.
-- For backend changes, check the target project, inspect pending migrations against the remote migration ledger and take a restorable backup before any destructive operation. Apply reviewed pending migrations once. Deploy the `coco` function with the checked-in `supabase/config.toml`. Maintain the per-action authentication checks for the shared public and signed routes. Never embed secrets in deploy commands, browser bundles or source control.
+- For backend changes, check the target project, inspect pending migrations against the remote migration ledger and take a restorable backup before any destructive operation. Apply reviewed pending migrations once. Deploy the `coco` function with the checked-in `supabase/config.toml`. Deploy `coco-sandbox` independently for the private test. Changes to shared modules require review of both entry points. Maintain the per-action authentication checks for the shared public and signed routes. Never embed secrets in deploy commands, browser bundles or source control.
 - Check the deployed files and run `node tests/hosted.mjs --demo` while demo mode is active. The public check visits truck links and checks the film, order review and login page. It blocks order submissions and leaves the demo queue untouched. For a separate shop, set the same two public build addresses and use `node tests/hosted.mjs --shop` to check the deployment. Test actual phones, wallets, SMS delivery, voice and separate staff accounts before advertising service.
 - To stop sales, pause trucks and disable `PAYMENTS_ENABLED`. Retain keys and callbacks for any in-flight authorizations, existing paid orders and refunds. Check outstanding transactions and queue state before any rollback. Revert the affected Pages commit with a new commit, or redeploy the last compatible function. Preserve orders, accounting history and existing data. Never roll the database back by dropping live tables.

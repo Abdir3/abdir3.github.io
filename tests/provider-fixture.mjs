@@ -76,5 +76,5 @@ export async function providers(options={}){
    const sig=createHmac('sha1',valid?env.TWILIO_AUTH_TOKEN:random()).update(signed).digest('base64')
    return api.respond(new Request(callback,{method:'POST',body:new URLSearchParams(data),headers:{'x-twilio-signature':sig}}))
  }
- return {call,command,op,event,status,version,latest,intents,db,messages,responses,work:api.work,close:()=>pg.close()}
+ return {call,command,op,event,status,version,latest,intents,db,stripe,send,messages,responses,work:api.work,close:()=>pg.close()}
 }

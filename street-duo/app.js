@@ -4,7 +4,8 @@ const site=window.COCO_SITE,endpoint=site.supabase
 let apikey=site.publishable
 const loopback=site.api==='/api'&&location.protocol==='http:'
 const storageFor=k=>k==='session'&&loopback&&endpoint?sessionStorage:localStorage
-const get=(k,f)=>{try{return JSON.parse(storageFor(k).getItem('coco.'+k))??f}catch{return f}},put=(k,v)=>{try{storageFor(k).setItem('coco.'+k,JSON.stringify(v));return true}catch{return false}},uid=()=>crypto.randomUUID();
+const storageKey=k=>(site.sandbox&&k!=='session'?'coco.test.':'coco.')+k
+const get=(k,f)=>{try{return JSON.parse(storageFor(k).getItem(storageKey(k)))??f}catch{return f}},put=(k,v)=>{try{storageFor(k).setItem(storageKey(k),JSON.stringify(v));return true}catch{return false}},uid=()=>crypto.randomUUID();
 const esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 let lang=get('lang','nb'), device=get('device',uid()), cart=get('cart',[]),receipt=get('receipt',null),session=get('session',null);
 put('device',device);
@@ -118,7 +119,7 @@ function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('clo
 const close=()=>{sheet.close();sheet.innerHTML=''};
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
- const staff=action==='catalog'?['manage','kitchen'].includes(active):['importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
+ const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
  if(staff&&!isLocal&&session&&session.expires_at*1000<Date.now()+45000){
   const previous=session
   refreshing??=auth('token?grant_type=refresh_token',{refresh_token:previous.refresh_token})
@@ -128,11 +129,11 @@ async function rpc(action,p={}){
   await refreshing
  }
  const current=session
- const res=await fetch(site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(['marketSearch','letterDraft'].includes(action)?52000:action==='letterSend'?22000:15000)})
+ const res=await fetch(site.sandbox&&action==='client'?site.authApi:site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(['marketSearch','letterDraft'].includes(action)?52000:action==='letterSend'?22000:15000)})
  const body=await res.json()
  if(staff&&current!==session)throw Error('session')
  if(!res.ok){
-   if(staff&&(res.status===401||res.status===403)){
+   if(!site.sandbox&&staff&&(res.status===401||res.status===403)){
     const hadSession=!!session;setSession(null)
     if(hadSession&&action==='catalog')return rpc('catalog',{})
     if(['manage','kitchen'].includes(active)){close();exitFocus();if(active==='kitchen')go('manage');else login()}
@@ -167,6 +168,7 @@ let catalogUpdatedAt=0
 async function catalog(){
  const staff=['manage','kitchen'].includes(active),run=viewKey
  const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
+ if(site.sandbox&&(!d.sandbox||d.online&&!/^pk_test_/.test(d.pk||'')))throw Error('mode')
  if(run!==viewKey)return false
  // A preview copy must never open checkout for a different deployment.
  if(!loopback&&site.publicUrl&&d.online&&(d.salesSite!==site.publicUrl||siteBase()!==site.publicUrl)){
@@ -361,6 +363,7 @@ async function route(stay=false){
  if(['booking','book'].includes(hash)){history.replaceState(null,'','#home');hash='home';stay='book'}
  if(listed(hash))hash='menu-'+hash
  chooseLanguage(hash)
+ if(site.sandbox&&(!sandboxActions.has(hash)||!session&&hash!=='order'))return sandboxConsole()
  if(!['kitchen','display'].includes(hash))exitFocus()
  const staff=['manage','kitchen','display'].includes(hash)
  active=staff||['order','checkout'].includes(hash)?hash:'shop'
@@ -412,6 +415,7 @@ async function route(stay=false){
  }catch(e){
   if(run!==viewKey)return
   online=false
+  if(site.sandbox)return sandboxConsole(e.message!=='session'&&e.message!=='denied')
   app.innerHTML=`<div class="receipt">${logo()}<p>${t('Kunne ikke hente informasjon.','Could not load this page.','دریافت اطلاعات ممکن نشد.')}</p>${button('retry',t('Prøv igjen','Retry','دوباره تلاش کنید'),'btn dark')}<a class="textlink" href="#home">${t('Hjem','Home','خانه')}</a></div>`
  }
 }

@@ -97,6 +97,12 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
    assert.ok(p.url().includes('#menu-'))
    await snap('saved')
   }
+  if(!sales){
+   await p.goto(url+'sandbox.html?verify='+stamp,{waitUntil:'domcontentloaded'})
+   await p.waitForSelector('#trial-stage p')
+   assert.equal(await p.locator('#stripeform,.trial-state,#trial-check,.trial .paybtn').count(),0)
+   await snap('sandbox-locked')
+  }
   assert.deepEqual(errors,[])
   console.log('PASS',name,preview?'staged frontend + hosted COCO':sales?'configured shop + hosted COCO':'GitHub Pages + hosted COCO','direct menus, shared QR, login, film, order CTA')
  }finally{await b.close()}

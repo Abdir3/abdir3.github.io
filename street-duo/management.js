@@ -17,7 +17,7 @@ function login(){
  ${googleReady?button('google',t('Logg inn med Google','Sign in with Google','ورود با گوگل')+ic('next',20),'btn dark full'):`<p>${t('Google-innlogging er ikke aktivert ennå.','Google sign-in is not connected yet.','ورود با گوگل هنوز فعال نیست.')}</p>`}
  <a class="textlink" href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a></div></div></div>`
 }
-const siteBase=()=>location.origin+location.pathname.replace(/\/index\.html$/,'/').replace(/\/?$/,'/');
+const siteBase=()=>site.sandbox?location.origin+location.pathname:location.origin+location.pathname.replace(/\/index\.html$/,'/').replace(/\/?$/,'/');
 async function pkce(){
  const verifier=uid()+uid()
  sessionStorage.setItem('coco.pkce',JSON.stringify({verifier,at:Date.now()}))

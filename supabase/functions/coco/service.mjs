@@ -21,11 +21,14 @@ export function ticket(o){
   return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:o.stage,...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
     created:stamp(o.paid),ready:stamp(o.ready),currency:'NOK',name:o.guest,channel:o.channel,refunded:o.refunded/100}
 }
-export function service({db,env,stripe,send,identity,marketTransport,clock=()=>Date.now()}){
+export function service({db,env,stripe,send,identity,marketTransport,clock=()=>Date.now(),testProfile}){
   const one=async (sql,params=[])=>(await db.query(sql,params))[0]
   const get=async token=>{ok(uuid(token));return one('select * from coco.orders where token=$1',[token])}
   const owner=(env.OWNER_EMAIL||'').trim().toLowerCase()
-  const address=shopAddress(env)
+  // Only the isolated test function supplies a profile. It never accepts
+  // live keys, and the public sales-host check remains unchanged.
+  if(testProfile)ok(testProfile.isolated===true&&(!stripe||/^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY)&&/^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY)),'mode')
+  const address=testProfile?.home||shopAddress(env)
   const online=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
   const demo=env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   const demoOrders=demo&&env.DEMO_ORDERS_ENABLED==='true'
@@ -55,12 +58,12 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   async function connected(q,id){
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
   }
-  const sms=messages({db,env,send,home:address})
+  const sms=messages({db,env,send,home:address,formatTest:testProfile?.formatMessage})
   const research=markets({db,env,store,request:marketTransport})
-  const pay=payments({db,env,stripe,online,get,store,connected,clock})
+  const pay=payments({db,env,stripe,online,get,store,connected,clock,windowOpen:testProfile?.open})
   async function init(){
     // Bind serialized JSON as text so Postgres.js does not stringify it again.
-    await db.query('insert into coco.store(config) values ($1::text::jsonb) on conflict do nothing',[JSON.stringify(initial)])
+    await db.query('insert into coco.store(config) values ($1::text::jsonb) on conflict do nothing',[JSON.stringify(testProfile?.menu||initial)])
   }
   async function submit(p,channel,actor){
     const counter=channel!=='stripe'
@@ -74,6 +77,10 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       const {config,rev}=await store(q,true)
       const [prior]=await q('select * from coco.orders where token=$1',[p.token])
       if(prior){ok(prior.channel===channel&&prior.truck===p.truck&&prior.amount===p.cents,'changed',409);return prior}
+      if(testProfile){
+        ok(!counter&&testProfile.open(),'closed',409)
+        ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)
+      }
       ok(rev===p.rev,'changed',409)
       if(!counter)ok(online&&await connected(q,p.truck),'closed',409)
       const snapshot=quote(config,p,counter)
