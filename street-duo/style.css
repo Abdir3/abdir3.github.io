@@ -305,6 +305,7 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .kselect{overflow-wrap:anywhere}
 .qr>*{min-width:0}
 .qr .textlink{display:block;overflow-wrap:anywhere;margin-block:16px}
+.qr-note{font-size:.95rem;line-height:1.4;border-inline-start:4px solid #ffcf27;padding-inline-start:10px;margin:12px 0 18px}
 .qr-actions{display:flex;flex-wrap:wrap;gap:8px}
 .qr-actions .btn{min-width:74px;min-height:48px;padding-inline:15px}
 .qr-actions a:not([href]){opacity:.4;pointer-events:none}

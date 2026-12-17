@@ -25,7 +25,8 @@ export async function handler(options){
   const now=options.clock||Date.now
   const publicMode=/^pk_(live|test)_[a-zA-Z0-9]+$/.exec(env.STRIPE_PUBLISHABLE_KEY||'')?.[1]
   const privateMode=/^(?:sk|rk)_(live|test)_[a-zA-Z0-9]+$/.exec(env.STRIPE_SECRET_KEY||'')?.[1]
-  const production=(env.SITE_ORIGIN||'').replace(/\/$/,'')==='https://abdir3.github.io'
+  // Only the in-process simulator explicitly provides sandbox transports.
+  const production=options.allowTestTransport!==true
   const configured=!!(stripe&&publicMode&&publicMode===privateMode&&env.STRIPE_WEBHOOK_SECRET&&env.STRIPE_ACCOUNT&&(!production||publicMode==='live'))
   if(!configured&&(stripe||env.PAYMENTS_ENABLED==='true'))console.warn('COCO Stripe configuration incomplete')
   async function verifyMerchant(){

@@ -3,25 +3,28 @@
 import assert from 'node:assert/strict'
 import {chromium,webkit,devices} from 'playwright-core'
 import {providers} from './provider-fixture.mjs'
+import {buildShop,checkSign,folder,api} from './shop-build.mjs'
 import {mkdir} from 'node:fs/promises'
 
 const walkthrough=process.argv.includes('--walkthrough')
 const expectedTicket=walkthrough?'#042':'#001'
 if(walkthrough)await mkdir('.coco/walk',{recursive:true})
 
-const origin='https://coco.invalid',base=origin+'/street-duo/'
+const origin='https://coco.invalid'
 const tap=(p,id)=>p.locator('[data-do="'+id+'"]:visible').first().click()
 const script=`window.Stripe=()=>({
  elements:()=>({create:(type,o)=>{
   if(type!=='payment'||o.wallets.applePay!=='auto'||o.wallets.googlePay!=='auto')throw Error('Wallet settings')
   return {mount(){},on(e,f){if(e==='ready')f()},destroy(){}}
  }}),
- confirmPayment:async()=>await (await fetch('/fixture',{method:'POST'})).json()
+ confirmPayment:async options=>await (await fetch('/fixture',{method:'POST',body:options.confirmParams.return_url})).json()
 })`
 for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{channel:'chrome'}]]){
+ const base=origin+(engine===webkit?'/street-duo/':'/')
+ const htmlHeaders=await buildShop(base)
  const browser=await engine.launch({headless:true,...opts})
  const pickupText={nb:'Vis nummeret ditt i henteluken.',en:'Show your number at the pickup window.',fa:'شماره سفارش را در محل تحویل نشان دهید.'}
- const backend=await providers({walkthrough,pickupText})
+ const backend=await providers({walkthrough,pickupText,env:{PUBLIC_SITE_URL:base}})
  const shot=async (page,name)=>{
    if(!walkthrough)return
    await page.evaluate(()=>document.fonts.ready)
@@ -42,26 +45,29 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    await ctx.route('**/*',async route=>{
      const req=route.request(),url=new URL(req.url())
      if(url.hostname==='js.stripe.com')return route.fulfill({contentType:'application/javascript',body:script})
+     if(url.href===api){
+       const headers={'access-control-allow-origin':origin,'access-control-allow-headers':'content-type, authorization','access-control-allow-methods':'POST, OPTIONS'}
+       if(req.method()==='OPTIONS')return route.fulfill({headers,status:204})
+       const {action,p}=req.postDataJSON()
+       requests.push([staff||'guest',action])
+       const result=await backend.call(action,p,req.headers().authorization?.slice(7))
+       const json=await result.json()
+       if(!result.ok)errors.push(action+' '+result.status+' '+json.message)
+       return route.fulfill({status:result.status,headers,json})
+     }
      if(url.origin!==origin)return route.abort()
      if(url.pathname==='/fixture'){
+       assert.equal(req.postData(),base+'?payment=return#checkout')
        if(decline){decline=false;return route.fulfill({json:{error:{message:'Kortet ble avvist'}}})}
        const pi=backend.latest()
        pi.status='requires_capture'
        assert.equal((await backend.event('amount_capturable_updated')).status,200)
        return route.fulfill({json:{}})
      }
-     if(url.pathname==='/api'){
-       const {action,p}=req.postDataJSON()
-       requests.push([staff||'guest',action])
-       const result=await backend.call(action,p,req.headers().authorization?.slice(7))
-       const json=await result.json()
-       if(!result.ok)errors.push(action+' '+result.status+' '+json.message)
-       return route.fulfill({status:result.status,json})
-     }
-     const file=url.pathname.slice('/street-duo/'.length)||'index.html'
-     if(file==='site.js')return route.fulfill({contentType:'application/javascript',body:"window.COCO_SITE={api:'/api'}"})
+     if(!url.href.startsWith(base))return route.abort()
+     const file=url.pathname.slice(new URL(base).pathname.length)||'index.html'
      if(/^(?:index\.html|[a-z-]+\.(?:js|css)|assets\/[\w.-]+)$/.test(file))
-       return route.fulfill({path:'street-duo/'+file})
+       return route.fulfill({path:folder+file,headers:file==='index.html'?htmlHeaders:{}})
      return route.abort()
    })
    return page
@@ -69,6 +75,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
  try{
    for(const truck of ['taco','crepe'])await backend.op('staff',{email:truck+'@example.invalid',truck,role:'kitchen'})
    if(walkthrough)await backend.db.query(`insert into coco.pickup_counters(truck,day,last_num) values('taco',(now() at time zone 'Europe/Oslo')::date,41)`)
+   await checkSign(await phone('operator'),base)
    const a=await phone('taco'),b=await phone('crepe'),p=await phone()
    await a.goto(base+'#kitchen');await b.goto(base+'#kitchen')
    await a.waitForSelector('.lanes');await b.waitForSelector('.lanes')
@@ -157,8 +164,8 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    const offlineReceipt=await p.evaluate(()=>JSON.parse(localStorage.getItem('coco.receipt')))
    assert.equal(offlineReceipt.point.truck,'COCO Taco')
    assert.doesNotMatch(JSON.stringify(offlineReceipt),/Nora|lime|Guacamole|Pollo|\+4790000000/)
-   const dropStatus=r=>r.request().postDataJSON()?.action==='track'?r.abort():r.fallback()
-   await p.route('**/api',dropStatus)
+   const dropStatus=r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='track'?r.abort():r.fallback()
+   await p.route(api,dropStatus)
    await p.reload()
    await p.waitForSelector('#pickup-gap .tickethead')
    assert.match(await p.innerText('#pickup-gap'),/Lagret hentenummer/i)
@@ -167,11 +174,11 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    await shot(p,'saved-number')
    // Test the manual retry while the link is still down, then restore it.
    // A successful background poll legitimately removes the retry button.
-   const retry=p.waitForRequest(r=>r.url().endsWith('/api')&&r.postDataJSON()?.action==='track')
+   const retry=p.waitForRequest(r=>r.url()===api&&r.method()==='POST'&&r.postDataJSON()?.action==='track')
    await tap(p,'refreshTicket')
    await retry
    await p.waitForSelector('#pickup-gap [data-do=refreshTicket]:enabled')
-   await p.unroute('**/api',dropStatus)
+   await p.unroute(api,dropStatus)
    await p.evaluate(()=>window.dispatchEvent(new Event('online')))
    await p.waitForSelector('.ordersteps')
    assert.equal(await p.locator('#pickup-gap').count(),0)
@@ -192,6 +199,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    assert.equal(await b.locator('.nextstage').count(),0)
    assert.equal(backend.messages.length,1)
    const link=backend.messages[0].Body.match(/#receipt-[0-9a-f-]+/)[0]
+   assert.ok(backend.messages[0].Body.endsWith(base+link))
    const other=await phone();await other.goto(base+link)
    await other.waitForSelector('.orderpaper')
    for(const device of [p,other])assert.equal(await device.innerText('.pickup-note'),pickupText.nb)
@@ -235,7 +243,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    assert.equal(await p.innerText('.bagbtn span'),'0')
    for(const screen of [p,a,b,other])assert.equal(await screen.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
    assert.deepEqual(errors,[])
-   console.log('PASS',model,walkthrough?'#042 two tacos + wall + collection':'multi-item','+ two tabs + cancel + decline + retry + reload + offline pickup + signed event + kitchen separation + private link + ready SMS')
+   console.log('PASS',model,'shop at',new URL(base).pathname,walkthrough?'#042 two tacos + wall + collection':'multi-item','+ two tabs + cancel + decline + retry + reload + offline pickup + signed event + kitchen separation + private link + ready SMS')
  }catch(e){console.error(model,errors,requests.slice(-7));throw e}
  finally{await browser.close();await backend.close()}
 }

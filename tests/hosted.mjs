@@ -3,9 +3,14 @@ import {chromium,devices,webkit} from 'playwright-core'
 import {fileURLToPath} from 'node:url'
 import {mkdir} from 'node:fs/promises'
 import assert from 'node:assert/strict'
+import {shopAddress} from '../supabase/functions/coco/site.mjs'
 
-const url='https://abdir3.github.io/street-duo/'
-const api='https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco'
+const sales=process.argv.includes('--shop')
+const url=sales?shopAddress({PUBLIC_SITE_URL:process.env.PUBLIC_SITE_URL,SITE_ORIGIN:new URL(process.env.PUBLIC_SITE_URL).origin}):'https://abdir3.github.io/street-duo/'
+assert.ok(url,'Check PUBLIC_SITE_URL')
+const project=sales?process.env.PUBLIC_SUPABASE_URL:'https://lkqjzsjpmlqiunhvhgtj.supabase.co'
+assert.match(project,/^https:\/\/[a-z0-9]+\.supabase\.co$/)
+const api=project+'/functions/v1/coco'
 const preview=process.argv.includes('--preview')
 const stamp=Date.now()
 const dir='.coco/hosted/'
@@ -16,6 +21,7 @@ assert.equal(catalog.status,200)
 assert.equal(catalog.headers.get('access-control-allow-origin'),new URL(url).origin)
 const data=await catalog.json()
 assert.equal(!!data.role,false)
+if(sales)assert.equal(data.salesSite,url)
 if(process.argv.includes('--demo')){
  assert.ok(data.demo&&!data.online&&!data.sms)
  assert.deepEqual(data.selling,[])
@@ -37,7 +43,7 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
       errors.push('Unexpected action')
     }
     if(req.method()==='GET'&&u.href.startsWith(url)){
-      const file=u.pathname.slice('/street-duo/'.length)||'index.html'
+      const file=u.pathname.slice(new URL(url).pathname.length)||'index.html'
       if(file.endsWith('.mp4'))media.push(file)
       if(!preview)return route.continue()
       if(/^(?:[a-z-]+\.(?:html|js|css)|assets\/[\w.-]+)$/.test(file))return route.fulfill({path:fileURLToPath(new URL('../street-duo/'+file,import.meta.url))})
@@ -72,6 +78,6 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
   assert.ok(media.every(f=>f==='assets/rhythm-tall.mp4'))
   await p.click('.maincta');await p.waitForSelector('.markettruck')
   assert.deepEqual(errors,[])
-  console.log('PASS',name,preview?'staged frontend + hosted COCO':'GitHub Pages + hosted COCO','direct menus, shared QR, login, film, order CTA')
+  console.log('PASS',name,preview?'staged frontend + hosted COCO':sales?'configured shop + hosted COCO':'GitHub Pages + hosted COCO','direct menus, shared QR, login, film, order CTA')
  }finally{await b.close()}
 }

@@ -2,7 +2,9 @@
 
 ## Release status · 17 December 2026
 
-The public demo, film, permanent QR routes, booking form, management interface and Supabase backend are deployed. Online sales and SMS remain closed. See the [release guide](COCO.md) for instructions to build the device walkthrough, actual production checks, activation steps, provider settings and recovery procedure.
+The public demo, film, stable QR routes, booking form, management interface and Supabase backend are deployed. Online sales and SMS remain closed. See the [release guide](COCO.md) for instructions to build the device walkthrough, actual production checks, activation steps, provider settings and recovery procedure.
+
+[GitHub Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) rule out a transactional shop on Pages. A separate static storefront build now ties checkout, QR and SMS URLs to the approved sales address. Keep the current signs for demonstrations until a sales host is selected and verified.
 
 ## Phase 0 audit · before implementation
 

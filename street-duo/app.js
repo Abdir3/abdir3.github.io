@@ -158,6 +158,10 @@ async function catalog(){
  const staff=['manage','kitchen'].includes(active),run=viewKey
  const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
  if(run!==viewKey)return false
+ // A preview copy must never open checkout for a different deployment.
+ if(!loopback&&site.publicUrl&&d.online&&(d.salesSite!==site.publicUrl||siteBase()!==site.publicUrl)){
+   d.selling=[];d.online=false;d.pk=null
+ }
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
  const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online
  if(d.rev<rev&&!d.config)return false

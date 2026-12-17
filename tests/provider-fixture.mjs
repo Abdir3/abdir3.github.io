@@ -9,7 +9,7 @@ import {handler} from '../supabase/functions/coco/http.mjs'
 export async function providers(options={}){
  const origin=options.env?.SITE_ORIGIN||'https://coco.invalid'
  const random=()=>randomBytes(24).toString('hex')
- const env={OWNER_EMAIL:'owner@example.invalid',SITE_ORIGIN:origin,PAYMENTS_ENABLED:'true',SMS_ENABLED:'true',
+ const env={OWNER_EMAIL:'owner@example.invalid',SITE_ORIGIN:origin,PUBLIC_SITE_URL:origin+'/street-duo/',PAYMENTS_ENABLED:'true',SMS_ENABLED:'true',
   STRIPE_ACCOUNT:'merchant_fixture',STRIPE_SECRET_KEY:'sk_test_'+random(),STRIPE_PUBLISHABLE_KEY:'pk_test_'+random(),STRIPE_WEBHOOK_SECRET:random(),
   TWILIO_KEY:random(),TWILIO_SECRET:random(),TWILIO_AUTH_TOKEN:random(),TWILIO_ACCOUNT_SID:'fixture',
   TWILIO_MESSAGING_SERVICE_SID:'fixture',TWILIO_CALLBACK:origin+'/api/twilio',SMS_SUPPORT:'support.invalid',...options.env}
@@ -43,7 +43,7 @@ export async function providers(options={}){
   if(responses.length)return responses.shift()()
   return Response.json({sid:'SM'+messages.length})
  }
- const api=await handler({env,stripe,db,send,clock:options.clock,marketTransport:options.marketTransport||(()=>{throw Error('External services must be mocked')}),identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
+ const api=await handler({env,stripe,db,send,allowTestTransport:options.testTransport!==false,clock:options.clock,marketTransport:options.marketTransport||(()=>{throw Error('External services must be mocked')}),identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
  const call=(action,p={},staff=false,device='local')=>api.respond(new Request(origin+'/api',{method:'POST',
   headers:{'Content-Type':'application/json',Origin:origin,...(staff?{Authorization:'Bearer '+(staff===true?'operator':staff)}:{})},
   body:JSON.stringify({action,p})}),device)

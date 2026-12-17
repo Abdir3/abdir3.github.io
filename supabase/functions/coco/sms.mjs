@@ -3,11 +3,10 @@ import {requireOK as ok,uuid} from './catalog.mjs'
 // One logical job per (paid order, notification kind). Only an explicit
 // non-acceptance can be retried without risking a duplicate handset message.
 const code=o=>'#'+String(o.pickup_num).padStart(3,'0')
-export function messages({db,env,send=fetch}){
+export function messages({db,env,send=fetch,home}){
   const {TWILIO_ACCOUNT_SID:account,TWILIO_MESSAGING_SERVICE_SID:service,TWILIO_KEY:key,TWILIO_SECRET:secret,TWILIO_AUTH_TOKEN:auth,TWILIO_CALLBACK:url,SMS_SUPPORT:support}=env
-  const enabled=!!(account&&service&&key&&secret&&auth&&url&&support&&env.SMS_ENABLED==='true')
+  const enabled=!!(home&&account&&service&&key&&secret&&auth&&url&&support&&env.SMS_ENABLED==='true')
   const statusURL=id=>url+'?job='+id
-  const home='https://abdir3.github.io/street-duo/'
   async function deliver(o){
     const truck=o.snapshot.truckName.replace(/[\r\n]+/g,' ')
     const text=o.kind==='receipt'

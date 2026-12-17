@@ -10,7 +10,7 @@ function login(){
  app.innerHTML=linksBar()+`<div class="receipt login"><div class="eyebrow"><span class="checks"></span>COCO</div><h2>${management()}</h2>
  <p>${t('Tilgang for inviterte medarbeidere.','Access for invited staff.','ورود ویژه کارکنان دعوت‌شده.')}</p>
  ${googleReady?button('google',t('Logg inn med Google','Sign in with Google','ورود با گوگل'),'btn dark full'):`<p>${t('Google-innlogging er ikke aktivert ennå.','Google sign-in is not connected yet.','ورود با گوگل هنوز فعال نیست.')}</p>`}
- <p><a class="textlink" href="https://abdir3.github.io/street-duo/personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a></p></div>`
+ <p><a class="textlink" href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a></p></div>`
 }
 const siteBase=()=>location.origin+location.pathname.replace(/\/index\.html$/,'/').replace(/\/?$/,'/');
 async function pkce(){
@@ -305,6 +305,7 @@ function qrPanel(){
  const options=[...trucks,['market',chooseTruckLabel()],['home','COCO'],['booking',titleSet().bookings],['display',t('Henteskjerm','Pickup screen','تابلوی سفارش')]]
  return `<div class="qr"><div>${select(t('Velg vogn eller side','Choose a truck or page','انتخاب ماشین یا صفحه'),'destination',options,options[0][0])}
  <a class="textlink" id="target" dir="ltr" target="_blank" rel="noopener"></a>
+ ${service.salesSite&&service.salesSite===site.publicUrl?'':'<p class="qr-note">'+t('Demo · kontroller nettadressen før du trykker permanente skilt.','Demo · confirm the sales address before printing permanent signs.','نسخهٔ نمایشی · پیش از چاپ دائمی، نشانی فروشگاه را بررسی کنید.')+'</p>'}
  <div class="qr-actions"><a class="btn dark" id="download" download>PNG</a><a class="btn dark" id="download-pdf" download>PDF</a>
  ${button('printQR',t('Skriv ut','Print','چاپ'),'btn','disabled')}</div></div>
  <figure><strong id="qr-title" dir="auto"></strong><canvas id="qr" aria-label="QR"></canvas></figure></div>`

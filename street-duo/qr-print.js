@@ -32,6 +32,15 @@ function signArt(canvas,dest,name,url){
   }
   c.fillStyle=fill;c.fillText(text,C,at,max)
  }
+ // A removable reminder prevents a mockup being sent to the print shop.
+ if(!service.salesSite||service.salesSite!==site.publicUrl){
+  c.save()
+  c.strokeStyle=ink;c.lineWidth=1.7
+  c.beginPath();c.roundRect(465,49,80,30,15);c.stroke()
+  c.font='900 14px "DM Sans", sans-serif'
+  c.fillStyle=ink;c.fillText('DEMO',505,69)
+  c.restore()
+ }
  // Trace the same COCO wordmark as the homepage, including its repeated O.
  const mark=document.createElement('template')
  mark.innerHTML=cocoScript()
@@ -69,7 +78,7 @@ function signArt(canvas,dest,name,url){
 // PDF 1.4, one A4 page. Only a validated canonical URL enters the PDF syntax.
 // Measure offsets in bytes, including the binary JPEG stream.
 function qrPdf(qr,url,canvas,center){
- if(!/^https:\/\/abdir3\.github\.io\/street-duo\/#[a-z0-9_-]+$/i.test(url))throw Error('destination')
+ if(!/^https:\/\/[a-z0-9.-]+(?:\/[a-z0-9_-]+)*\/#[a-z0-9_-]+$/i.test(url))throw Error('destination')
  const n=qr.getModuleCount(),unit=Math.floor(456/(n+8)),originX=center.x-n*unit/2,originY=center.y-n*unit/2
  const jpeg=Uint8Array.from(atob(canvas.toDataURL('image/jpeg',.94).split(',')[1]),x=>x.charCodeAt(0))
  let commands='q 595 0 0 842 0 0 cm /Sign Do Q\n0 g\n'
@@ -102,7 +111,9 @@ function qrPdf(qr,url,canvas,center){
 let currentSign
 function drawTruckSign(select){
  if(!select.isConnected||!window.qrcode||!/^[a-z0-9_-]+$/i.test(select.value))return
- const url='https://abdir3.github.io/street-duo/#'+select.value
+ const base=site.publicUrl||'https://abdir3.github.io/street-duo/'
+ if(!loopback&&base!==siteBase())throw Error('wrong domain')
+ const url=base+'#'+select.value
  const name=select.selectedOptions[0].text
  $('#target').href=url;$('#target').textContent=url
  $('#qr-title').textContent=name

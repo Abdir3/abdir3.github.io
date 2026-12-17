@@ -1,5 +1,6 @@
 import {initial, validate, quote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
 import {messages} from './sms.mjs'
+import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
 import {markets,marketActions} from './markets.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
@@ -23,7 +24,8 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   const one=async (sql,params=[])=>(await db.query(sql,params))[0]
   const get=async token=>{ok(uuid(token));return one('select * from coco.orders where token=$1',[token])}
   const owner=(env.OWNER_EMAIL||'').trim().toLowerCase()
-  const online=!!(stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
+  const address=shopAddress(env)
+  const online=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
   const demo=env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   async function access(bearer){
     if(!bearer)return {}
@@ -45,7 +47,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   async function connected(q,id){
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
   }
-  const sms=messages({db,env,send})
+  const sms=messages({db,env,send,home:address})
   const research=markets({db,env,store,request:marketTransport})
   const pay=payments({db,env,stripe,online,get,store,connected,clock})
   async function init(){
@@ -147,6 +149,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
       return {role,truck,rev,selling,open,online,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
+        salesSite:address,
         publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }

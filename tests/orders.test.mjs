@@ -32,7 +32,7 @@ const stripe={
   webhooks:{constructEventAsync:async(raw,sig)=>{if(sig!=='valid')throw Error();return JSON.parse(raw)}},
   refunds:{create:async input=>({...input,id:'r'+input.metadata.request,status:'succeeded',currency:'nok'})}
 }
-const env={OWNER_EMAIL:owner,PAYMENTS_ENABLED:'true',STRIPE_WEBHOOK_SECRET:'unit',STRIPE_PUBLISHABLE_KEY:'pk_test_unit',STRIPE_ACCOUNT:'unit',
+const env={OWNER_EMAIL:owner,SITE_ORIGIN:'https://coco.invalid',PUBLIC_SITE_URL:'https://coco.invalid/street-duo/',PAYMENTS_ENABLED:'true',STRIPE_WEBHOOK_SECRET:'unit',STRIPE_PUBLISHABLE_KEY:'pk_test_unit',STRIPE_ACCOUNT:'unit',
   SMS_ENABLED:'true',TWILIO_ACCOUNT_SID:'unit',TWILIO_MESSAGING_SERVICE_SID:'unit',TWILIO_KEY:'unit',TWILIO_SECRET:'unit',TWILIO_AUTH_TOKEN:'unit',TWILIO_CALLBACK:'unit',SMS_SUPPORT:'unit'}
 const app=service({db,env,stripe,identity:async b=>b,send:async(url,r)=>{sms.push(r.body);return Response.json({sid:'unit'+sms.length})}})
 const op=(a,data)=>app.command(a,data,owner)
