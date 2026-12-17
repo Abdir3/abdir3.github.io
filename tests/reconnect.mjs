@@ -12,10 +12,11 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
  const taco=config.menu.find(d=>d.id==='pollo')
  for(const item of config.menu){item.verified=true;item.category=item===taco?'Kylling':'Andre'}
  config.trucks.find(v=>v.id==='taco').location='Bjørvika · ved hovedinngangen'
- let documentMode='normal'
+ let documentMode='normal',unreachable=false
  let version=1,mode='normal',held=[]
  const flush=next=>{mode=next;for(const done of held)done();held=[]}
  const server=createServer(async(req,res)=>{
+  if(unreachable){req.socket.destroy();return}
   const file=req.url.slice(1)||'index.html'
   try{
    if(file==='index.html'&&documentMode==='stall')await new Promise(done=>held.push(done))
@@ -44,6 +45,14 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
  try{
   const ctx=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,locale:'nb-NO',serviceWorkers:'allow'})
   const page=await ctx.newPage()
+  // Playwright's WebKit offline switch can prevent navigation before a worker
+  // handles the request. Drop the local origin while the device still has signal.
+  const signalLost=async value=>{
+   if(engine===chromium)return ctx.setOffline(value)
+   unreachable=value
+   if(value)server.closeAllConnections()
+   else await page.evaluate(()=>dispatchEvent(new Event('online')))
+  }
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(6500)
   const online=()=>page.evaluate(async()=>{lastFetch=0;await poll()})
@@ -57,7 +66,7 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
   await page.evaluate(()=>document.fonts.ready)
   await snap('normal')
   assert.match(await page.innerText('.subrow'),/Åpent/)
-  if(engine===chromium){
+  {
    await page.waitForFunction(()=>!!navigator.serviceWorker?.controller)
    // A captive/stalled network may never deliver a response to reload.
    documentMode='stall'
@@ -68,12 +77,12 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
    await page.reload()
    await first.waitFor()
    documentMode='normal'
-   await ctx.setOffline(true)
+   await signalLost(true)
    await page.reload()
    await page.waitForSelector('.offline-menu')
    await first.waitFor()
-   assert.ok(await page.evaluate(()=>!navigator.onLine))
-   await ctx.setOffline(false)
+   assert.equal(await page.evaluate(()=>navigator.onLine),engine===webkit)
+   await signalLost(false)
    await page.waitForSelector('.offline-menu',{state:'hidden'})
   }
   mode='slow'
@@ -123,36 +132,36 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
   await page.reload()
   await page.waitForSelector('[data-do=retry]')
   assert.ok(events.every(e=>e==='catalog'))
-  if(engine===chromium){
+  {
    mode='normal'
    const id=await page.evaluate(()=>crypto.randomUUID())
    await page.goto(url+'#receipt-'+id)
    await page.waitForSelector('.ordersteps')
    assert.equal(new URL(page.url()).hash,'#order')
-   await ctx.setOffline(true)
+   await signalLost(true)
    await page.reload()
    await page.waitForSelector('#pickup-gap .tickethead')
    assert.match(await page.innerText('.tickethead'),/#042/)
    assert.match(await page.innerText('.tickethead'),/Bjørvika/)
    assert.equal(await page.locator('.ordersteps').count(),0)
-   await ctx.setOffline(false)
+   await signalLost(false)
    await page.waitForSelector('.ordersteps')
    await page.evaluate(()=>{
     const r=JSON.parse(localStorage.getItem('coco.receipt'))
     r.point.paid=new Date(Date.now()-5*3600000).toISOString()
     localStorage.setItem('coco.receipt',JSON.stringify(r))
    })
-   await ctx.setOffline(true)
+   await signalLost(true)
    await page.reload()
    await page.waitForSelector('#pickup-gap')
    assert.doesNotMatch(await page.innerText('#pickup-gap'),/#042/)
    assert.ok(events.every(e=>['catalog','track'].includes(e)))
    const urls=await page.evaluate(async()=>Promise.all((await caches.keys()).map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url))))
    assert.ok(urls.flat().every(x=>!x.includes('?')&&!x.includes('rpc')&&!x.includes('receipt')))
-   console.log('PASS offline pickup with real SW, stale details hidden, static cache only, stalled and 503 reloads')
+   console.log('PASS',engine.name(),'offline pickup with real SW, stale details hidden, static cache only, stalled and 503 reloads')
   }
   assert.deepEqual(errors,[])
-  console.log('PASS',engine.name(),'slow menu + categories + price change + stock + saved basket + closed QR'+(engine===chromium?' + full offline reload':''))
+  console.log('PASS',engine.name(),'slow menu + categories + price change + stock + saved basket + closed QR'+(engine===chromium?' + offline reload':' + reload with unreachable server'))
  }catch(e){console.error(engine.name(),events.slice(-5),errors);throw e}
  finally{flush('lost');await browser.close();server.closeAllConnections();server.close()}
 }
