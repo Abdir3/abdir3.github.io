@@ -108,6 +108,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    await second.waitForSelector('.bagbar')
    await p.reload();await p.click('.bagbar')
    await p.waitForSelector('[data-do=pay]')
+   assert.equal((await p.innerText('[data-do=pay]')).trim(),'Til betaling')
    await shot(p,'basket')
    if(walkthrough){
      await tap(p,'pay')

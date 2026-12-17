@@ -232,7 +232,11 @@ function updateBasket(save=true){
  const b=$('.bagbtn')
  if(b){b.querySelector('span').textContent=units();b.setAttribute('aria-label',basketLabel()+' · '+units())}
  const q=$('#quickbag')
- if(q)q.innerHTML=cart.length?button('cart',`<b>${units()}</b>${t('Se kurv','View basket','سبد خرید')}<strong>${money(total())}</strong>`,'bagbar'):''
+ if(!q)return
+ if(!cart.length){q.replaceChildren();return}
+ const id=cart[0].truck
+ const origin=document.body.dataset.view==='menu-'+id?'':`<bdi>${esc(truckName(id))}</bdi>`
+ q.innerHTML=button('cart',`<b>${units()}</b><span>${t('Se kurv','View basket','سبد خرید')}${origin}</span><strong>${money(total())}</strong>`,'bagbar')
 }
 const exclude=()=>t('Uten','No','بدون')
 const optionName=s=>({Løk:t('løk','onion','پیاز'),Koriander:t('koriander','coriander','گشنیز'),Krem:t('Krem','Cream','خامه'),Guacamole:t('Guacamole','Guacamole','گواکاموله'),Melk:t('Melk','Milk','شیر')})[s]||s
@@ -356,16 +360,20 @@ function cartRows(editable){
  <small class="${blocked(i)?'warn':''}">${rowDescription(i)}</small>
  ${editable?`<div class="row">${button('editline:'+k,ic('edit',16)+t('Endre','Edit','ویرایش'),'modify')}${iconBtn('removeitem:'+k,'trash',t('Fjern','Remove','حذف')+' '+i.title)}${stepper('less:'+k,i.qty,'more:'+k)}</div>`:''}</div>`).join('')
 }
+const canCheckout=id=>readyToSell(id)&&cart.every(i=>i.truck===id&&!blocked(i)&&itemBy(i.id)?.verified)
+const demoLabel=()=>t('Demomeny','Demo menu','منوی نمایشی')
 function cartView(){
  if(!canEditBasket())return
  const id=cart[0]?.truck
  const locked=cart.some(blocked),waiting=service.cached||!navigator.onLine
+ const pay=id&&canCheckout(id),demo=id&&!pay&&previewMenu(id)
+ const next=pay?t('Til betaling','Checkout','پرداخت'):t('Se oppsummering','View summary','مشاهده خلاصه')
  modal(`<h3>${basketLabel()}</h3>${!id?`<p>${t('Kurven er tom','Your basket is empty','سبد خرید شما خالی است')}</p><a class="maincta" href="#market">${menuLabel()} ${ic('arrow')}</a>`:
- `<h4>${esc(truckName(id))}</h4>${cartRows(true)}
+ `<h4>${esc(truckName(id))}${demo?' · '+demoLabel():''}</h4>${cartRows(true)}
  <a class="addmore" href="#menu-${id}">${ic('plus',18)} ${t('Legg til mer','Add more','افزودن غذای بیشتر')}</a>
  <div class="row sumline"><b>${t('Totalt','Total','جمع')}</b><b>${money(total())}</b></div>
  ${waiting?'<p class="offline-menu" role="status">'+t('Kurven er lagret. Vi sjekker menyen når du får nett.','Basket saved. We’ll check the menu when you reconnect.','سبد ذخیره شد. پس از اتصال، منو را بررسی می‌کنیم.')+'</p>':''}
- ${button('pay',t('Til betaling','Checkout','پرداخت')+ic('arrow'),'paybtn wide',locked||waiting?'disabled':'')}`}`,'sheetbody basketpanel')
+ ${button('pay',next+ic('arrow'),'paybtn wide',locked||waiting?'disabled':'')}`}`,'sheetbody basketpanel')
 }
 
 let stripeClient,stripeUI,stripeField,submitting=false
@@ -459,16 +467,18 @@ async function checkoutView(){
  pending=get('pending',null)
  if(!pending&&!cart.length)return go('market')
  const id=pending?.truck||cart[0].truck,v=truckBy(id)
- const eligible=readyToSell(id)&&cart.every(i=>!blocked(i)&&itemBy(i.id)?.verified)
+ const eligible=canCheckout(id),demo=!pending&&!eligible&&previewMenu(id)
  app.innerHTML=nav()+`<section class="checkoutbox">
- <h1>${checkoutTitle()}</h1>
- <div class="cartsummary"><b>${esc(v?.name||pending?.label)}</b><p>${ic('pin',17)} ${esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</p>
+ <h1>${pending||eligible?checkoutTitle():t('Din kurv','Your basket','سبد شما')}</h1>
+ <div class="cartsummary"><b>${esc(v?.name||pending?.label)}</b><p>${demo?demoLabel():ic('pin',17)+' '+esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</p>
  ${pending?'':cartRows(false)}<div class="row sumline"><b>${t('Totalt','Total','جمع')}</b><b>${money(pending?pending.cents/100:total())}</b></div></div>
  <div id="paymentbody"></div></section>`
  const box=$('#paymentbody')
  if(pending)return settle()
  if(!eligible){
-  box.innerHTML=`<p role="status" class="closednote">${online?unavailableText():t('Frakoblet · kurven er lagret','Offline · your basket is saved','آفلاین · سبد خرید ذخیره شد')}</p>${button('cart',t('Endre kurven','Edit basket','ویرایش سبد خرید'),'addmore')}`
+  const notice=!online||service.cached||!navigator.onLine?t('Frakoblet · kurven er lagret','Offline · your basket is saved','آفلاین · سبد خرید ذخیره شد'):
+   demo?t('Dette er en demomeny. Ingen bestilling er sendt, og du betaler ingenting.','This is a demo menu. No order was placed and you haven’t been charged.','این منو نمایشی است. سفارشی ثبت نشده و مبلغی از شما کسر نشده است.'):unavailableText()
+  box.innerHTML=`<p role="status" class="closednote">${notice}</p><div class="summaryactions">${button('cart',t('Endre kurven','Edit basket','ویرایش سبد خرید'),'addmore')} <a class="addmore" href="#market">${allTrucksLabel()} ${ic('arrow',17)}</a></div>`
   return
  }
  const selection={rev,items:cart,truck:id,cents:Math.round(total()*100)}

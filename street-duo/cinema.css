@@ -113,6 +113,9 @@
 .plus{display:grid;place-items:center;width:39px;height:39px;border-radius:50%;background:var(--gold);flex-shrink:0;align-self:flex-end}
 .bagbar,.progresslink{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 20px);inset-inline:0;margin:auto;z-index:5;justify-content:center;padding:15px 24px;background:var(--ink);color:white;border-radius:50px;box-shadow:0 7px 26px #33280035;gap:14px;width:min(90%,460px);font-weight:750}
 .bagbar b{display:grid;place-items:center;color:var(--ink);background:var(--gold);width:30px;height:30px;border-radius:50%}
+.bagbar b,.bagbar strong{flex:none}
+.bagbar span{min-width:0;text-align:start}
+.bagbar bdi{display:block;font-size:.83em;color:var(--gold);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .bagbar strong{margin-inline-start:auto}
 .progresslink{inset-inline-start:auto;inset-inline-end:24px;width:max-content;bottom:calc(10svh + 5px);background:var(--ink);border:2px solid white}
 .basketpanel p,.sheetbody p{margin:7px 0}
@@ -132,6 +135,9 @@ label.option b{margin-inline-start:auto}
 .sumline,.cartsummary .sumline,.orderpaper .sumline{margin:14px 0;font-size:21px}
 .checkoutbox,.orderpaper{width:min(90%,540px);margin:4svh auto 100px}
 .checkoutbox h1{font-size:50px}
+.summaryactions{display:flex;justify-content:space-between;gap:4px 22px;flex-wrap:wrap}
+.summaryactions .addmore{min-height:48px}
+[dir=rtl] .summaryactions svg{transform:scaleX(-1)}
 .cartsummary,.orderpaper{background:white;border-radius:24px;box-shadow:0 5px 24px #201b100a;border:1px solid #0002;padding:23px;margin-bottom:22px}
 .closednote{padding:18px;border-radius:14px;background:#ffe6a1;font-weight:700}
 .taxline{display:block;font-size:.9rem;text-align:end;margin-block:-8px 12px;color:#504e44}

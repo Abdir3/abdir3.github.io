@@ -1,4 +1,4 @@
-// Safe to run against the public menu. No checkout, login, booking or writes.
+// Read-only against the public service. Demo selections stay in an isolated browser basket.
 import {chromium,devices,webkit} from 'playwright-core'
 import {fileURLToPath} from 'node:url'
 import {mkdir} from 'node:fs/promises'
@@ -77,6 +77,23 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
   await snap('home')
   assert.ok(media.every(f=>f==='assets/rhythm-tall.mp4'))
   await p.click('.maincta');await p.waitForSelector('.markettruck')
+  if(process.argv.includes('--demo')){
+   const choice=p.locator('.markettruck').filter({hasText:/Demomeny/}).first()
+   await choice.click()
+   await p.locator('.buyline:enabled').first().click()
+   await p.click('#buildmeal .paybtn')
+   await p.click('.bagbar')
+   const next=p.locator('[data-do=pay]')
+   assert.equal((await next.innerText()).trim(),'Se oppsummering')
+   await next.click()
+   await p.waitForSelector('.summaryactions')
+   assert.match(await p.innerText('.closednote'),/Ingen bestilling er sendt/i)
+   assert.equal(await p.locator('#guest, #stripeform, .checkoutbox input').count(),0)
+   await snap('summary')
+   await p.click('.summaryactions a')
+   await p.waitForSelector('.bagbar bdi')
+   await snap('saved')
+  }
   assert.deepEqual(errors,[])
   console.log('PASS',name,preview?'staged frontend + hosted COCO':sales?'configured shop + hosted COCO':'GitHub Pages + hosted COCO','direct menus, shared QR, login, film, order CTA')
  }finally{await b.close()}
