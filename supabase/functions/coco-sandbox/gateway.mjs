@@ -7,7 +7,7 @@ import {mobileNumber} from '../coco/service.mjs'
 const origin='https://abdir3.github.io'
 const home=origin+'/street-duo/sandbox.html'
 const path='/coco-sandbox'
-const allowed=new Set(['catalog','checkout','quote','resume','cancel','queue','move','board','track','noSMS','membership','sandboxStatus','sandboxCheck'])
+const allowed=new Set(['catalog','checkout','quote','resume','cancel','queue','move','board','track','noSMS','membership','sandboxStatus','sandboxCheck','sandboxMessages'])
 const supported=new Set(['payment_intent.amount_capturable_updated','payment_intent.succeeded',
  'payment_intent.canceled','payment_intent.payment_failed','charge.updated'])
 const encoder=new TextEncoder()
@@ -115,6 +115,36 @@ async function checkConnections({stripe,env,smsOK,read}){
  const [account,webhook,sender]=await Promise.all([verifyAccount(),verifyDestination(),verifySender()].map(r=>r.catch(()=>null)))
  return {account,webhook,sender}
 }
+// Only look up jobs already attached to this sandbox's single paid order.
+// Do not accept provider IDs, destinations or URLs from the browser. Return
+// checks, not the recipient, message contents or private receipt link.
+async function inspectMessages({db,env,smsOK,contact,read}){
+ const jobs=await db.query("select b.sid,b.kind,b.attempts,o.pickup_num,o.token from coco.outbox b join coco.orders o using(num) where o.state='paid' order by case b.kind when 'receipt' then 0 else 1 end limit 2")
+ const supportedStatus=new Set(['accepted','queued','sending','sent','delivered','failed','undelivered','canceled'])
+ const account=env.TWILIO_ACCOUNT_SID
+ return Promise.all(jobs.map(async job=>{
+   const result={kind:job.kind,attempts:job.attempts,available:false}
+   if(!smsOK||!/^SM[0-9a-f]{32}$/i.test(job.sid||''))return result
+   try{
+     const response=await read('https://api.twilio.com/2010-04-01/Accounts/'+account+'/Messages/'+job.sid+'.json',{
+       method:'GET',redirect:'error',signal:AbortSignal.timeout(5000),
+       headers:{Authorization:'Basic '+btoa(env.TWILIO_KEY+':'+env.TWILIO_SECRET)}})
+     if(!response.ok)return {...result,http:response.status}
+     const m=await response.json()
+     if(m.sid!==job.sid||m.account_sid!==account)return result
+     const code='#'+String(job.pickup_num).padStart(3,'0')
+     const stamp=Date.parse(m.date_sent)
+     return {...result,available:true,status:supportedStatus.has(m.status)?m.status:'unknown',
+       sender:m.from==='Coco Food',service:m.messaging_service_sid===env.TWILIO_MESSAGING_SERVICE_SID,
+       recipient:m.to?await digest(m.to)===contact:null,
+       content:m.body?m.body===formatMessage(job.kind,code,job.token):null,
+       segments:/^\d{1,3}$/.test(m.num_segments)?Number(m.num_segments):null,
+       sent:Number.isFinite(stamp)?new Date(stamp).toISOString():null,
+       error:/^\d{1,6}$/.test(m.error_code)?Number(m.error_code):null}
+   }catch{return result}
+ }))
+}
+
 const response=(message,status=200)=>Response.json(typeof message==='string'?{message}:message,{
  status,headers:{'Access-Control-Allow-Origin':origin,'Cache-Control':'no-store',
  'Access-Control-Allow-Headers':'authorization, content-type, apikey','Access-Control-Allow-Methods':'OPTIONS, POST'}
@@ -178,6 +208,10 @@ export async function sandbox({raw,db:source,makeStripe,send=fetch,read=fetch,id
    const access=await proxy(req,'membership',{},bearer)
    if(!access.ok)return access
    if((await access.json()).role!=='owner')return response('denied',403)
+   if(action==='sandboxMessages'){
+     if(Object.keys(p).length)return response('invalid',400)
+     return response(await inspectMessages({db,env,smsOK,contact,read}))
+   }
    if(action==='sandboxCheck')return response(await checkConnections({stripe,env,smsOK,read}))
    if(action==='sandboxStatus'){
      const [order]=await db.query('select state,stage,pickup_num from coco.orders limit 1')

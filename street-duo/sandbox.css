@@ -36,3 +36,11 @@ body.kitchen .ktools .language{color:inherit}
 .trial-row{flex-wrap:wrap;gap:6px;padding-block:8px}
 .trial-row b{overflow-wrap:anywhere}
 .trial p.trial-hint{background:#b5f5e8;color:#174840;border-radius:16px;padding:12px}
+#check-sms{width:100%;border-radius:32px;min-height:46px;font:inherit;font-weight:800;border:1.5px solid #151512;background:#ffde3e;color:#181611}
+#check-sms:disabled{opacity:.6}
+.trial-messages{margin-block:18px}
+.trial-messages p{font-size:15px;line-height:1.45;margin-block:14px}
+#delivery-details .trial-state{margin:12px 0}
+#delivery-details h2{font-family:inherit;line-height:1.35;font-style:normal;font-size:18px;font-weight:800;text-transform:none;letter-spacing:0;margin-block:10px 0}
+#delivery-details .trial-row{font-size:14px;min-height:41px}
+#delivery-details .trial-row span{padding:4px 11px}

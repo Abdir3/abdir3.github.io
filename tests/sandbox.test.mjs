@@ -5,7 +5,7 @@ import {settings,sandboxDatabase} from '../supabase/functions/coco-sandbox/gatew
 import {privateFixture} from './sandbox-fixture.mjs'
 const random=()=>randomBytes(16).toString('hex')
 test('Owner-only sandbox accepts one specific order and its signed events, stores no sales in the demo or production',async t=>{
- const {f,instance,make,rpc,api,signed,raw,contact,delivered}=await privateFixture()
+ const {f,instance,make,rpc,api,signed,raw,contact,delivered,connectionReads,mockMessages}=await privateFixture()
  t.after(f.close)
  const db=sandboxDatabase(f.db)
  assert.throws(()=>db.query('delete from coco_demo.tickets'),/namespace/)
@@ -15,7 +15,7 @@ test('Owner-only sandbox accepts one specific order and its signed events, store
  assert.equal(settings({...raw,COCO_TEST_STRIPE_PUBLISHABLE_KEY:'pk_live_'+random()}).stripeOK,false)
  const off=await make({...raw,COCO_TEST_WINDOW_UNTIL:''})
  assert.equal((await rpc('sandboxStatus',{},'boss',off)).authorized,false)
- for(const key of ['quote','checkout','queue','board','move','sandboxStatus','sandboxCheck','catalog']){
+ for(const key of ['quote','checkout','queue','board','move','sandboxStatus','sandboxCheck','sandboxMessages','catalog']){
    assert.equal((await api(key,{},null)).status,403)
    assert.equal((await api(key,{},'staff')).status,403)
  }
@@ -73,6 +73,20 @@ test('Owner-only sandbox accepts one specific order and its signed events, store
  assert.equal((await rpc('track',{token},null)).status,2)
  await move(2,3)
  assert.equal((await rpc('track',{token},null)).status,3)
+ assert.equal((await api('sandboxMessages',{sid:'arbitrary'})).status,400)
+ assert.deepEqual(connectionReads,[])
+ const verified=await rpc('sandboxMessages',{},'boss',off)
+ assert.deepEqual(verified,['receipt','ready'].map(kind=>({kind,attempts:1,available:true,
+    sender:true,service:true,recipient:true,content:true,segments:1,status:'delivered',
+    sent:'2026-12-17T12:41:00.000Z',error:null})))
+ assert.deepEqual(connectionReads,['message','message'])
+ for(const secret of [contact,token,mockMessages[0].sid,raw.COCO_TEST_TWILIO_ACCOUNT_SID,raw.COCO_TEST_TWILIO_SECRET]){
+   assert.ok(!JSON.stringify(verified).includes(secret))
+ }
+ Object.assign(mockMessages[0],{to:'wrong',from:'unexpected',messaging_service_sid:'other',body:'different',status:'undelivered',error_code:30007})
+ const mismatch=(await rpc('sandboxMessages'))[0]
+ assert.deepEqual([mismatch.recipient,mismatch.sender,mismatch.service,mismatch.content,mismatch.error],[false,false,false,false,30007])
+ assert.equal(f.messages.length,2)
  const status=await rpc('sandboxStatus')
  assert.deepEqual(status.jobs,[{kind:'receipt',state:'delivered'},{kind:'ready',state:'delivered'}])
  for(const table of ['coco.orders','coco.events','coco.outbox','coco_demo.tickets'])

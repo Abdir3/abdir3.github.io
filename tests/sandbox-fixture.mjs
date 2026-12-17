@@ -27,13 +27,32 @@ export async function privateFixture(){
  f.stripe.webhookEndpoints={list:async()=>({data:[destination]})}
  const sender={account_sid:values.TWILIO_ACCOUNT_SID,service_sid:values.TWILIO_MESSAGING_SERVICE_SID,
    iso_country_code:'NO',alpha_sender:'Coco Food'}
+ const messageId=i=>'SM'+String(i+1).padStart(32,'0')
+ const mockMessages=[]
+ const send=async (url,opts)=>{
+   const response=await f.send(url,opts)
+   if(!response.ok)return response
+   const i=f.messages.length-1,record=f.messages[i]
+   mockMessages.push({sid:messageId(i),account_sid:values.TWILIO_ACCOUNT_SID,from:'Coco Food',to:record.To,
+    body:record.Body,messaging_service_sid:record.MessagingServiceSid,status:'delivered',num_segments:'1',
+    error_code:null,date_sent:'Thu, 17 Dec 2026 12:41:00 +0000'})
+   return Response.json({sid:messageId(i)})
+ }
  const read=async (url,request)=>{
+   if(url.startsWith('https://api.twilio.com/')){
+     assert.equal(request.method,'GET')
+     assert.equal(request.redirect,'error')
+     const record=mockMessages.find(m=>url==='https://api.twilio.com/2010-04-01/Accounts/'+values.TWILIO_ACCOUNT_SID+'/Messages/'+m.sid+'.json')
+     assert.ok(record)
+     connectionReads.push('message')
+     return Response.json(record)
+   }
    assert.equal(url,'https://messaging.twilio.com/v1/Services/'+values.TWILIO_MESSAGING_SERVICE_SID+'/DestinationAlphaSenders?IsoCountryCode=NO')
    assert.equal(request.method,'GET')
    connectionReads.push('sender')
    return Response.json({alpha_senders:[sender]})
  }
- const make=(rawValues=raw,clock=Date.now)=>sandbox({raw:rawValues,db:f.db,makeStripe:()=>f.stripe,identity,send:f.send,read,clock})
+ const make=(rawValues=raw,clock=Date.now)=>sandbox({raw:rawValues,db:f.db,makeStripe:()=>f.stripe,identity,send,read,clock})
  const instance=await make()
  const api=(action,p={},token='boss',service=instance)=>service.respond(new Request(base,{method:'POST',
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,p})}))
@@ -53,12 +72,12 @@ export async function privateFixture(){
  }
  const delivered=async index=>{
    const m=f.messages[index]
-   const data={AccountSid:values.TWILIO_ACCOUNT_SID,MessageStatus:'delivered',MessageSid:'SM'+(index+1)}
+   const data={AccountSid:values.TWILIO_ACCOUNT_SID,MessageStatus:'delivered',MessageSid:messageId(index)}
    const signed=m.StatusCallback+Object.keys(data).sort().map(k=>k+data[k]).join('')
    const sig=createHmac('sha1',values.TWILIO_AUTH_TOKEN).update(signed).digest('base64')
    const r=await instance.respond(new Request(m.StatusCallback,{method:'POST',body:new URLSearchParams(data),
      headers:{'x-twilio-signature':sig}}))
    assert.equal(r.status,200)
  }
- return {f,instance,make,rpc,api,signed,raw,contact,delivered,connectionReads,destination,sender}
+ return {f,instance,make,rpc,api,signed,raw,contact,delivered,connectionReads,destination,sender,mockMessages}
 }

@@ -34,7 +34,50 @@ function sandboxSetup(s){
    <small>${t('Kun kontroll. Ingen betaling eller SMS.','Read only. No payments or texts.','فقط بررسی می‌شود. پرداخت یا پیامکی انجام نمی‌شود.')}</small>
    <div id="trial-result" role="status"></div>`:''}`
 }
+const trialMessageName=kind=>kind==='receipt'?t('Bekreftelse','Receipt','رسید'):t('Klar','Ready','آماده')
+const trialDelivery=m=>({delivered:t('Levert','Delivered','تحویل شد'),sent:t('Sendt','Sent','ارسال شد'),
+ failed:t('Feil','Failed','ناموفق'),undelivered:t('Ikke levert','Undelivered','تحویل نشد'),
+ canceled:t('Avbrutt','Cancelled','لغو شد'),unknown:t('Ukjent','Unknown','نامشخص')})[m]||t('Venter','Pending','در انتظار')
+function messageReadout(){
+ return `<div class="trial-messages"><p>${t('SMS-status kommer fra Twilio. Telefonen kan ha filtrert meldingen selv om levering er meldt.',
+    'Twilio reports delivery. A message can still be filtered before it reaches the inbox.',
+    'وضعیت تحویل را تویلیو گزارش می‌کند. ممکن است پیامک در گوشی فیلتر شده باشد.')}</p>
+   <button type="button" id="check-sms">${t('Sjekk SMS hos Twilio','Check SMS with Twilio','بررسی پیامک در تویلیو')}</button>
+   <small>${t('Ingen nye SMS sendes.','No texts will be sent.','پیامک جدیدی ارسال نمی‌شود.')}</small>
+   <div id="delivery-details" role="status"></div></div>`
+}
+function messageDetail(m){
+ const title=trialMessageName(m.kind)
+ if(!m.available)return `<p><b>${title}</b> · ${t('Kan ikke hente SMS-loggen','Message log unavailable','گزارش پیامک در دسترس نیست')} ${esc(m.http||'')}</p>`
+ const checks=[
+   [t('Riktig mottaker','Intended recipient','گیرندهٔ درست'),m.recipient],
+   ['Coco Food · NO',m.sender],
+   [t('SMS-tjeneste','Messaging service','سرویس پیامک'),m.service],
+   [t('Meldingstekst','Message content','متن پیام'),m.content]
+ ]
+ const when=m.sent?new Date(m.sent).toLocaleTimeString(locale(),{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit',second:'2-digit'}):''
+ const row=(name,ok)=>`<div class="trial-row"><b>${name}</b><span class="${ok?'ok':''}">${ok?t('Stemmer','Match','درست'):ok===false?t('Avvik','Mismatch','متفاوت'):t('Ukjent','Unknown','نامشخص')}</span></div>`
+ return `<section class="trial-state">
+    <h2>${title} · ${trialDelivery(m.status)}</h2>
+    <small>${esc(when)} Oslo · ${t('Forsøk','Attempts','تلاش‌ها')} ${esc(m.attempts)} · ${t('SMS-deler','Segments','بخش‌ها')} ${esc(m.segments??'–')}</small>
+    ${checks.map(([label,ok])=>row(label,ok)).join('')}
+    <small>${m.error?t('Feilkode','Error code','کد خطا')+' '+esc(m.error):t('Ingen feilkode','No error code','بدون کد خطا')}</small>
+   </section>`
+}
 function bindSandboxChecks(box,s){
+ const sms=box.querySelector('#check-sms')
+ if(sms)sms.onclick=async()=>{
+   const target=box.querySelector('#delivery-details')
+   sms.disabled=true
+   target.innerHTML=ic('clock',20)
+   try{
+     const entries=await rpc('sandboxMessages')
+     if(!entries.length)throw Error('unavailable')
+     target.innerHTML=entries.map(messageDetail).join('')
+     if(target.isConnected)target.scrollIntoView({block:'nearest'})
+   }catch{target.textContent=t('Kan ikke hente SMS-loggen.','Message log unavailable.','گزارش پیامک در دسترس نیست.')}
+   finally{sms.disabled=false}
+ }
  const copy=box.querySelector('#copy-trial')
  if(copy)copy.onclick=async()=>{
    try{await navigator.clipboard.writeText(site.api+'/stripe');copy.textContent=t('Kopiert','Copied','کپی شد')}
@@ -81,8 +124,6 @@ async function sandboxConsole(error=false){
  }
  const status=(name,ok)=>`<div class="trial-row"><b>${name}</b><span class="${ok?'ok':''}">${ok?t('Lagret','Saved','ذخیره شد'):t('Mangler','Missing','وارد نشده')}</span></div>`
  const state=s.order
- const delivery=m=>({delivered:t('Levert','Delivered','تحویل شد'),sent:t('Sendt','Sent','ارسال شد'),
-    failed:t('Feil','Failed','ناموفق'),undelivered:t('Ikke levert','Undelivered','تحویل نشد')})[m]||t('Venter','Pending','در انتظار')
  const stage=state?.pickup_num?pickupCode({num:state.pickup_num})+' · '+statusName(state.stage):
    state?.state==='rejected'?t('Kansellert','Cancelled','لغو شد'):t('Avventer betaling','Awaiting payment','در انتظار پرداخت')
  const openOrder=state?.pickup_num&&get('receipt',null)?.token?'order':get('pending',null)?'checkout':!state&&s.authorized?'menu-taco':''
@@ -91,9 +132,10 @@ async function sandboxConsole(error=false){
    ${status(t('Twilio-nøkler','Twilio keys','کلیدهای تویلیو'),s.sms)}
    <div class="trial-row"><b>${t('Testvindu','Test window','زمان آزمایش')}</b><span>${s.authorized?t('Åpent','Open','باز'):t('Stengt','Closed','بسته')}</span></div>
    ${state?`<div class="trial-row"><b>${t('Bestilling','Order','سفارش')}</b><span>${esc(stage)}</span></div>`:''}
-   ${s.jobs.map(j=>`<div class="trial-row"><b>SMS · ${j.kind==='receipt'?t('Bekreftelse','Receipt','رسید'):t('Klar','Ready','آماده')}</b><span class="${j.state==='delivered'?'ok':''}">${delivery(j.state)}</span></div>`).join('')}
+   ${s.jobs.map(j=>`<div class="trial-row"><b>Twilio · ${trialMessageName(j.kind)}</b><span class="${j.state==='delivered'?'ok':''}">${trialDelivery(j.state)}</span></div>`).join('')}
   </div>
   <p>${s.authorized&&!state?testOrderCopy():state?t('Én testordre er registrert.','One test order is on record.','یک سفارش آزمایشی ثبت شده است.'):t('Ingen betaling eller SMS før testen er åpnet.','No payment or SMS until the test window opens.','تا شروع آزمایش، پرداخت و پیامک غیرفعال است.')}</p>
+  ${s.jobs.length?messageReadout():''}
   ${!state&&!s.authorized?sandboxSetup(s):''}
   ${s.authorized&&!state?'<p class="trial-hint">'+t('Åpne ordremodus først og la den stå åpen mens du bestiller.','Open Order Mode first and keep it open while ordering.','ابتدا حالت سفارش را باز کنید و هنگام سفارش آن را باز نگه دارید.')+'</p>':''}
   ${s.authorized||state?`<a class="paybtn wide" target="_blank" rel="noopener" href="#kitchen">${orderMode()} ${ic('upRight',18)}</a>`:''}
