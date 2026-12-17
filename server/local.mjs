@@ -26,9 +26,9 @@ if(!google){
   await writeFile(path.join(dir,'COCO Management.url'),'[InternetShortcut]\r\nURL='+origin+'/#operator-'+local+'\r\n',{mode:0o600})
   identity=async token=>token===local?'operator@localhost.invalid':null
 }
-const {respond,work}=await handler({env:profile?.env??{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid',BROWSE_DRAFT_MENU:'true'},
+const {respond,work}=await handler({env:profile?.env??{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid',BROWSE_DRAFT_MENU:'true',DEMO_ORDERS_ENABLED:process.env.COCO_DEMO_ORDERS==='true'?'true':'false'},
   db:{query:wrap(db),tx:f=>db.transaction(q=>f(wrap(q)))},identity})
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.svg':'image/svg+xml','.woff2':'font/woff2','.jpg':'image/jpeg','.mp4':'video/mp4'}
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.jpg':'image/jpeg','.mp4':'video/mp4'}
 const server=http.createServer(async(req,res)=>{
   try{
     if(req.headers.host!==host){res.writeHead(403).end();return}
@@ -46,8 +46,8 @@ const server=http.createServer(async(req,res)=>{
     }
     const name=u.pathname==='/'?'index.html':u.pathname.slice(1)
     if(!/^(assets\/(real\/)?)?[\w-]+\.\w+$/.test(name))throw Error()
-    const type=/^assets\/places-(?:no|se)\.json$/.test(name)?'application/json; charset=utf-8':
-      name==='assets/places-notice.txt'?'text/plain; charset=utf-8':types[path.extname(name)]
+    const type=/^assets\/(?:places-(?:no|se)|nord-data)\.json$/.test(name)?'application/json; charset=utf-8':
+      ['assets/places-notice.txt','assets/nord-sources.txt','assets/maplibre-license.txt'].includes(name)?'text/plain; charset=utf-8':types[path.extname(name)]
     if(!type)throw Error()
     let data=await readFile(path.join(base,name))
     const headers={'Content-Type':type,'Cache-Control':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}

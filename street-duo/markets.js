@@ -1,7 +1,7 @@
 'use strict'
 // Private tools. Only market view loads a basemap, and no account details,
 // contact information or booking content are included in the tile URLs.
-let atlasMode='map',marketMap,atlasFilters={},marketSelection='',pendingLeads=[],letterView=null,marketLoad=0
+let atlasMode='map',marketMap,atlasFilters={},marketSelection='',pendingLeads=[],letterView=null
 const marketWords=()=>({
  add:t('Nytt marked','Add market','بازار جدید'),filter:t('Filtrer','Filters','فیلتر'),
  form:t('Åpne skjema','Open form','باز کردن فرم'),send:t('Send søknad','Send application','ارسال درخواست'),
@@ -29,7 +29,7 @@ const orgLink=(href,label,cls='source-link')=>{
 const longField=(label,k,s='',n=1200,needed=false)=>`<label>${label}<textarea name="${k}" dir="auto" rows="3" maxlength="${n}" ${needed?'required':''}>${esc(s)}</textarea></label>`
 const marketBadge=d=>`<em class="due ${dueTone(d)}">${verifiedDate(d)?daysLabel(timeLeft(d.deadline)):marketWords().unknown}</em>`
 // A search center only changes the map and the results. It is never saved as a venue.
-let localArea=null,withinKm=50,wideMap=false
+let localArea=null,withinKm=50,atlasCountry=''
 function areaDistance(d){
  const factor=Math.PI/180
  if(!localArea||!point(d))return null
@@ -39,7 +39,9 @@ function areaDistance(d){
 }
 const nearArea=d=>!localArea||point(d)&&areaDistance(d)<=withinKm
 function pickArea(place){
- localArea=place;wideMap=false;atlasMode='map'
+ localArea=place;atlasCountry=''
+ if(atlasMode==='map'&&nordic.active())return nordic.area()
+ atlasMode='map'
  renderDesk()
  const focus=$('.area-selection')||$('.town-lookup')
  if(focus&&innerWidth<760)focus.scrollIntoView({block:'start',behavior:'instant'})
@@ -56,12 +58,14 @@ function areaPanel(count){
 }
 document.addEventListener('change',e=>{
  if(e.target.name==='search-range'&&localArea&&[10,50,100,200].includes(+e.target.value)){
-   withinKm=Number(e.target.value);wideMap=false;renderDesk()
+   withinKm=Number(e.target.value)
+   if(atlasMode==='map'&&nordic.active())nordic.area()
+   else renderDesk()
  }
 })
 function cleanMarkets(){
  const f=atlasFilters
- return opportunities().filter(({data:d})=>nearArea(d)&&
+ return opportunities().filter(({data:d})=>nearArea(d)&&(!atlasCountry||nordic.countryOf(d)===atlasCountry)&&
   (!f.region||d.region===f.region)&&(!f.status||d.status===f.status)&&
   (!f.after||(d.end||d.date)>=f.after)&&(!f.before||(d.date&&d.date<=f.before))
  ).sort(({data:a},{data:b})=>{
@@ -84,14 +88,11 @@ function marketRow(r,index){
  </span>${ic('next',17)}`,'market-line')
 }
 function atlas(){
- const w=marketWords(),list=cleanMarkets(),pins=list.filter(v=>point(v.data))
- const filtered=Object.values(atlasFilters).some(Boolean)
+ const w=marketWords(),list=cleanMarkets()
+ const filtered=!!atlasCountry||Object.values(atlasFilters).some(Boolean)
  const checked=opportunities().map(r=>r.data).filter(d=>verifiedDate(d)&&validDay(d.checked)&&d.checked<=today()).map(d=>d.checked).sort().at(-1)
  const tab=(key,name,icon)=>button('atlasMode:'+key,ic(icon,16)+name,'atlas-mode','aria-pressed="'+(atlasMode===key)+'"')
- const tones=[['urgent',t('< 7 d','< 7 d','زیر ۷ روز')],['soon',t('7–29 d','7–29 d','۷ تا ۲۹ روز')],['later',t('30+ d','30+ d','۳۰+ روز')],['uncertain',w.unknown]]
- if(list.some(r=>dueTone(r.data)==='past'))tones.push(['past',t('Frist ute','Closed','گذشته')])
  const proximity=localArea?t('Med kartpunkt · i luftlinje','Mapped venues · straight line','مکان‌های روی نقشه · فاصله مستقیم'):''
- const missing=list.length-pins.length
  const nothing=localArea?t('Ingen registrerte markeder i dette området.','No mapped markets here yet.','هنوز بازاری در این محدوده ثبت نشده است.'):t('Ingen markeder med disse valgene.','No markets match these filters.','بازاری با این شرایط یافت نشد.')
  const count=t(list.length===1?'marked':'markeder',list.length===1?'market':'markets','بازار')
  return `<div class="atlas">
@@ -101,15 +102,7 @@ function atlas(){
    ${button('atlasFilter',ic('filter',18)+w.filter+(filtered?' •':''),'soft-action'+(filtered?' in-use':''))}
    ${button('editMarket:new',ic('plus',19)+'<span>'+w.add+'</span>','atlas-add','aria-label="'+w.add+'"')}
   </div>
-  <div class="atlas-main ${atlasMode==='list'?'as-list':''}">
-  ${atlasMode==='map'?`<section class="cartography">
-   <div class="map-stage">
-    <div id="venue-map" dir="ltr" role="region" aria-label="${titleSet().markets}"></div>
-    ${button('mapExtent',ic('mapFold',16)+(wideMap?t('Tilbake','Back','بازگشت'):t('Norge + Sverige','Norway + Sweden','نروژ + سوئد')),'map-home','aria-pressed="'+wideMap+'"')}
-   </div>
-   <div class="map-legend">${tones.map(([tone,label])=>`<span><i class="${tone}"></i>${esc(label)}</span>`).join('')}</div>
-   <small class="map-note" role="status">${missing?shiftNumber(missing)+' '+t('uten kartpunkt i listen.','unmapped in list.','بدون نقطه روی نقشه.')+' ':''}${t('Numrene viser arrangementsområdet.','Numbers mark the venue area.','شماره‌ها محدوده رویداد را نشان می‌دهند.')}</small>
-  </section>`:''}
+  <div class="atlas-main as-list">
   <div class="results-stack">
   <div class="research-bar">
    <div><b>${t('Manuell oppdatering','Manual update','به‌روزرسانی دستی')}</b>
@@ -117,6 +110,7 @@ function atlas(){
    ${button('grok',ic('fileIn',18)+t('Hent fra Grok','Import from Grok','دریافت از Grok'),'import-grok')}
   </div>
   <section class="atlas-list"><div class="atlas-count"><h3>${shiftNumber(list.length)} ${count}</h3>${filtered||localArea?button('clearFilter',t('Vis alle','Show all','نمایش همه'),'textlink'):''}</div>
+   ${atlasCountry?'<small class="distance-key">'+townSearch.country(atlasCountry)+'</small>':''}
    ${proximity?'<small class="distance-key">'+proximity+'</small>':''}
    ${list.map(marketRow).join('')||empty(nothing)}
   </section>
@@ -125,70 +119,9 @@ function atlas(){
 }
 Object.assign(icons,{mapFold:'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3zM9 2v17m6-14v17',mapList:'M3 6h1m4 0h13M3 12h1m4 0h13M3 18h1m4 0h13',fileIn:'M12 3v12m-5-5 5 5 5-5M4 14v6h16v-6',filter:'M3 6h18M6 12h12M9 18h6',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',copy:'M8 8h12v13H8zM4 15V3h11'})
 function disposeAtlas(){
- marketLoad++
- if(marketMap){marketMap.remove();marketMap=null}
+ if(typeof nordic!=='undefined')nordic.dispose()
 }
-async function showMap(){
- const area=$('#venue-map')
- if(!area||atlasMode!=='map')return
- const rows=cleanMarkets().map((v,i)=>({...v,n:i+1})).filter(v=>point(v.data))
- const request=++marketLoad
- const fallback=()=>{
-   if(!area.isConnected)return
-   const note=$('.map-note')
-   if(note)note.textContent=t('Kartet er utilgjengelig. Bruk listen under.','Map unavailable. Use the list.','نقشه در دسترس نیست. از فهرست استفاده کنید.')
- }
- try{
-   await Promise.all([staffModule('assets/leaflet.css'),staffModule('assets/leaflet.js')])
-   if(request!==marketLoad||!area.isConnected||section!=='markets'||active!=='manage'||!role)return
-   const L=window.L,points=rows.map(({data:d})=>[d.lat,d.lng])
-   const map=marketMap=L.map(area,{scrollWheelZoom:false,attributionControl:true,zoomControl:true})
-   map.attributionControl.setPrefix(false)
-   if(wideMap||!points.length&&!localArea)map.fitBounds([[55.25,4.4],[71.25,31.2]],{padding:[5,12],animate:false})
-   else if(localArea){
-     const center=[localArea.lat,localArea.lng]
-     const bounds=L.latLng(center).toBounds(withinKm*2000)
-     map.fitBounds(bounds,{padding:[10,10],maxZoom:12,animate:false})
-   }else map.fitBounds(points,{padding:[58,58],maxZoom:13,animate:false})
-   if(localArea){
-     const center=[localArea.lat,localArea.lng]
-     L.circle(center,{radius:withinKm*1000,color:'#094b4b',weight:1.5,dashArray:'4 5',fillColor:'#51e4cf',fillOpacity:.12,interactive:false}).addTo(map)
-     L.circleMarker(center,{radius:7,color:'#fff',weight:3,fillColor:'#1e2625',fillOpacity:1,interactive:false}).addTo(map)
-       .bindTooltip(esc(localArea.name),{permanent:true,direction:'bottom',offset:[0,10],className:'center-label'})
-   }
-   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{
-     attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
-     maxZoom:19,referrerPolicy:'origin'
-   }).on('tileerror',fallback).addTo(map)
-   const icons=L.layerGroup().addTo(map)
-   function drawPins(){
-     icons.clearLayers()
-     const used=[],centers=points.map(point=>map.latLngToLayerPoint(point))
-     rows.forEach(({id,data:d,n},i)=>{
-       const center=centers[i],p=center.clone()
-       // Leave the actual venues visible between neighboring labels, even when
-       // two organizers have the same coordinates at a regional zoom.
-       const crowded=centers.some((q,j)=>i!==j&&center.distanceTo(q)<44)
-       let tries=0
-       while((crowded&&!tries||used.some(q=>p.distanceTo(q)<44)||centers.some((q,j)=>i!==j&&p.distanceTo(q)<23))&&tries<56){
-         const angle=tries++*2.39+Math.PI*(i%2),dist=34+19*Math.floor(tries/4)
-         p.x=center.x+Math.round(Math.cos(angle)*dist)
-         p.y=center.y+Math.round(Math.sin(angle)*dist)
-       }
-       used.push(p)
-       if(tries){
-         L.polyline([points[i],map.layerPointToLatLng(p)],{color:'#21211d',opacity:1,weight:2,interactive:false}).addTo(icons)
-         L.circleMarker(points[i],{radius:4,weight:2,color:'#fff',fillColor:'#21211d',fillOpacity:1,interactive:false}).addTo(icons)
-       }
-       L.marker(map.layerPointToLatLng(p),{
-         icon:L.divIcon({className:'atlas-pin '+dueTone(d),html:'<b>'+n+'</b>',iconSize:[42,42],iconAnchor:[21,21]}),
-         title:d.title,alt:d.title,keyboard:true
-       }).on('click',()=>marketDetails(id)).addTo(icons)
-     })
-   }
-   map.on('zoomend',drawPins);drawPins()
- }catch{fallback()}
-}
+function showMap(){if(atlasMode==='map')nordic.start()}
 function filterMarkets(){
  const w=marketWords(),f=atlasFilters,all=t('Alle','All','همه')
  const regions=[...new Set(opportunities().map(x=>x.data.region).filter(Boolean))].sort()
@@ -201,7 +134,7 @@ function filterMarkets(){
  </form>`,'sheetbody')
  formHandler('#atlas-filter',async d=>{
    if(d.after&&d.before&&d.after>d.before)throw problem(t('Sjekk datoene.','Check dates.','تاریخ را بررسی کنید.'))
-   atlasFilters=d;close();renderDesk()
+   atlasFilters=d;close();if(atlasMode==='map'&&nordic.active())nordic.refresh();else renderDesk()
  })
 }
 const marketErrors=()=>({
@@ -304,14 +237,14 @@ function companyProfile(next){
 }
 function grokPlaces(){
  const place=localArea
- const area=place?[place.kind==='s'?place.municipality:place.name,place.region,place.k==='SE'?'Sverige':'Norge'].filter(Boolean).join(', '):'Norge og Sverige'
+ const area=place?[place.kind==='s'?place.municipality:place.name,place.region,place.k==='SE'?'Sverige':'Norge'].filter(Boolean).join(', '):atlasCountry==='NO'?'Norge':atlasCountry==='SE'?'Sverige':'Norge og Sverige'
  return 'Oppdater COCO\n'+(place?'Søk innen '+withinKm+' km fra ':'Søk i ')+area+
   '. Finn kommende arrangementer med plass for matvogner. Bruk bare offentlige arrangørkilder. Følg COCO-formatet for JSON.'+
   ' Oppgi frist, dato for kildekontroll og gebyr med valuta. Bruk null for usikre datoer og koordinater. Ikke kontakt noen, ikke send søknader.'
 }
 function importHelp(){
  const api=desk.providers?.ai&&role==='owner'
- const where=localArea?localArea.name:t('Norge + Sverige','Norway + Sweden','نروژ + سوئد')
+ const where=localArea?localArea.name:atlasCountry?townSearch.country(atlasCountry):t('Norge + Sverige','Norway + Sweden','نروژ + سوئد')
  modal(`<small class="stage-label">${t('Manuell import','Manual import','وارد کردن دستی')}</small>
  <h3>${t('Hent fra Grok','Import from Grok','دریافت از Grok')}</h3>
  <div class="grok-steps">
@@ -348,7 +281,7 @@ function importHelp(){
      const items=pendingLeads.filter((r,i)=>choices['pick'+i])
      if(!items.length)throw problem(t('Velg et marked.','Select a market.','یک بازار انتخاب کنید.'))
      await marketRpc('importMarkets',{items,reviewed:true})
-     pendingLeads=[];atlasFilters={};localArea=null;wideMap=false;atlasMode='list';close();await manage()
+     pendingLeads=[];atlasFilters={};localArea=null;atlasCountry='';atlasMode='list';close();await manage()
    })
  })
 }
@@ -481,10 +414,9 @@ async function deliverLetter(id,x,b){
  }
 }
 Object.assign(ops,{
- atlasMode:key=>{atlasMode=key;renderDesk()},atlasFilter:filterMarkets,
- mapExtent:()=>{wideMap=!wideMap;renderDesk()},
- clearTown:()=>{localArea=null;wideMap=false;renderDesk()},
- clearFilter:()=>{atlasFilters={};localArea=null;wideMap=false;close();renderDesk()},
+ atlasMode:key=>{atlasMode=key;scrollTo({top:0,behavior:'instant'});renderDesk()},atlasFilter:filterMarkets,
+ clearTown:()=>{localArea=null;if(atlasMode==='map')nordic.home();else renderDesk()},
+ clearFilter:()=>{atlasFilters={};localArea=null;atlasCountry='';close();if(atlasMode==='map')nordic.home();else renderDesk()},
  place:marketDetails,editMarket:marketEditor,profile:companyProfile,letters,prepare:prepareLetter,
  readLetter:i=>presentLetter(letterList[Number(i)]),returnLetter:()=>presentLetter(letterView),
  makeLetter:createLetter,copyAnswer,copyGrok,deliverLetter,grok:importHelp,
@@ -501,5 +433,5 @@ Object.assign(ops,{
 })
 function clearMarketTools(){
  disposeAtlas();if(typeof townSearch!=='undefined')townSearch.reset()
- localArea=null;withinKm=50;wideMap=false;letterList=[];letterView=null;pendingLeads=[];marketSelection='';atlasFilters={};atlasMode='map'
+ localArea=null;withinKm=50;atlasCountry='';letterList=[];letterView=null;pendingLeads=[];marketSelection='';atlasFilters={};atlasMode='map'
 }

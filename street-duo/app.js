@@ -33,15 +33,25 @@ function cachedNotice(){
    'منوی ذخیره‌شده · پس از اتصال دوباره، قیمت‌ها و موجودی را بررسی می‌کنیم.')
  target.prepend(bar)
 }
+function restorePublicMenu(){
+ if(rev)return true
+ const s=get('menuCache')
+ if(!s?.config||!Array.isArray(s.config.menu)||!(s.at>Date.now()-24*3600e3))return false
+ config=s.config
+ service={selling:s.selling||[],open:s.open,demo:!!s.demo}
+ return true
+}
+function savedReview(){
+ if(active!=='checkout'||!cart.length||get('pending',null))return
+ restorePublicMenu()
+ service.cached=true
+ online=false
+ return checkoutView()
+}
 function viewSavedMenu(){
  if(active!=='shop'||role||!isMenuPage())return false
  if(service.cached)return true
- if(!rev){
-   const s=get('menuCache')
-   if(!s?.config||!Array.isArray(s.config.menu)||!(s.at>Date.now()-24*3600e3))return false
-   config=s.config
-   service={selling:s.selling||[],open:s.open,demo:!!s.demo}
- }
+ if(!restorePublicMenu())return false
  service.cached=true
  online=false
  if($('#buildmeal')){refreshDish();cachedNotice()}
@@ -163,7 +173,7 @@ async function catalog(){
    d.selling=[];d.online=false;d.pk=null
  }
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
- const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online
+ const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders
  if(d.rev<rev&&!d.config)return false
  if(staff&&!d.role&&session){
    setSession(null)
@@ -182,6 +192,7 @@ async function catalog(){
  return changed
 }
 Object.assign(icons,{
+ info:'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M12 11v5m0-9v.5',
  arrow:'M3 12h18m-7-7 7 7-7 7',upRight:'M5 19 19 5M6 5h13v13',
  cube:'M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
  bars:'M2 8h20M2 16h20', turn:'M4 9C-1 13 4 17 12 17c7 0 12-4 9-7-2-2-8-3-12-2m3-3L9 8l3 3'
@@ -196,7 +207,7 @@ const cocoScript=()=>`<svg aria-hidden="true" viewBox="0 0 139 63" width="112" h
 const findUs=()=>t('Finn oss','Find us','آدرس ما'),bookLabel=()=>t('Book en vogn','Book a truck','رزرو ماشین'),menuLabel=()=>t('Se menyen','View menu','مشاهده منو');
 const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)');
 const saveData=typeof navigator!=='undefined'&&navigator.connection?.saveData;
-const pickupCode=o=>'#'+String(o.pickup??o.num).padStart(3,'0')
+const pickupCode=o=>(o.demo?'D':'#')+String(o.pickup??o.num).padStart(3,'0')
 let stopped=!!(reducedMotion?.matches||saveData);
 let shutScene=()=>{};
 const isDishImage=s=>typeof s==='string'&&s.length<105000&&/^data:image\/(?:webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(s);
@@ -365,6 +376,8 @@ async function route(stay=false){
  // A fresh in-memory menu keeps the customer path free of loading screens.
  // Cold QR visits and checkout still go to the server.
  const freshMenu=online&&navigator.onLine&&Date.now()-catalogUpdatedAt<12000
+ if(active==='checkout'&&(pending?.demo||!pending&&cart.length&&rev&&freshMenu&&!service.cached))return checkoutView()
+ if(active==='checkout'&&cart.length&&!pending&&!navigator.onLine)return savedReview()
  if(active==='shop'&&service.cached&&isMenuPage()){shop();return}
  if(active==='shop'&&rev&&(
     hash.startsWith('dish-')||hash.startsWith('menu-')&&history.state?.fromDish||
@@ -376,11 +389,12 @@ async function route(stay=false){
   if(active!=='order'&&(active!=='display'||!rev)){
    // Avoid an empty loading screen on a weak festival connection. The live
    // response always wins and checkout still requires a new server quote.
-   const fallback=active==='shop'&&isMenuPage()&&!rev?setTimeout(()=>{
-     if(run===viewKey)viewSavedMenu()
-   },navigator.onLine?850:0):null
+   const preview=active==='shop'&&isMenuPage()&&!rev?viewSavedMenu:
+     active==='checkout'&&cart.length&&!pending?savedReview:null
+   const fallback=preview?setTimeout(()=>{if(run===viewKey)preview()},navigator.onLine?700:0):null
    try{await catalog()}catch(e){
     if(run===viewKey&&active==='shop'&&viewSavedMenu())return
+    if(run===viewKey&&active==='checkout'&&cart.length&&!pending)return savedReview()
     throw e
    }finally{clearTimeout(fallback)}
   }

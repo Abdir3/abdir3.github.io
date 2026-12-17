@@ -12,8 +12,8 @@ try{publicUrl=shopAddress({PUBLIC_SITE_URL:address,SITE_ORIGIN:new URL(address).
 if(!publicUrl)throw Error('PUBLIC_SITE_URL must be the approved HTTPS storefront. Pages demo URLs and development addresses are excluded.')
 const rootPath=new URL(publicUrl).pathname
 if(smsSupport&&(!/^[\p{L}\p{N} +.@()\-]{2,90}$/u.test(smsSupport)||/(?:sk|rk|whsec|xai|sb.secret)[-_]/i.test(smsSupport)))throw Error('Expected a public support phone number or email')
-const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','crew-latin.woff2','crew-fa.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','leaflet.js','leaflet.css','leaflet-license.txt','places-no.json','places-se.json','places-notice.txt','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
-const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','qr-print.js','operations.js','shift.js','shift.css','voice.js','markets.js','places.js','markets.css','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
+const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','crew-latin.woff2','crew-fa.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','leaflet.js','leaflet.css','leaflet-license.txt','places-no.json','places-se.json','places-notice.txt','nord-terrain.webp','nord-arctic.webp','nord-data.json','nord-elevation.png','nord-sources.txt','maplibre.js','maplibre-worker.js','maplibre.css','maplibre-license.txt','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
+const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','qr-print.js','operations.js','shift.js','shift.css','voice.js','markets.js','places.js','markets.css','nordic.js','nordic.css','cartography.js','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
 for(const cut of ['wide','tall'])files.push('assets/rhythm-'+cut+'.mp4','assets/rhythm-'+cut+'.webp')
 await mkdir(out,{recursive:true})
 if((await lstat(out)).isSymbolicLink())throw Error('Build output cannot be a link')
@@ -35,7 +35,7 @@ await writeFile(path.join(out,'_headers'),`/*
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), geolocation=(), microphone=(self)
-  Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.stripe.com; connect-src 'self' ${supabase} https://*.stripe.com; frame-src https://*.stripe.com https://*.stripe.network; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.stripe.com; connect-src 'self' https://tile.openstreetmap.org ${supabase} https://*.stripe.com; frame-src https://*.stripe.com https://*.stripe.network; frame-ancestors 'none'
 ${rootPath}sw.js
   Cache-Control: no-cache
 ${rootPath}site.js

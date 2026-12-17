@@ -14,6 +14,7 @@ Object.assign(icons,{
 const shiftNav={overview:'overview',menu:'fork',markets:'pin',finance:'revenue',trucks:'van',bookings:'calendar',qr:'qr',settings:'settings'}
 const shiftButton=(key,title)=>button('section:'+key,ic(shiftNav[key],21)+'<span>'+title+'</span>','shift-tab'+(section===key?' chosen':''),section===key?'aria-current="page"':'')
 function controlRoom(){
+ if(section==='markets'&&atlasMode==='map')return nordic.view()
  const titles=titleSet(), w=shiftWords()
  const day=new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',calendar:'gregory',weekday:'long',day:'numeric',month:'long'}).format(new Date())
  const tabs=Object.keys(shiftNav).map(k=>shiftButton(k,titles[k])).join('')
@@ -134,17 +135,17 @@ const statsOK=s=>Array.isArray(s?.totals)&&s.totals.every(r=>['day','week','mont
  ['net','refunded','gross','orders'].every(k=>salesValid(r[k]))&&r.net+r.refunded===r.gross)
 const salesUnavailable=()=>t('Salgstall utilgjengelige','Sales unavailable','آمار فروش در دسترس نیست')
 function shiftSummary(){
- const s=desk.stats,ready=statsOK(s),count=s?.active,requests=s?.requests
+ const s=desk.stats,ready=statsOK(s),current=service.demoOrders?s?.demoQueue:s,count=current?.active,requests=s?.requests
  const rows=ready?s.totals.filter(r=>r.span==='day'):[]
- const later=salesValid(s?.late)&&s.late>0
+ const later=salesValid(current?.late)&&current.late>0
  const sales=ready?shiftMoney(sumSales(rows,'net')):'—'
  return `<div class="pulse">
    ${button('seeSales',`<span>${t('Salg i dag','Sales today','فروش امروز')}${ic('revenue',18)}</span>
     <strong class="${sales.length>12?'wide':''}"><bdi>${sales}</bdi></strong>
     <small>${ready?salesCount(sumSales(rows,'orders')):salesUnavailable()}${ic('down',14)}</small>`,'today-sales')}
-   ${button('mode',`<span>${t('I kø nå','Live orders','در صف')}<i></i></span>
+   ${button('mode',`<span>${service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
     <strong>${salesValid(count)?shiftNumber(count):'—'}</strong>
-    <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(s.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
+    <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(current.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
  </div>${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`
 }
 function bucketLabel(span,i,date){

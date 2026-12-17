@@ -52,10 +52,16 @@ try{
  await buyer.check('input[name=extras]')
  await tap('quantity:1')
  await buyer.click('#buildmeal .paybtn')
- await buyer.click('.bagbar')
- await tap('pay')
+ await buyer.waitForURL('**/#checkout')
+ await buyer.waitForSelector('.reviewpage .cartline')
  await buyer.fill('#guest input[name=name]','Nora')
  await buyer.fill('#guest input[name=phone]','123')
+ // Repricing a visible order must retain entered contact fields without
+ // persisting contact details to local storage. Fixture has one fixed quote.
+ await buyer.evaluate(()=>checkoutView())
+ assert.equal(await buyer.inputValue('#guest input[name=name]'),'Nora')
+ assert.equal(await buyer.inputValue('#guest input[name=phone]'),'123')
+ assert.doesNotMatch(await buyer.evaluate(()=>JSON.stringify(localStorage)),/Nora/)
  await buyer.check('#guest input[name=sms]')
  await buyer.click('#guest .paybtn')
  await buyer.getByText(/Sjekk mobilnummeret/).waitFor()

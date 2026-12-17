@@ -60,7 +60,7 @@ async function manage(){
  if(role==='kitchen')return go('kitchen')
  const run=++deskRun
  const page=section
- const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview',finance:page==='finance'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css'),...(page==='markets'?[staffModule('places.js')]:[])])
+ const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview',finance:page==='finance'}),rpc('queue',{device,demo:!!service.demoOrders}),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css'),...(page==='markets'?[staffModule('places.js'),staffModule('nordic.js'),staffModule('nordic.css')]:[])])
  if(active!=='manage'||!role||run!==deskRun||section!==page)return
  desk=next;queue=orders;renderDesk()
 }

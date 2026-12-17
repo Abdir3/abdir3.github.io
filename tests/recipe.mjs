@@ -57,6 +57,7 @@ for(const engine of ['webkit','chromium'])await office(engine,48771,async({p,tap
  await guest.check('input[name=omit][value="1"]')
  assert.match(await guest.innerText('#buildmeal .paybtn'),/141/)
  await guest.click('#buildmeal .paybtn')
+ await guest.click('.reviewpage .addmore')
  await guest.click('.bagbtn')
  assert.match(await guest.innerText('.basketpanel'),/Chili, finhakket.*Salsa verde/s)
  await p.selectOption('[data-lang]','nb')

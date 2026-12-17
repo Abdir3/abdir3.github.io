@@ -1,0 +1,31 @@
+COCO • Map of Norway and Sweden
+Regional map data and rendering credits, 17 December 2026
+
+Relief and elevation
+NOAA National Centers for Environmental Information (2022).
+ETOPO 2022 15 Arc-Second Global Relief Model.
+https://doi.org/10.25921/fd45-gt74
+https://www.ncei.noaa.gov/products/etopo-global-relief-model
+COCO rendered the colours and shading from elevation measurements. Elevation
+is exaggerated in the 3D view. This map is for planning, not navigation.
+
+Country outlines and lakes
+Made with Natural Earth. 1:10m Admin 0 Countries and Lakes + Reservoirs.
+https://www.naturalearthdata.com/
+
+Place names
+GeoNames, © Kartverket, SSB, SCB. See places-notice.txt for data years,
+attribution, modifications and licence information.
+https://creativecommons.org/licenses/by/4.0/
+
+Street detail
+© OpenStreetMap contributors, available under the Open Database License.
+https://www.openstreetmap.org/copyright
+The tile provider only receives ordinary browser requests for viewed map tiles.
+
+Map software
+MapLibre GL JS 5.24.2, BSD 3-Clause. See maplibre-license.txt.
+Leaflet 1.9.4, BSD 2-Clause. See leaflet-license.txt.
+
+Market locations mark venue areas. Check organizer instructions for exact
+entrances, permitted vehicle access and stall assignments.

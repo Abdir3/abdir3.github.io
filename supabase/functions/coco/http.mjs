@@ -82,18 +82,18 @@ export async function handler(options){
       ok(!req.headers.get('origin')||req.headers.get('origin')===origin,'origin',403)
       ok(req.headers.get('content-type')?.startsWith('application/json'),'json',415)
       const {action,p}=JSON.parse(raw)
-      if(['book','quote','checkout','cancel','resume'].includes(action)){
+      if(['book','quote','checkout','cancel','resume','demoOrder'].includes(action)){
         const k=ip+action
         if(buckets.size>4096)buckets.clear()
         let b=buckets.get(k)
         if(!b||b.until<Date.now()){b={until:Date.now()+60000,n:0};buckets.set(k,b)}
-        ok(++b.n<=(action==='book'?6:80),'limit',429)
+        ok(++b.n<=(action==='book'?6:action==='demoOrder'?30:80),'limit',429)
       }
       const needsMerchant=['resume','cancel','refund','checkout','quote'].includes(action)||action==='catalog'&&env.PAYMENTS_ENABLED==='true'
       const app=needsMerchant?await merchant():current
       if(app===offline&&['resume','cancel','refund'].includes(action))ok(false,'unavailable',503)
       const result=await app.command(action,p,bearer)
-      if(action==='move'||action==='queue'||action==='counter')schedule(action==='move'&&p.status===2)
+      if(p?.demo!==true&&(action==='move'||action==='queue'||action==='counter'))schedule(action==='move'&&p.status===2)
       return reply(result)
     }catch(e){
       if(!e.status)console.error('COCO request failed',String(e.code||e.type||e.name).slice(0,48))

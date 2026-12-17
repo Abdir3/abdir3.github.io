@@ -1,4 +1,5 @@
 import {initial, validate, quote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
+import {rehearsals} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
@@ -27,6 +28,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   const address=shopAddress(env)
   const online=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
   const demo=env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
+  const demoOrders=demo&&env.DEMO_ORDERS_ENABLED==='true'
   async function access(bearer){
     if(!bearer)return {}
     const actor=(await identity(bearer))?.toLowerCase()
@@ -43,6 +45,12 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   const store=async(q=db.query,lock=false)=>{
     const [row]=await q('select * from coco.store where id'+(lock?' for update':''))
     return row
+  }
+  const practice=rehearsals(db,store)
+  async function dashboard(){
+    const stats=await shift(db.query)
+    if(demoOrders)stats.demoQueue=await practice.counts()
+    return stats
   }
   async function connected(q,id){
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
@@ -99,7 +107,15 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   }
   const publishable=env.GOOGLE_ENABLED==='true'&&/^sb_publishable_[\w-]{20,}$/.test(env.COCO_PUBLISHABLE_KEY||'')?env.COCO_PUBLISHABLE_KEY:undefined
   async function command(action,p={},bearer){
+    ok(p&&typeof p==='object'&&!Array.isArray(p))
     if(action==='client')return {publishable}
+    if(action==='demoOrder'){ok(demoOrders,'closed',409);return practice.create(p)}
+    if(p.demo===true){
+      ok(demoOrders,'closed',409)
+      if(action==='track')return practice.track(p)
+      if(action==='board')return practice.board()
+      ok(['queue','move'].includes(action))
+    }
     if(action==='board')return db.query("select pickup_num as num,stage as status,truck from coco.orders where state='paid' and stage<3 order by paid,num")
     if(action==='quote'){
       const {config,rev}=await store()
@@ -147,7 +163,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       }
       // Send images only when the menu has changed, even during busy service.
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
-      return {role,truck,rev,selling,open,online,
+      return {role,truck,rev,selling,open,online,demoOrders,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
         salesSite:address,
         publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
@@ -159,6 +175,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
       case 'queue':{
+        if(p.demo===true)return practice.queue(truck)
         if(p.station){
           ok(!truck||p.station===truck||p.station==='both','denied',403)
           const {config}=await store()
@@ -170,9 +187,10 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
           from coco.orders o where state='paid' and stage<3 and ($1::text is null or truck=$1) order by paid,num`,[truck])).map(ticket)
       }
       case 'counter':
+        ok(!demoOrders,'closed',409)
         ok(!truck||p.truck===truck,'denied',403)
         ok(['terminal','vipps'].includes(p.channel));return submit(p,p.channel,actor)
-      case 'move':return move(p,actor,truck)
+      case 'move':return p.demo===true?practice.move(p,truck):move(p,actor,truck)
       case 'availability':{
         ok(role==='kitchen'&&p.truck===truck,'denied',403)
         ok(typeof p.paused==='boolean'&&(p.eta===null||Number.isInteger(p.eta)&&p.eta>=1&&p.eta<=180)&&Array.isArray(p.sold))
@@ -193,7 +211,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         })
       }
       case 'history':return editLog(db.query,p.before)
-      case 'shift':return shift(db.query)
+      case 'shift':return dashboard()
       case 'config':
       case 'undoConfig':{
         return db.tx(async q=>{
@@ -220,7 +238,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       case 'desk':{
         const records=await db.query('select * from coco.records order by changed desc')
         const extras={leads:await research.leads(records),providers:research.capabilities}
-        if(p.overview)return {...extras,records,sales:[],stats:await shift(db.query),staffScopes:role==='owner',staff:[]}
+        if(p.overview)return {...extras,records,sales:[],stats:await dashboard(),staffScopes:role==='owner',staff:[]}
         const sales=await db.query(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
            (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)

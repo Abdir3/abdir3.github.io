@@ -71,16 +71,19 @@ export function validate(c){
   return c
 }
 export const openTruck=(c,id)=>c.trucks.find(t=>t.id===id&&!t.draft&&!t.archived&&!c.pause.includes(id)&&withinHours(t.hours))
-export function quote(c,p,counter=false){
+export function quote(c,p){return priced(c,p,false)}
+// This result cannot authorize payment or be saved as a sale.
+export function demoQuote(c,p){return priced(c,p,true)}
+function priced(c,p,practice){
   const truck=openTruck(c,p.truck)
-  requireOK(truck&&truck.location,'closed',409)
+  requireOK(truck&&(truck.location||practice),'closed',409)
   requireOK(Array.isArray(p.items)&&p.items.length&&p.items.length<=500)
   let cents=0
   const items=p.items.map(i=>{
     const dish=c.menu.find(m=>m.id===i.id&&m.truck===truck.id)
-    requireOK(dish&&dish.verified===true&&!dish.hidden&&!dish.sold,'unavailable',409)
+    requireOK(dish&&(practice||dish.verified===true)&&!dish.hidden&&!dish.sold,'unavailable',409)
     requireOK(Number.isInteger(i.qty)&&i.qty>0&&i.qty<=999&&str(i.note??'',220,true))
-    requireOK([0,15,25].includes(dish.vat),'vat',409)
+    if(!practice)requireOK([0,15,25].includes(dish.vat),'vat',409)
     const pick=(ids,options)=>{
       requireOK(Array.isArray(ids)&&ids.length<=options.length&&new Set(ids).size===ids.length)
       return ids.map(k=>{requireOK(Number.isInteger(k)&&options[k]!==undefined,'changed',409);return options[k]})
@@ -89,10 +92,12 @@ export function quote(c,p,counter=false){
     const price=dish.price+extras.reduce((n,x)=>n+x.price,0)
     const gross=price*100*i.qty
     cents+=gross
+    if(practice)return {id:i.id,qty:i.qty,price,title:dish.title,note:(i.note||'').trim(),omit,extras}
     const vatCents=Math.round(gross*dish.vat/(100+dish.vat))
     return {id:i.id,qty:i.qty,price,title:dish.title,allergens:dish.allergens,note:(i.note||'').trim(),omit,extras,vat:dish.vat,vatCents}
   })
   requireOK(cents===p.cents&&cents<=99999999,'changed',409)
+  if(practice)return {items,cents,location:truck.location||truck.name,truckName:truck.name,eta:truck.eta||c.eta}
   const vatCents=items.reduce((sum,item)=>sum+item.vatCents,0)
   return {items,location:truck.location,truckName:truck.name,eta:truck.eta||c.eta,cents,vatCents,netCents:cents-vatCents,
     pickupText:c.copy?.pickup||{}}

@@ -2,7 +2,7 @@
 
 **17 December 2026** · [Website](https://abdir3.github.io/street-duo/) · [Source](https://github.com/Abdir3/abdir3.github.io/tree/main/street-duo) · [Initial audit](https://github.com/Abdir3/abdir3.github.io/blob/main/PLAN.md)
 
-The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **Customers cannot pay online yet.** Booking enquiries are real. The approved Owner can review them in [Management](https://abdir3.github.io/street-duo/#manage) after signing in with Google.
+The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **Demo checkout sends tickets to the demo kitchen. Online payments and SMS are disabled.** Booking enquiries are real. The approved Owner can review them in [Management](https://abdir3.github.io/street-duo/#manage) after signing in with Google.
 
 **Use these QR downloads for the demo only.** [GitHub’s Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) exclude sites primarily dedicated to commercial transactions. The server keeps online sales closed on a GitHub Pages domain. Approve a sales host and print fresh signs from that host before taking orders.
 
@@ -12,13 +12,24 @@ The approved Rhythm film, QR links, demo menus and booking enquiry form are publ
 | --- | --- |
 | [Homepage](https://abdir3.github.io/street-duo/) | Full-screen film with muted playback. Tap the speaker for the soundtrack or **Bestill mat** for trucks. |
 | [Market QR](https://abdir3.github.io/street-duo/#market) | Direct truck selection, skipping the film. |
-| [COCO Taco](https://abdir3.github.io/street-duo/#menu-taco) · [Holy Crêpe](https://abdir3.github.io/street-duo/#menu-crepe) | Six demonstration dishes in total. Browse and customize, then choose **Se oppsummering** to see the total. This step sends no order and collects no payment details. |
+| [COCO Taco](https://abdir3.github.io/street-duo/#menu-taco) · [Holy Crêpe](https://abdir3.github.io/street-duo/#menu-crepe) | Six demonstration dishes in total. Customize a dish and tap **Se bestilling** to review the full order. **Bekreft demoordre** sends it to the demo kitchen. |
 | [Holy Gyros](https://abdir3.github.io/street-duo/#menu-gyros) · [Thai Food](https://abdir3.github.io/street-duo/#menu-thai) | Closed until menus are supplied. Two additional truck slots remain drafts. |
 | [Management](https://abdir3.github.io/street-duo/#manage) | Google login. The server decides who can open the dashboard. |
 | [Order Mode](https://abdir3.github.io/street-duo/#kitchen) | Staff queue, truck filter, oldest ticket, late timers, pause, sold out and handoff. |
 | [Pickup display](https://abdir3.github.io/street-duo/#display) | Public truck, number and stage. Customer names and contact details stay private. |
 
 Customer screens default to Norwegian. Staff screens default to Persian. Choose English with the globe. Customer and staff language preferences are independent.
+
+## Run the public demo
+
+1. Open **Ordremodus** in a signed-in staff browser and choose COCO Taco or all trucks. Use a separate browser for the customer's QR link.
+2. Pick Pollo Asado, **Uten løk**, extra guacamole and quantity two. At the starting prices this is 288 kr. Save to go directly to **Bestillingen din**. Edit quantities here or tap **Legg til mer** to return to the same truck.
+3. Confirm once. The status page and the kitchen show the same D-prefixed number. A lost response can be checked by reloading the order page. A retry reuses the same request identifier.
+4. Staff can start preparing, mark ready and record collection. The pickup display shows preparing and ready tickets. No food, payment, refund, phone number or SMS is involved. Customer names and contact details are unnecessary. Keep personal details out of notes.
+
+The server checks the current menu, quantities, options and total. Two independent settings, `BROWSE_DRAFT_MENU=true` and `DEMO_ORDERS_ENABLED=true`, enable this flow only when `PAYMENTS_ENABLED` is off. Keep `SMS_ENABLED=false` and leave merchant credentials unset. With demo orders off the draft menu remains browse-only. Keep the public demo separate from paid service.
+
+The demo uses the private `coco_demo.tickets` table with row level security. Staff membership and truck scope apply to every kitchen update. The public board returns only the number, truck, status and demo flag. Demo tickets stay out of sales reports and the SMS outbox. Counter sales are locked during the demo. The queue accepts up to 300 concurrent tickets. Tickets expire after 24 hours and the next new demo submission removes expired records.
 
 ## Opening a shift
 
@@ -40,7 +51,11 @@ The microphone uses a fixed list of edit actions in Norwegian, English and Persi
 
 ## Markets and Grok
 
-Select **Markeder** and search for a town, village, municipality or county. Search both countries or limit the results to Norway or Sweden. Spellings like Tromso, Aalesund and Gothenburg work. Check the municipality and county for places with the same name. **Norge + Sverige** zooms out to both mainland countries. The directory also includes Svalbard settlements.
+Open **Markeder** to explore the full-screen regional map. Select Norway or Sweden, tap a numbered marker to separate nearby events or choose a date to fly to the venue. **Omvisning** moves through dated events. Touch the map to pause. Tap **Detaljer** to review the lead. The list remains available through the list button. Open the map information button for deadline colours and credits.
+
+Toggle **3D** for relief and tilt on supported devices. Phones without WebGL 2 use a flat map. COCO loads its regional map from local assets and requests OpenStreetMap tiles only near street level. When street tiles fail, the regional map and event details remain available. The [map credits](street-duo/assets/nord-sources.txt) cover relief, boundaries and the rendering libraries. Rebuild the regional layers with `python server/build-nordic.py` using the dependencies listed in that file.
+
+Search for a town, village, municipality or county. Search both countries or limit the results to Norway or Sweden. Spellings like Tromso, Aalesund and Gothenburg work. Check the municipality and county for places with the same name. The frame button returns to both mainland countries. The directory also includes Svalbard settlements.
 
 Selecting a place shows mapped opportunities within 50 km by default. Change the radius or use **Vis alle** for the full list, including opportunities without coordinates. Distances are straight line. The map uses OpenStreetMap. Open a market for directions in Google Maps, organizer sources and the application status. Confirm the entrance or stall with the organizer. Adding a new market can suggest the selected locality, and leaves the exact venue coordinates for the operator to verify.
 
@@ -93,7 +108,7 @@ Online checkout asks for explicit confirmation of the two order texts when SMS i
 
 1. Use a separate Stripe Sandbox, an isolated database, sandbox keys and the matching sandbox webhook secret. Use [Stripe’s documented test payment methods](https://docs.stripe.com/testing). Keep tests out of the live merchant account and the public demo. The local mock suite checks the application independently of provider connectivity.
 2. In that isolated environment verify the signed success event, one pickup number, the correct kitchen, preparation, collection and refunds. Check retry and reconnect behavior against the same order. Use a simulated messaging provider unless there is separate permission for a specific real recipient and message count.
-3. Before commercial operation confirm merchant verification, pricing, allergens, VAT, staff permissions and kitchen readiness. Set `BROWSE_DRAFT_MENU=false` on the approved sales host. Get explicit owner approval for enabling payments and for enabling SMS. Keep unready trucks paused.
+3. Before commercial operation confirm merchant verification, pricing, allergens, VAT, staff permissions and kitchen readiness. Set `BROWSE_DRAFT_MENU=false` and `DEMO_ORDERS_ENABLED=false` on the approved sales host. Get explicit owner approval for enabling payments and for enabling SMS. Keep unready trucks paused.
 4. Reserve live mode for genuine customer purchases. Monitor settlement, the receipt and order status during service. Reconcile any legitimate refund through owner controls. Keep sales paused if readiness is uncertain.
 
 No live charge, customer text, refund, paid research call or application submission was used to verify this release.
@@ -117,7 +132,7 @@ To refresh the place directory, use Python with `pyproj` and `shapely` and run `
 Use Node 22 or newer, the locked dependencies, Chrome and Playwright WebKit. The print checks use Poppler's `pdftoppm` and `pdfinfo` when installed.
 
 1. Run `npm ci` and `npm start`. Keep the loopback server running for the layout and dish tests. It binds to `127.0.0.1` on port `47820`. It stores local PGlite state under `.coco/`. A local operator shortcut is generated there each time the server starts. Never share, commit or deploy it.
-2. In a second terminal run `npm run check`, `npm test`, `npm run test:rush` and `npm run test:browser`. The stress test uses a local database and simulated transports. It exercises 300 orders and 75 overlapping retries, 500 signed success deliveries, six queues, repeated Ready taps and 600 accepted local message jobs. These numbers do not establish hosted capacity.
+2. For a separate local demo use `COCO_DEMO_ORDERS=true` with a private local `COCO_DIR` when starting the server. The browser suite starts disposable demo databases automatically. In a second terminal run `npm run check`, `npm test`, `npm run test:rush` and `npm run test:browser`. The stress test uses a local database and simulated transports. It exercises 300 orders and 75 overlapping retries, 500 signed success deliveries, six queues, repeated Ready taps and 600 accepted local message jobs. These numbers do not establish hosted capacity.
 3. For the optional private identity fixture, `npm run check:google` reads `.coco/private/google-staff.env` with `OWNER_EMAIL`, `SUPABASE_URL` and `COCO_PUBLISHABLE_KEY`. It simulates Auth responses. The separate `start:google` profile requires an approved development callback. Leave production's Site URL unchanged.
 4. `npm run review` captures the simulated order #042 and management examples into `.coco/COCO-review.html` and checks both device views offline. `node tests/qr.mjs` regenerates the demonstration signs under `.coco/qr/`. No local URL should be printed.
 5. Run `node tools/history-audit.mjs` with full repository history and all intended files staged. This is a pattern check across reachable objects and the index. Review every finding before pushing. If a real credential is exposed, replace it at its source, including any shared in conversation.
@@ -127,5 +142,5 @@ Use Node 22 or newer, the locked dependencies, Chrome and Playwright WebKit. The
 - Review staged files and use a fast-forward push to the existing `main` branch. Commit only public site files, server source, tests and documentation. Leave unrelated repository paths intact. Keep `.coco/`, local state, credentials and raw media out of the release. [Environment template](https://github.com/Abdir3/abdir3.github.io/blob/main/.env.example) lists names only.
 - The portable sales build requires the two public addresses described above and exports only allowlisted files. The private operator shortcut, local state and server source stay out. GitHub Pages serves the demo in `street-duo/` directly. Supabase changes have their own release process.
 - For backend changes, check the target project, inspect pending migrations against the remote migration ledger and take a restorable backup before any destructive operation. Apply reviewed pending migrations once. Deploy the `coco` function with the checked-in `supabase/config.toml`. Maintain the per-action authentication checks for the shared public and signed routes. Never embed secrets in deploy commands, browser bundles or source control.
-- Check the deployed files and run `node tests/hosted.mjs --demo` while demo mode is active. The public check only reads safe data, visits truck links and checks the film, CTA and login page. For a separate shop, set the same two public build addresses and use `node tests/hosted.mjs --shop` to check the deployment. Test actual phones, wallets, SMS delivery, voice and separate staff accounts before advertising service.
+- Check the deployed files and run `node tests/hosted.mjs --demo` while demo mode is active. The public check visits truck links and checks the film, order review and login page. It blocks order submissions and leaves the demo queue untouched. For a separate shop, set the same two public build addresses and use `node tests/hosted.mjs --shop` to check the deployment. Test actual phones, wallets, SMS delivery, voice and separate staff accounts before advertising service.
 - To stop sales, pause trucks and disable `PAYMENTS_ENABLED`. Retain keys and callbacks for any in-flight authorizations, existing paid orders and refunds. Check outstanding transactions and queue state before any rollback. Revert the affected Pages commit with a new commit, or redeploy the last compatible function. Preserve orders, accounting history and existing data. Never roll the database back by dropping live tables.

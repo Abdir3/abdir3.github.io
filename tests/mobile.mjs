@@ -99,19 +99,19 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    await p.locator('#buildmeal').evaluate(form=>form.scrollIntoView({block:'end'}))
    await shot(p,'plate')
    await p.click('#buildmeal .paybtn')
-   if(!walkthrough){await tap(p,'dish:birria');await p.click('#buildmeal .paybtn')}
-   await p.waitForSelector('.bagbar')
+   if(!walkthrough){await p.click('.reviewpage .addmore');await tap(p,'dish:birria');await p.click('#buildmeal .paybtn')}
+   await p.waitForSelector('.reviewpage .cartline')
+   assert.equal(p.url(),base+'#checkout')
    const second=await p.context().newPage()
    second.setDefaultTimeout(8500)
    second.on('pageerror',e=>errors.push(e.message))
    await second.goto(base+'#menu-taco')
    await second.waitForSelector('.bagbar')
-   await p.reload();await p.click('.bagbar')
-   await p.waitForSelector('[data-do=pay]')
-   assert.equal((await p.innerText('[data-do=pay]')).trim(),'Til betaling')
+   await p.reload()
+   await p.waitForSelector('#guest')
+   assert.equal(await p.locator('.reviewpage .cartline').count(),walkthrough?1:2)
    await shot(p,'basket')
    if(walkthrough){
-     await tap(p,'pay')
      await p.waitForSelector('#guest')
      await p.locator('#guest .paybtn').scrollIntoViewIfNeeded()
      await shot(p,'guest')
@@ -128,7 +128,6 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
      await second.waitForFunction(()=>document.querySelector('.bagbtn span')?.textContent==='4')
      await tap(p,'less:0')
      await second.waitForFunction(()=>document.querySelector('.bagbtn span')?.textContent==='3')
-     await tap(p,'pay')
    }
    await guest()
    await second.waitForSelector('a[href="#checkout"].progresslink')
