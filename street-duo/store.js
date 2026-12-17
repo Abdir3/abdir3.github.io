@@ -237,7 +237,59 @@ function shop(){
 const calcUnit=(p,i)=>p.price+(i.extras||[]).reduce((sum,j)=>sum+(p.extras?.[j]?.price||0),0)
 const total=()=>cart.reduce((n,i)=>n+i.unit*i.qty,0)
 const lineKey=p=>JSON.stringify([p.price,p.title,p.truck,p.omit||[],p.extras||[],p.allergens,p.description,p.vat])
-const blocked=i=>{const p=itemBy(i.id);return !p||p.sold||p.hidden||!listed(i.truck)||p.truck!==i.truck||lineKey(p)!==i.version}
+const blocked=i=>{
+ const p=itemBy(i.id)
+ return !p||p.sold||p.hidden||!listed(i.truck)||p.truck!==i.truck||lineKey(p)!==i.version||
+   i.omit.some(n=>!p.omit?.[n])||i.extras.some(n=>!p.extras?.[n])||calcUnit(p,i)!==i.unit
+}
+const maxQty=()=>service.demoOrders?99:999
+const maxLines=()=>service.demoOrders?50:500
+const orderItems=rows=>rows.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras}))
+function basketProblem(rows){
+ if(rows.length>maxLines())return t('Maks '+maxLines()+' varelinjer per bestilling. Endre antall eller fjern en rett.','Up to '+maxLines()+' separate items per order. Adjust quantities or remove a dish.','در هر سفارش تا '+maxLines()+' ردیف مجاز است. تعداد را تغییر دهید یا یک غذا را حذف کنید.')
+ if(rows.some(i=>i.qty>maxQty()))return t('Velg maks '+maxQty()+' per rett.','Choose up to '+maxQty()+' per dish.','حداکثر تعداد هر غذا '+maxQty()+' است.')
+ const cents=rows.reduce((sum,i)=>sum+i.qty*i.unit*100,0)
+ if(cents>99999999||service.demoOrders&&JSON.stringify({truck:rows[0]?.truck,cents,items:orderItems(rows)}).length>24000)
+   return t('Bestillingen er for stor. Reduser antallet eller fjern en rett.','Order too large. Reduce quantities or remove a dish.','سفارش خیلی بزرگ است. تعداد را کم کنید یا یک غذا را حذف کنید.')
+ return ''
+}
+let removedLine=null,guestDraft=null
+function rememberGuest(){
+ // Keep contact details only in the current page's memory during edits.
+ const id=cart[0]?.truck
+ if(!/^#(?:checkout|menu-|dish-)/.test(location.hash)||pending)removedLine=null
+ if(!id||pending||!/^#(?:checkout|dish-|menu-)/.test(location.hash)){
+   guestDraft=null
+   return
+ }
+ const f=$('#guest')
+ if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,sms:!!f.elements.sms?.checked}
+ if(guestDraft?.id!==id)guestDraft=null
+}
+const storageMessage=()=>t('Kunne ikke lagre kurven. Tillat lagring og prøv igjen.','Could not save the basket. Allow storage and try again.','ذخیرهٔ سبد ممکن نشد. اجازهٔ ذخیره‌سازی بدهید و دوباره تلاش کنید.')
+function basketWarning(message){
+ let box=sheet.open?sheet.querySelector('.basket-warning'):$('.dishalert')||$('.reviewpage .basket-warning')
+ if(sheet.open&&!box){
+   box=document.createElement('p')
+   box.className='basket-warning'
+   box.setAttribute('role','alert')
+   sheet.querySelector('h3')?.after(box)
+ }
+ if(box?.isConnected)box.textContent=message
+ else say(message)
+}
+function commitBasket(rows,removed=null){
+ // Only publish a new basket after storage succeeds. Never mutate the
+ // selection already being validated by the server.
+ const next=rows.slice()
+ if(next.length)next[0]={...next[0],attempt:uid()}
+ if(!put('cart',next)){basketWarning(storageMessage());return false}
+ if(next[0]?.truck!==cart[0]?.truck)guestDraft=null
+ cart=next
+ removedLine=removed
+ updateBasket(false)
+ return true
+}
 function updateBasket(save=true){
  if(save){
   if(cart.length&&!cart[0].attempt)cart[0].attempt=uid()
@@ -277,6 +329,11 @@ function readChoices(form,p,n){
 }
 let replacing
 function customize(id,index=-1){
+ if(!canEditBasket())return
+ if(index<0&&cart.length>=maxLines()&&itemBy(id)?.truck===cart[0].truck){
+   go('checkout')
+   return say(t('Endre antallet i kurven. Maks '+maxLines()+' varelinjer.','Adjust quantities in your basket. Limit of '+maxLines()+' lines.','تعداد را در سبد تغییر دهید. حداکثر '+maxLines()+' ردیف مجاز است.'))
+ }
  const p=itemBy(id)
  if(!p||p.sold||p.hidden||!listed(p.truck))return say(sold())
  // Keep the menu position on its own history entry, with no personal data in links.
@@ -285,6 +342,12 @@ function customize(id,index=-1){
  history.replaceState({...history.state,fromDish},'')
  history.pushState({dish:id,index,fromReview,attempt:cart[0]?.attempt},'','#dish-'+id)
  route()
+}
+// A completed checkout is no longer an interactive step. Replacing it
+// avoids trapping the Back button between an empty review and the ticket.
+function replaceGuestView(target){
+ history.replaceState(null,'','#'+target)
+ return route()
 }
 function reviewOrder(){
  close()
@@ -304,8 +367,28 @@ function refreshDish(){
  // check the current item against the options the customer actually saw.
  $('#buildmeal')?.onchange()
 }
+function previousOptions(i,p){
+ // Option indices can change when staff edit the menu. Only carry across
+ // choices with an exact match, never a different extra at the same index.
+ let saved
+ try{saved=JSON.parse(i.version)}catch{return null}
+ if(!Array.isArray(saved)||(saved[1]??null)!==(p.title??null)||saved[2]!==p.truck)return null
+ const carry=(keys,old,now=[])=>keys.flatMap(j=>{
+   if(!Array.isArray(old)||old[j]===undefined)return []
+   const matches=now.flatMap((x,k)=>JSON.stringify(x)===JSON.stringify(old[j])?[k]:[])
+   return matches.length===1?matches:[]
+ })
+ return {qty:Math.min(maxQty(),i.qty),note:i.note,omit:carry(i.omit,saved[3],p.omit),extras:carry(i.extras,saved[4],p.extras)}
+}
 function dishPage(id){
- const p=itemBy(id)
+ const p=itemBy(id),state=history.state
+ const editing=state?.dish===id&&Number.isInteger(state.index)&&state.index>=0
+ if(editing&&(state.attempt!==cart[0]?.attempt||cart[state.index]?.id!==id||pending)){
+   // Forward after Save, or refresh after an edit on another device tab.
+   // An obsolete edit must never become an "add another" action.
+   const target=cart.length||pending?'checkout':p&&listed(p.truck)?'menu-'+p.truck:'market'
+   return replaceGuestView(target)
+ }
  if(!p||p.sold||p.hidden||!listed(p.truck)||!canBrowse(p.truck)){
   const target=p&&listed(p.truck)?'menu-'+p.truck:'market'
   app.innerHTML=`<section class="orderwrap"><h1>${p?.sold?sold():t('Ikke tilgjengelig','Unavailable','در دسترس نیست')}</h1>
@@ -313,9 +396,8 @@ function dishPage(id){
   return
  }
  truck=p.truck
- const state=history.state
- const index=state?.dish===id&&state.attempt===cart[0]?.attempt&&cart[state.index]?.id===id?state.index:-1
- const i=cart[index],original=i&&!blocked(i)?i:null
+ const index=editing?state.index:-1
+ const i=cart[index],repriced=i&&blocked(i),original=repriced?previousOptions(i,p):i
  qty=original?.qty||1
  const backName=i?basketLabel():truckName(p.truck)
  const backLabel=t('Tilbake til','Back to','بازگشت به')+' '+backName
@@ -329,6 +411,7 @@ function dishPage(id){
     <div class="dishtitle"><h1 id="dishname" tabindex="-1">${esc(nameOf(p))}</h1><strong>${money(p.price)}</strong></div>
     <p>${esc(descOf(p))}</p>
     <div class="dishallergy"><b>${alerg()}</b> · ${esc(allergens(p))}</div>
+    ${repriced?`<p class="dish-change" role="status">${t('Menyen er oppdatert. Sjekk pris, allergener og tilvalg før du lagrer.','Menu updated. Check the price, allergens and options before saving.','منو تغییر کرده است. قیمت، مواد حساسیت‌زا و انتخاب‌ها را پیش از ذخیره بررسی کنید.')}</p>`:''}
     ${choices(p,original,true)}
    </div>
    <div class="dishbar">
@@ -349,7 +432,7 @@ function dishPage(id){
   const moved=!!i&&cart[index]!==i
   const stale=moved||!current||current.sold||current.hidden||!listed(p.truck)||!canBrowse(p.truck)||lineKey(current)!==version
   save.disabled=saving||stale
-  minus.disabled=qty===1;plus.disabled=qty>=(service.demoOrders?99:999)
+  minus.disabled=qty===1;plus.disabled=qty>=maxQty()
   save.querySelector('span').textContent=money(readChoices(f,p,qty).unit*qty)
   f.querySelector('.dishalert').innerHTML=stale?`${moved?t('Kurven er endret','Basket changed','سبد تغییر کرد'):current?.sold?sold():t('Menyen er endret','The menu changed','منو تغییر کرد')} <a href="#menu-${p.truck}">${menuLabel()}</a>`:''
  }
@@ -363,36 +446,93 @@ function dishPage(id){
     replacing=item
     return modal(`<h3>${t('Bytte vogn?','Change trucks?','تغییر ماشین؟')}</h3><p>${t('Du kan bestille fra én vogn om gangen.','Order from one truck at a time.','در هر سفارش فقط از یک ماشین خرید کنید.')}</p>${button('switchbag',t('Tøm kurven og legg til','Replace basket','جایگزین کردن سبد'),'btn dark full')}${button('cart',basketLabel(),'btn full')}`,'sheetbody')
   }
+  const next=cart.slice()
+  if(i)next[index]=item;else next.push(item)
+  const issue=basketProblem(next)
+  if(issue)return basketWarning(issue)
+  if(!commitBasket(next))return
   saving=true
   save.disabled=true
-  if(i)cart[index]=item;else cart.push(item)
-  cart[0].attempt=uid()
-  updateBasket()
   reviewOrder()
  }
 }
 function rowDescription(i){
  const p=itemBy(i.id)
- if(blocked(i))return t('Retten er endret eller utsolgt. Velg på nytt.','Changed or sold out. Choose again.','غذا تغییر کرده یا تمام شده است. دوباره انتخاب کنید.')
+ if(p?.sold)return t('Utsolgt. Fjern retten for å fortsette.','Sold out. Remove this dish to continue.','تمام شده است. برای ادامه این غذا را حذف کنید.')
+ if(!p||p.hidden||p.truck!==i.truck||!listed(i.truck))return t('Ikke tilgjengelig. Fjern retten for å fortsette.','Unavailable. Remove this dish to continue.','موجود نیست. برای ادامه این غذا را حذف کنید.')
+ if(blocked(i))return t('Menyen er endret. Trykk på «Endre» for å sjekke retten.','Menu updated. Tap Edit to review this dish.','منو تغییر کرده است. برای بررسی غذا «ویرایش» را بزنید.')
  return [...i.omit.map(j=>exclude()+' '+optionName(p.omit[j])),...i.extras.map(j=>'+ '+optionName(p.extras[j].name)),i.note].filter(Boolean).map(esc).join(' · ')
 }
-function cartRows(editable,review=false){
- return cart.map((i,k)=>`<div class="cartline"><div class="row">${review&&itemBy(i.id)?photo(itemBy(i.id)):''}<b>${editable?'':i.qty+' × '}${esc(!blocked(i)?nameOf(itemBy(i.id)):i.title)}</b><strong>${money(i.unit*i.qty)}</strong></div>
- <small class="${blocked(i)?'warn':''}">${rowDescription(i)}</small>
- ${editable?`<div class="row">${button('editline:'+k,ic('edit',16)+t('Endre','Edit','ویرایش'),'modify')}${iconBtn('removeitem:'+k,'trash',t('Fjern','Remove','حذف')+' '+i.title)}${stepper('less:'+k,i.qty,'more:'+k)}</div>`:''}</div>`).join('')
+function removalNotice(){
+ if(!removedLine)return ''
+ const {item}=removedLine
+ return `<div class="removed-line" role="status">
+   <span><bdi>${item.qty} × ${esc(item.title)}</bdi> · ${t('fjernet','removed','حذف شد')}</span>
+   ${button('restoreLine',ic('undo',17)+t('Angre','Undo','بازگردانی'),'restore-line')}</div>`
+}
+function emptyBasket(){
+ const id=removedLine?.item.truck
+ const back=id&&listed(id)?'menu-'+id:'market'
+ return `${removalNotice()}<p class="basket-empty">${t('Kurven er tom','Your basket is empty','سبد خرید شما خالی است')}</p>
+ <a class="maincta" href="#${back}">${menuLabel()} ${ic('arrow')}</a>`
+}
+function cartRows(review=false){
+ const rows=cart.map((i,k)=>{
+  const dish=itemBy(i.id),unavailable=blocked(i)
+  const editable=dish&&!dish.sold&&!dish.hidden&&dish.truck===i.truck&&canBrowse(i.truck)
+  const title=dish&&!unavailable?nameOf(dish):i.title
+  const name=esc(title),desc=rowDescription(i)
+  const remove=t('Fjern','Remove','حذف')+' '+title
+  const decrease=t('Færre','Less','کمتر')+' '+title
+  const increase=t('Flere','More','بیشتر')+' '+title
+  const label=t('Endre','Edit','ویرایش')
+  return `<div class="cartline" data-line="${k}">
+   <div class="row">${review&&dish?photo(dish):''}<b>${name}</b><strong class="line-total">${money(i.unit*i.qty)}</strong></div>
+   ${desc?`<small class="${unavailable?'warn':''}">${desc}</small>`:''}
+   <div class="row">
+    ${editable?button('editline:'+k,ic('edit',16)+label,'modify','aria-label="'+label+' '+name+'"'):''}
+    ${iconBtn('removeitem:'+k,'trash',remove)}
+    <div class="flex stepper">${iconBtn('less:'+k,'minus',i.qty===1?remove:decrease)}
+     <strong>${i.qty}</strong>
+     ${button('more:'+k,ic('plus'),'circle',`aria-label="${esc(increase)}" ${unavailable||i.qty>=maxQty()?'disabled':''}`)}
+    </div>
+   </div></div>`
+ })
+ if(removedLine)rows.splice(removedLine.index,0,removalNotice())
+ const limit=maxLines()
+ const more=cart.length>=limit
+   ?`<p class="basket-limit" role="status">${t('Kurven har nå '+limit+' varelinjer. Endre antall, eller fjern en rett for å legge til en annen.','Your basket has '+limit+' lines. Change quantities or remove a dish to add another.','سبد شما '+limit+' ردیف دارد. تعداد را تغییر دهید یا برای افزودن غذایی دیگر یک ردیف را حذف کنید.')}</p>`
+   :`<a class="addmore" href="#menu-${encodeURIComponent(cart[0].truck)}">${ic('plus',18)} ${t('Legg til mer','Add more','افزودن غذای بیشتر')}</a>`
+ return rows.join('')+more
+}
+function patchCounts(root){
+ const lines=root.querySelectorAll('.cartline')
+ if(lines.length!==cart.length)return false
+ for(const [k,el] of lines.entries()){
+   const i=cart[k]
+   el.querySelector('.line-total').textContent=money(i.qty*i.unit)
+   el.querySelector('.stepper strong').textContent=i.qty
+   const [minus,plus]=el.querySelectorAll('.stepper button')
+   plus.disabled=blocked(i)||i.qty>=maxQty()
+   const label=(i.qty===1?t('Fjern','Remove','حذف'):t('Færre','Less','کمتر'))+' '+i.title
+   minus.setAttribute('aria-label',label);minus.title=label
+ }
+ root.querySelector('.sumline b:last-child').textContent=money(total())
+ root.querySelector('.removed-line')?.remove()
+ root.querySelector('.basket-warning').textContent=''
+ return true
 }
 const canCheckout=id=>readyToSell(id)&&cart.every(i=>i.truck===id&&!blocked(i)&&itemBy(i.id)?.verified)
 const demoLabel=()=>t('Demomeny','Demo menu','منوی نمایشی')
 function cartView(){
  if(!canEditBasket())return
  const id=cart[0]?.truck
- const locked=cart.some(blocked),waiting=service.cached||!navigator.onLine
+ const issue=basketProblem(cart),locked=!!issue||cart.some(blocked),waiting=service.cached||!navigator.onLine
  const pay=id&&canCheckout(id),demo=id&&!pay&&previewMenu(id)
  const next=service.demoOrders?addText():pay?t('Til betaling','Checkout','پرداخت'):t('Se oppsummering','View summary','مشاهده خلاصه')
- modal(`<h3>${basketLabel()}</h3>${!id?`<p>${t('Kurven er tom','Your basket is empty','سبد خرید شما خالی است')}</p><a class="maincta" href="#market">${menuLabel()} ${ic('arrow')}</a>`:
- `<h4>${esc(truckName(id))}${demo?' · '+demoLabel():''}</h4>${cartRows(true)}
- <a class="addmore" href="#menu-${id}">${ic('plus',18)} ${t('Legg til mer','Add more','افزودن غذای بیشتر')}</a>
- <div class="row sumline"><b>${t('Totalt','Total','جمع')}</b><b>${money(total())}</b></div>
+ modal(`<h3>${basketLabel()}</h3><p class="basket-warning" role="alert">${issue}</p>${!id?emptyBasket():
+ `<h4>${esc(truckName(id))}${demo?' · '+demoLabel():''}</h4>${cartRows()}
+ <div class="row sumline" aria-live="polite"><b>${t('Totalt','Total','جمع')}</b><b>${money(total())}</b></div>
  ${waiting?'<p class="offline-menu" role="status">'+t('Kurven er lagret. Vi sjekker menyen når du får nett.','Basket saved. We’ll check the menu when you reconnect.','سبد ذخیره شد. پس از اتصال، منو را بررسی می‌کنیم.')+'</p>':''}
  ${button('pay',next+ic('arrow'),'paybtn wide',locked||waiting?'disabled':'')}`}`,'sheetbody basketpanel')
 }
@@ -401,14 +541,19 @@ let stripeClient,stripeUI,stripeField,submitting=false
 // A menu redraw must never write an old basket over an order completed in a
 // different tab. The attempt is shared until a deliberate basket edit.
 function syncGuest(){
- const saved=get('cart',cart),next=get('pending',null),latest=get('receipt',null)
+ const saved=savedBasket(),next=get('pending',null),latest=get('receipt',null)
  const changed=Array.isArray(saved)&&JSON.stringify(saved)!==JSON.stringify(cart)
  const previous=pending?.token,different=next?.token!==previous
- if(changed)cart=saved
+ if(changed){cart=saved;removedLine=null;if(sheet.open&&(sheet.querySelector('[data-do^="switchtruck:"]')||sheet.querySelector('[data-do="switchbag"]')))close()}
  pending=next
  if(active!=='order')receipt=latest
+ else showOtherTickets()
  if(active==='checkout'&&(changed||different)){
-   if(previous&&!next&&latest?.token===previous)return go('order')
+   if(previous&&!next&&latest?.token===previous)return replaceGuestView('order')
+   if(changed&&!previous&&!next&&!cart.length){
+     const id=history.state?.reviewTruck
+     if(id&&listed(id))return replaceGuestView('menu-'+id)
+   }
    return route(true)
  }
  if(active!=='shop')return
@@ -442,7 +587,7 @@ function canEditBasket(){
    close();go('checkout')
    return false
  }
- if(JSON.stringify(get('cart',cart))!==JSON.stringify(cart)){
+ if(JSON.stringify(savedBasket())!==JSON.stringify(cart)){
    syncGuest()
    say(t('Kurven ble endret i en annen fane. Sjekk den igjen.','The basket changed in another tab. Check it again.','سبد در برگهٔ دیگری عوض شد. دوباره بررسی کنید.'))
    return false
@@ -457,7 +602,8 @@ const phoneChoice=()=>service.sms&&site.smsSupport?`<label class="option"><input
  <div id="phonechoice" hidden>${field(t('Norsk mobilnummer','Norwegian mobile number','شماره موبایل نروژ'),'phone','tel','',false,'autocomplete="tel" inputmode="tel" placeholder="+47"')}<small>${t('Én SMS fra Coco Food. Avmelding','One text from Coco Food. Opt out','یک پیامک از Coco Food. لغو')} · ${esc(site.smsSupport)}</small></div>`:''
 function phoneData(f){
  if(f.id!=='guest'&&!f.elements.sms?.checked)return {}
- let phone=f.elements.phone.value.replace(/[-\s().]/g,'').replace(/^00/,'+')
+ let phone=f.elements.phone.value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)&15))
+   .replace(/[-\s().\u200e\u200f]/g,'').replace(/^00/,'+')
  if(/^\d{8}$/.test(phone))phone='+47'+phone
  if(!/^\+[1-9]\d{6,14}$/.test(phone)||phone.startsWith('+47')&&!/^\+47[49]\d{7}$/.test(phone))throw problem(t('Sjekk mobilnummeret og landskoden.','Check your mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.'))
  return {phone,consent:!!f.elements.sms?.checked}
@@ -477,8 +623,9 @@ function paymentError(e){
 const setPending=p=>{
  const saved=get('pending',null)
  if(saved&&saved.token!==(p||pending)?.token){queueGuestSync();return false}
+ if(!put('pending',p))return false
  pending=p
- return put('pending',p)
+ return true
 }
 function stripeSDK(){
  if(window.Stripe)return Promise.resolve()
@@ -491,33 +638,145 @@ const demoNotice=()=>t('Ingen betaling. Bestillingen vises på demokjøkkenet. D
 const reviewTotal=()=>t('Totalt','Total','جمع')
 const confirmLabel=()=>t('Bekreft demoordre','Confirm demo order','تأیید سفارش نمایشی')
 const canDemo=id=>service.demoOrders===true&&service.demo&&!service.online&&online&&navigator.onLine&&!service.cached&&previewMenu(id)&&cart.length&&cart.every(i=>i.truck===id&&!blocked(i))
-async function checkoutView(){
- const guest=$('#guest')?.elements
- // Keep typed contact details in memory only while this review is repriced.
- const contact=guest?{name:guest.name.value,phone:guest.phone.value}:null
+let reviewRequest=0
+// Payment can outlive the page or the menu that priced it. Only describe
+// the customer's saved selection. Changing an extra later cannot relabel it.
+function submittedLines(d){
+ try{
+   const rows=JSON.parse(d.bag)
+   if(!Array.isArray(rows)||!rows.length||rows.some(i=>i.truck!==d.truck)||
+     rows.reduce((sum,i)=>sum+i.unit*i.qty*100,0)!==d.cents)return ''
+   return `<div class="submitted-items">${rows.map(i=>{
+     const [,,truck,omit,extras]=JSON.parse(i.version)
+     if(truck!==i.truck)throw Error('changed')
+     const choices=[...i.omit.map(k=>exclude()+' '+optionName(omit[k])),
+       ...i.extras.map(k=>'+ '+optionName(extras[k].name)),i.note].filter(Boolean)
+     return `<div class="submitted-line"><div class="row"><b>${esc(i.qty)} × <bdi>${esc(i.title)}</bdi></b>
+       <strong>${money(i.unit*i.qty)}</strong></div>
+       ${choices.length?'<small>'+choices.map(esc).join(' · ')+'</small>':''}</div>`
+   }).join('')}</div>`
+ }catch{return ''}
+}
+function lockReview(){
+ const lines=$('.review-items')
+ if(!pending||!lines)return
+ lines.outerHTML=submittedLines(pending)
+ $('.cartsummary')?.removeAttribute('inert')
+ if(!pending.demo)$('.reviewpage h1').textContent=checkoutTitle()
+}
+// Keep nearby pickups together when the guest orders from another truck.
+// Only the small pickup references are kept, never contact or order details.
+const recentTickets=saved=>{
+ const entries=[saved,...(Array.isArray(saved?.others)?saved.others:[])]
+ const seen=new Set()
+ const cutoff=Date.now()-4*3600e3
+ return entries.filter(r=>{
+   if(!r?.point||!Number.isInteger(r.num)||!(/^[\da-f-]{36}$/i.test(r.token))||
+     !(Date.parse(r.point.paid)>cutoff)||seen.has(r.token))return false
+   seen.add(r.token)
+   return true
+ }).map(({token,num,demo,point})=>({token,num,demo:!!demo,point:{truck:point.truck,location:point.location,paid:point.paid}}))
+}
+function saveTicket(ticket){
+ const next={...ticket}
+ delete next.others
+ if(!site.sandbox){
+   const others=recentTickets(get('receipt',null)).filter(r=>r.token!==ticket.token).slice(0,7)
+   if(others.length)next.others=others
+ }
+ return put('receipt',next)
+}
+function forgetTicket(token){
+ const saved=get('receipt',null)
+ if(!saved)return
+ const rest=recentTickets(saved).filter(o=>o.token!==token)
+ if(saved.token===token){
+   const [next,...others]=rest
+   if(next&&others.length)next.others=others
+   put('receipt',next||null)
+ }else if(Array.isArray(saved.others)&&saved.others.some(o=>o?.token===token)){
+   saved.others=rest.filter(o=>o.token!==saved.token)
+   put('receipt',saved)
+ }
+}
+let ticketChoices=[]
+function showOtherTickets(){
+ const box=$('.other-tickets')
+ if(!box||site.sandbox)return
+ const entries=recentTickets(get('receipt',null)).filter(o=>o.token!==receipt?.token)
+ if(box.childElementCount&&entries.length===ticketChoices.length&&entries.every((o,i)=>o.token===ticketChoices[i]?.token))return
+ ticketChoices=entries
+ box.innerHTML=entries.length?`<b>${t('Andre bestillinger','Other orders','سفارش‌های دیگر')}</b>`+entries.map((o,k)=>
+  button('watch:'+k,`<strong dir="ltr">${pickupCode(o)}</strong> <bdi>${esc(o.point.truck)}</bdi>${ic('arrow',18)}`,'other-ticket')
+ ).join(''):''
+}
+function watchTicket(index){
+ const id=ticketChoices[index]?.token
+ const target=recentTickets(get('receipt',null)).find(o=>o.token===id)
+ if(active!=='order')return
+ if(!target)return showOtherTickets()
+ receipt=target
+ saveTicket(target)
+ return route()
+}
+// Keep the recovery token until we can save the confirmed ticket. A
+// second tab may have already started a different basket.
+function saveConfirmed(d,ticket){
+ if(get('pending',null)?.token!==d.token)return
+ receipt=ticket
+ const saved=savedBasket()
+ const same=JSON.stringify(saved)===d.bag
+ if(same&&!put('cart',[]))return
+ cart=same?[]:saved
+ updateBasket(false)
+ if(saveTicket(ticket))setPending(null)
+}
+async function checkoutView(update=''){
+ const request=++reviewRequest
+ rememberGuest()
  pending=get('pending',null)
- if(!pending&&!cart.length)return go(receipt?.token?'order':history.state?.reviewTruck?'menu-'+history.state.reviewTruck:'market')
- const id=pending?.truck||cart[0].truck,v=truckBy(id)
- const eligible=canCheckout(id),demo=pending?pending.demo:!eligible&&previewMenu(id)
+ if(!pending&&!cart.length&&!removedLine)return replaceGuestView(history.state?.reviewTruck?'menu-'+history.state.reviewTruck:receipt?.token?'order':'market')
+ const id=pending?.truck||cart[0]?.truck||removedLine.item.truck,v=truckBy(id)
+ const issue=basketProblem(cart)
+ const eligible=!issue&&canCheckout(id),demo=pending?pending.demo:!eligible&&previewMenu(id)
  const label=v?.name||pending?.label||id
  const offline=!online||service.cached||!navigator.onLine
  const link=!pending?`#menu-${encodeURIComponent(id)}`:'#home'
  const top=`<header class="reviewhead">
    <a class="reviewback" href="${link}">${ic('prev',20)} <span>${pending?t('Hjem','Home','خانه'):menuWord()}</span></a>
    ${cocoMark()}${langSelect()}</header>`
- app.innerHTML=top+`<section class="checkoutbox reviewpage">
+ if(!pending&&!cart.length){
+   app.innerHTML=top+`<section class="checkoutbox reviewpage"><h1>${orderCopy()}</h1>
+      <div class="cartsummary empty-review">${emptyBasket()}<p class="basket-warning" role="alert"></p></div></section>`
+   return
+ }
+ const review=$('.reviewpage'),canPatch=update&&!pending&&review?.querySelector('.review-items')
+ if(canPatch){
+   if(update!=='count'||!patchCounts(review)){
+     review.querySelector('.review-items').innerHTML=cartRows(true)
+     review.querySelector('.sumline b:last-child').textContent=money(total())
+   }
+   review.querySelector('.basket-warning').textContent=issue
+   review.querySelector('.taxline')?.remove()
+ }else app.innerHTML=top+`<section class="checkoutbox reviewpage">
  <h1 tabindex="-1">${pending&&!pending.demo?checkoutTitle():orderCopy()}</h1>
  <div class="cartsummary"><div class="reviewtruck">${ic('pin',22)}<div><bdi>${esc(label)}</bdi>
  ${demo?'':`<small>${esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</small>`}</div>
  ${demo?`<span class="demo-stamp">${demoName()}</span>`:''}</div>
- ${pending?'':cartRows(true,true)+`<a class="addmore" href="${link}">${ic('plus',17)}${t('Legg til mer','Add more','افزودن غذای بیشتر')}</a>`}
- <div class="row sumline"><b>${reviewTotal()}</b><b>${money(pending?pending.cents/100:total())}</b></div></div>
+ ${pending?submittedLines(pending):`<div class="review-items">${cartRows(true)}</div>`}
+ <p class="basket-warning" role="alert">${issue}</p>
+ <div class="row sumline" aria-live="polite"><b>${reviewTotal()}</b><b>${money(pending?pending.cents/100:total())}</b></div></div>
  <div id="paymentbody"></div></section>`
  const box=$('#paymentbody')
  if(pending)return pending.demo?checkDemoOrder():settle()
+ if(issue){box.replaceChildren();return}
  if(!eligible){
   const changed=cart.some(blocked)
   if(canDemo(id)){
+   if(canPatch&&box.querySelector('.reviewfooter strong')){
+     box.querySelector('.reviewfooter strong').textContent=money(total())
+     return
+   }
    box.innerHTML=`<div class="demoinfo">${ic('info',19)}<p>${demoNotice()}</p></div>
      <div class="reviewfooter">${button('confirmDemo',`<span>${confirmLabel()}</span><strong>${money(total())}</strong> ${ic('arrow',20)}`,'paybtn wide')}</div>`
    return
@@ -528,20 +787,36 @@ async function checkoutView(){
   box.innerHTML=`<p role="status" class="closednote${offline?' offline-menu':''}">${notice}</p>${offline?button('retry',t('Prøv igjen','Retry','تلاش دوباره'),'btn dark'):''}`
   return
  }
- const selection={rev,items:cart,truck:id,cents:Math.round(total()*100)}
+ const selection={rev,items:orderItems(cart),truck:id,cents:Math.round(total()*100)}
  const bag=JSON.stringify(cart)
- box.innerHTML=`<p role="status">${t('Sjekker pris og meny …','Checking price and availability…','در حال بررسی قیمت و منو…')}</p>`
+ const previousForm=box.querySelector('#guest')
+ if(previousForm){
+   previousForm.onsubmit=e=>e.preventDefault()
+   previousForm.querySelector('.paybtn').disabled=true
+   previousForm.setAttribute('aria-busy','true')
+   previousForm.querySelector('.err').textContent=''
+ }else box.innerHTML=`<p role="status">${t('Sjekker pris og meny …','Checking price and availability…','در حال بررسی قیمت و منو…')}</p>`
+ const currentReview=()=>box.isConnected&&active==='checkout'&&request===reviewRequest&&!pending
+ // Price only the last value in a burst of taps. A slow reply from a
+ // previous quantity cannot re-enable payment or replace typed details.
+ if(update)await new Promise(resolve=>setTimeout(resolve,180))
+ if(!currentReview())return
  let quote
- try{quote=await rpc('quote',selection)}
- catch(e){
-   if(box.isConnected)box.innerHTML=`<p role="alert" class="closednote">${esc(paymentError(e))}</p>${button('retry',t('Prøv igjen','Retry','تلاش دوباره'),'btn dark')} <a class="textlink" href="#menu-${id}">${menuWord()}</a>`
+ try{
+   quote=await rpc('quote',selection)
+   if(quote.cents!==selection.cents)throw Error('changed')
+ }catch(e){
+   if(!currentReview())return
+   rememberGuest()
+   catalogUpdatedAt=0
+   box.innerHTML=`<p role="alert" class="closednote">${esc(paymentError(e))}</p>${button('retry',t('Prøv igjen','Retry','تلاش دوباره'),'btn dark')} <a class="textlink" href="#menu-${id}">${menuWord()}</a>`
    return
  }
- if(!box.isConnected)return
- if(quote.cents!==selection.cents||bag!==JSON.stringify(cart))return route()
+ if(!currentReview())return
+ if(bag!==JSON.stringify(cart)||bag!==JSON.stringify(savedBasket()))return syncGuest()
  $('.cartsummary .sumline b:last-child').textContent=money(quote.cents/100)
  $('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
- box.innerHTML=`<form id="guest">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
+ if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
  ${field(t('Mobilnummer','Mobile number','شماره همراه'),'phone','tel','+47 ',true,'autocomplete="tel" dir="ltr" inputmode="tel" maxlength="32" placeholder="+47 123 45 678"')}
  ${service.sms?`<label class="option"><input type="checkbox" name="sms" required>${t('Send meg to SMS fra Coco Food om bestillingen, ved betaling og når maten er klar.','Send me two Coco Food order texts, after payment and when ready.','دو پیامک از کوکو فود پس از پرداخت و هنگام آماده شدن غذا برایم بفرستید.')}</label>`:''}
  ${privacyNotice()}
@@ -549,15 +824,19 @@ async function checkoutView(){
  <button class="paybtn wide">${t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')} ${ic('arrow')}</button>
  </form>`
  const f=$('#guest')
- if(contact){
-   f.elements.name.value=contact.name
-   f.elements.phone.value=contact.phone
+ f.removeAttribute('aria-busy')
+ f.querySelector('.paybtn').disabled=false
+ if(!previousForm&&guestDraft?.id===id){
+   f.elements.name.value=guestDraft.name
+   f.elements.phone.value=guestDraft.phone
+   if(f.elements.sms)f.elements.sms.checked=guestDraft.sms
  }
  f.onsubmit=async e=>{
   e.preventDefault()
-  if(submitting||pending)return
-  if(get('pending',null)||JSON.stringify(get('cart',[]))!==bag||bag!==JSON.stringify(cart)){
-    cart=get('cart',[]);return route()
+  if(submitting||!currentReview())return
+  if(!navigator.onLine||service.cached)return savedReview()
+  if(get('pending',null)||JSON.stringify(savedBasket())!==bag||bag!==JSON.stringify(cart)){
+    cart=savedBasket();return route()
   }
   const btn=f.querySelector('.paybtn')
   try{
@@ -567,13 +846,24 @@ async function checkoutView(){
     if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart)})){
       pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
     }
+    guestDraft=null;removedLine=null
     submitting=true;btn.disabled=true
+    $('.cartsummary')?.setAttribute('inert','')
     const r=await rpc('checkout',data)
     if(active==='checkout'&&pending?.token===data.token)await renderPayment(r,data.token)
   }catch(e){
     if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used'].includes(e.message))setPending(null)
+    if(!box.isConnected)return
     if(pending)pendingUI()
-    else f.querySelector('.err').textContent=paymentError(e)
+    else{
+      $('.cartsummary')?.removeAttribute('inert')
+      if(['changed','closed','unavailable','vat'].includes(e.message)){
+        catalogUpdatedAt=0
+        say(paymentError(e))
+        return route(true)
+      }
+      f.querySelector('.err').textContent=paymentError(e)
+    }
   }finally{btn.disabled=false;submitting=false}
  }
 }
@@ -581,17 +871,8 @@ function demoDone(d,o){
  if(!o?.demo||!Number.isSafeInteger(o.pickup)||o.pickup<=0)throw Error('network')
  if(get('pending',null)?.token!==d.token)return syncGuest()
  const next={token:d.token,num:o.pickup,demo:true,point:{truck:o.truckName,location:o.location,paid:o.created}}
- if(!put('receipt',next))throw Error('storage')
- receipt=next
- if(JSON.stringify(get('cart',[]))===d.bag){
-   cart=[]
-   updateBasket()
- }
- setPending(null)
- if(active==='checkout'){
-   history.replaceState(null,'','#order')
-   return route()
- }
+ saveConfirmed(d,next)
+ if(active==='checkout')return replaceGuestView('order')
  if(active==='shop')syncGuest()
 }
 function demoRecheck(token){
@@ -625,9 +906,9 @@ async function confirmDemoOrder(){
  if(d&&!d.demo)return route()
  if(!d){
    const id=cart[0]?.truck
-   if(!id||!canEditBasket()||!canDemo(id))return route()
+   if(!id||!canEditBasket()||!canDemo(id)||basketProblem(cart))return route()
    const bag=JSON.stringify(cart)
-   if(bag!==JSON.stringify(get('cart',[])))return syncGuest()
+   if(bag!==JSON.stringify(savedBasket()))return syncGuest()
    d={token:cart[0].attempt||uid(),truck:id,label:truckName(id),cents:Math.round(total()*100),bag,demo:true,rev}
    if(!setPending(d)){
      pending=null
@@ -638,15 +919,17 @@ async function confirmDemoOrder(){
  submitting=true
  const box=$('#paymentbody')
  box.innerHTML=`<p class="closednote" role="status">${t('Sender til demokjøkkenet …','Sending to the demo kitchen…','ارسال به آشپزخانهٔ نمایشی…')}</p>`
- $('.cartsummary')?.setAttribute('inert','')
+ lockReview()
  try{
-   const items=JSON.parse(d.bag).map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras}))
+   removedLine=null
+   const items=orderItems(JSON.parse(d.bag))
    const o=await rpc('demoOrder',{token:d.token,truck:d.truck,cents:d.cents,rev:d.rev,items})
    return demoDone(d,o)
  }catch(e){
    if(d.token!==pending?.token)return
    if(['changed','closed','invalid','unavailable','size','limit','expired'].includes(e.message)){
      setPending(null)
+     catalogUpdatedAt=0
      if(active==='checkout'){
        await route()
        say(['size','limit'].includes(e.message)?t('Demokjøkkenet er fullt. Prøv igjen senere.','The demo kitchen is at capacity. Try again later.','ظرفیت آشپزخانهٔ نمایشی تکمیل است. بعداً دوباره امتحان کنید.'):paymentError(e))
@@ -655,6 +938,7 @@ async function confirmDemoOrder(){
  }finally{submitting=false}
 }
 function pendingUI(){
+ lockReview()
  const box=$('#paymentbody')
  if(box)box.innerHTML=`<p role="status" id="awaiting-payment">${checkText()}</p>${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}`
 }
@@ -671,15 +955,15 @@ async function renderPayment(r,token){
  if(get('pending',null)?.token!==token){queueGuestSync();return}
  const box=$('#paymentbody')
  if(r.state==='paid'){
-   receipt={token:pending.token};put('receipt',receipt)
-   if(JSON.stringify(cart)===pending.bag){cart=[];updateBasket()}
-   setPending(null)
-   return go('order')
+   saveConfirmed(pending,{token})
+   return replaceGuestView('order')
  }
  if(r.state==='rejected'){
-   if(cart[0]){cart[0].attempt=uid();updateBasket()}
+   const saved=savedBasket()
+   if(saved.length&&JSON.stringify(saved)===pending.bag&&!commitBasket(saved))return pendingUI()
    setPending(null);say(t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'));return route()
  }
+ lockReview()
  if(!r.secret||!service.pk){pendingUI();return}
  await stripeSDK()
  if(!box.isConnected||pending?.token!==token)return
@@ -725,8 +1009,10 @@ function showSavedPickup(){
   ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
    <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b>${saved.point.truck===saved.point.location?'':`<p>${ic('pin',18)} ${esc(saved.point.location)}</p>`}</div>`:''}
   <p class="pickup-help" role="status">${message} ${receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  <div class="other-tickets"></div>
   ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
  </section>`
+ showOtherTickets()
 }
 // A tap, a foreground event and the regular poll can coincide. Share one
 // request within this view so an older response cannot undo a newer stage.
@@ -740,7 +1026,7 @@ function track(){
 }
 async function readTicket(){
  if($('#expired-ticket'))return
- if(!receipt)return go('market')
+ if(!receipt)return replaceGuestView(pending?'checkout':'market')
  const token=receipt.token,screen=viewKey
  let o
  const isDemo=!!receipt.demo
@@ -756,25 +1042,23 @@ async function readTicket(){
  if(!o.num){
    const ended=['missing','rejected'].includes(o.state)
    if(ended){
-     if(get('receipt',null)?.token===token)put('receipt',null)
+     forgetTicket(token)
      receipt=get('receipt',null)
    }
    if(!ended&&$('#checking-ticket'))return
    const message=isDemo&&ended?t('Demoordren er utløpt.','This demo order has expired.','این سفارش نمایشی منقضی شده است.'):o.state==='missing'?t('Vi finner ikke bestillingen. Sjekk lenken i SMS-en.','Order not found. Check your text message link.','سفارش پیدا نشد. پیوند پیامک را بررسی کنید.'):
      ended?t('Betalingen ble avbrutt.','Payment cancelled.','پرداخت لغو شد.'):checkText()
    app.innerHTML=nav()+`<section class="receipt" id="${ended?'expired-ticket':'checking-ticket'}"><p role="status">${message}</p>
-     <a class="btn dark" href="#market">${menuWord()}</a></section>`
+     <div class="other-tickets"></div><a class="btn dark" href="#market">${menuWord()}</a></section>`
+   showOtherTickets()
    return
- }
- if(pending?.token===token){
-   if(JSON.stringify(cart)===pending.bag){cart=[];updateBasket()}
-   setPending(null)
  }
  const linked=location.hash==='#receipt-'+token
  if(linked)history.replaceState(null,'',location.pathname+'#order')
  const key=[o.num,o.status,o.refunded,lang,o.smsOptIn].join('.')
  if($('.orderpaper')?.dataset.key===key){
    $('#pickup-gap')?.remove()
+   showOtherTickets()
    const optOut=$('.orderpaper [data-do=noSMS]')
    if(optOut)optOut.disabled=false
    return
@@ -784,7 +1068,9 @@ async function readTicket(){
  // A receipt already being watched in a different tab must not overwrite
  // a newer purchase every time the older ticket changes status.
  const saved=get('receipt',null)
- if(!saved||saved.token===token||linked)put('receipt',receipt)
+ if(pending?.token===token)saveConfirmed(pending,receipt)
+ else if(!saved||saved.token===token||linked)saveTicket(receipt)
+ else if(o.status>=3)forgetTicket(token)
  const ready=o.status===2
  const pickupNote=o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
@@ -793,38 +1079,79 @@ async function readTicket(){
  ${!o.demo&&o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
  ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
+ <div class="other-tickets"></div>
  ${!o.demo&&o.smsOptIn&&o.status<4?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
  <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${o.demo?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
  ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
+ ${site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
  ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></section>`
+ showOtherTickets()
  if(ready)navigator.vibrate?.([120,90,120])
 }
-function changeCount(v,n){
- if(!canEditBasket()||!cart[v])return
- const id=cart[v].truck
- cart[v].qty=Math.min(service.demoOrders?99:999,cart[v].qty+n)
- cart=cart.filter(i=>i.qty)
- if(cart[0])cart[0].attempt=uid()
- updateBasket()
- if(active==='checkout'&&!sheet.open){
-   if(!cart.length){
-     history.replaceState(null,'','#menu-'+id)
-     return route()
-   }
-   return checkoutView()
- }
+function repaintBasket(kind){
+ if(active==='checkout'&&!sheet.open)return checkoutView(kind)
+ const el=$('.basketpanel')
+ if(!el||!sheet.open)return
+ if(kind==='count'&&!basketProblem(cart)&&!el.querySelector('.basket-warning')?.textContent&&patchCounts(el))return
+ const y=el.scrollTop
  cartView()
+ sheet.scrollTop=y
 }
+function changeCount(k,n){
+ if(!canEditBasket()||!cart[k]||submitting)return
+ const next=cart.slice(),item=next[k],qty=item.qty+n
+ if(qty>maxQty()&&n>0)return
+ if(qty<=0)next.splice(k,1)
+ else next[k]={...item,qty}
+ const issue=basketProblem(next)
+ if(n>0&&issue)return basketWarning(issue)
+ if(!commitBasket(next,qty<=0?{index:Number(k),item}:null))return
+ return repaintBasket(qty<=0?'lines':'count')
+}
+function restoreLine(){
+ if(!removedLine||!canEditBasket()||submitting)return
+ const {item,index}=removedLine
+ if(cart.length&&item.truck!==cart[0].truck)return
+ const next=cart.slice()
+ next.splice(index,0,item)
+ if(commitBasket(next))return repaintBasket('lines')
+}
+// A second tap can hit a different action that just appeared under the
+// customer's thumb (Review → Confirm, or Confirm → Home). Intercept that
+// click before default form submission. Keep rapid taps on a stable control.
+let orderTap,lastPointerType
+document.addEventListener('pointerdown',e=>{lastPointerType=e.pointerType},true)
+document.addEventListener('pointercancel',()=>{orderTap=null},true)
+document.addEventListener('wheel',()=>{orderTap=null},{passive:true})
+document.addEventListener('click',e=>{
+ if(!e.isTrusted||!e.detail||!['shop','checkout','order'].includes(active))return
+ const previous=orderTap
+ // WebKit sometimes reports the synthesized touch click as a mouse.
+ const touch=lastPointerType==='touch'||e.pointerType==='touch'
+ const repeat=touch?previous?.touch:e.detail>1
+ if(previous&&repeat&&!previous.button.isConnected&&e.timeStamp-previous.at<540&&
+    Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<46){
+   e.preventDefault()
+   e.stopImmediatePropagation()
+   return
+ }
+ orderTap=null
+ const button=e.target.closest('button,a')
+ if(!button||!button.matches('.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
+ const tap={button,touch,x:e.clientX,y:e.clientY,at:e.timeStamp}
+ orderTap=tap
+ setTimeout(()=>{if(orderTap===tap)orderTap=null},600)
+},true)
 const storeActions={
- keeptruck:()=>{close();go('menu-'+cart[0].truck)},
- switchtruck:id=>{if(!canEditBasket())return;if(!canBrowse(id)||pending)return go(pending?'checkout':'market');cart=[];close();updateBasket()},
+ keeptruck:()=>{close();if(cart.length)go('menu-'+cart[0].truck)},
+ switchtruck:id=>{if(!canEditBasket())return;if(!canBrowse(id)||pending)return go(pending?'checkout':'market');if(commitBasket([]))close()},
  category:(v,x,b)=>{
    for(const h of $$('.category'))h.setAttribute('aria-pressed',String(h===b))
    for(const item of $$('.buyline'))item.hidden=!!b.dataset.name&&item.dataset.category!==b.dataset.name
  },
- removeitem:k=>changeCount(k,-cart[k].qty),
+ restoreLine,removeitem:k=>cart[k]&&changeCount(k,-cart[k].qty),
  dimension:(v,x,b)=>{
    const host=$('#orbit'),on=host.hidden
    $('#fleetart').hidden=on;host.hidden=!on
@@ -832,21 +1159,22 @@ const storeActions={
    if(on&&!viewer)shutScene=mountTruck()
    else viewer?.visible(on)
  },
- nav:navigation,cart:cartView,dish:id=>customize(id),editline:k=>customize(cart[k].id,+k),
+ nav:navigation,cart:cartView,dish:id=>customize(id),editline:k=>cart[k]&&customize(cart[k].id,+k),
  dishback:()=>leaveDish(document.body.dataset.view.slice(5)),
- quantity:n=>{qty=Math.max(1,Math.min(service.demoOrders?99:999,qty+Number(n)));$('#buildmeal .stepper strong').textContent=qty;refreshDish()},
+ quantity:n=>{qty=Math.max(1,Math.min(maxQty(),qty+Number(n)));$('#buildmeal .stepper strong').textContent=qty;refreshDish()},
  switchbag:()=>{
   if(!canEditBasket())return
-  if(blocked(replacing)){close();refreshDish();return}
-  cart=[replacing];updateBasket();reviewOrder()
+  if(!replacing||blocked(replacing)||!canBrowse(replacing.truck)){close();refreshDish();return}
+  if(commitBasket([replacing])){replacing=null;reviewOrder()}
  },
  less:v=>changeCount(v,-1),more:v=>changeCount(v,1),pay:()=>{close();go('checkout')},
  confirmDemo:confirmDemoOrder,checkDemo:checkDemoOrder,
  resume:settle,abandon:async()=>{if(!pending||submitting)return;const token=pending.token;await renderPayment(await rpc('cancel',{token}),token)},
+ watch:watchTicket,
  refreshTicket:async(v,x,b)=>{b.disabled=true;try{await track()}finally{b.disabled=false}},
  finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){
-   if(get('receipt',null)?.token===receipt?.token)put('receipt',null)
-   receipt=null
+   forgetTicket(receipt?.token)
+   receipt=get('receipt',null)
  }else receipt=get('receipt',receipt)
  go('home')},
  noSMS:async(v,x,b)=>{await rpc('noSMS',{token:receipt.token});b.remove()}

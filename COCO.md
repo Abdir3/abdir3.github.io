@@ -23,9 +23,12 @@ Customer screens default to Norwegian. Staff screens default to Persian. Choose 
 ## Run the public demo
 
 1. Open **Ordremodus** in a signed-in staff browser and choose COCO Taco or all trucks. Use a separate browser for the customer's QR link.
-2. Pick Pollo Asado, **Uten løk**, extra guacamole and quantity two. At the starting prices this is 288 kr. Save to go directly to **Bestillingen din**. Edit quantities here or tap **Legg til mer** to return to the same truck.
+2. Pick Pollo Asado, **Uten løk**, extra guacamole and quantity two. At the starting prices this is 288 kr. Save to go directly to **Bestillingen din**. Change quantities here or use **Legg til mer** to add a different dish or a second version of the same dish. Each line has its own extras, omissions and kitchen note. Use **Endre** to revise one line, the bin to remove it and **Angre** to undo the last removal, even in an empty basket.
 3. Confirm once. The status page and the kitchen show the same D-prefixed number. A lost response can be checked by reloading the order page. A retry reuses the same request identifier.
 4. Staff can start preparing, mark ready and record collection. The pickup display shows preparing and ready tickets. No food, payment, refund, phone number or SMS is involved. Customer names and contact details are unnecessary. Keep personal details out of notes.
+5. Use **Ny bestilling** for another truck. A basket belongs to one truck. Switching before confirmation asks whether to keep or clear it. After confirmation the customer can switch pickup tickets under **Andre bestillinger**. Check both the truck and the number. Separate trucks can have the same number.
+
+The demo allows 50 separate lines and 99 of each line. A changed menu flags affected lines before checkout. A sold-out dish can be removed without losing the others. Offline edits are saved locally. After reconnecting, checkout requires the current menu again. Contact fields survive in-page edits, with the customer asked to re-enter them after a reload. The browser keeps the most recent pickup and shows up to seven additional references from the last four hours. The references contain pickup information only. The server supplies the current preparation stage.
 
 The server checks the current menu, quantities, options and total. Two independent settings, `BROWSE_DRAFT_MENU=true` and `DEMO_ORDERS_ENABLED=true`, enable this flow only when `PAYMENTS_ENABLED` is off. Keep `SMS_ENABLED=false` and leave merchant credentials unset. With demo orders off the draft menu remains browse-only. Keep the public demo separate from paid service.
 
@@ -180,7 +183,8 @@ Use Node 22 or newer, the locked dependencies, Chrome and Playwright WebKit. The
 3. For the optional private identity fixture, `npm run check:google` reads `.coco/private/google-staff.env` with `OWNER_EMAIL`, `SUPABASE_URL` and `COCO_PUBLISHABLE_KEY`. It simulates Auth responses. The separate `start:google` profile requires an approved development callback. Leave production's Site URL unchanged.
 4. `npm run review` captures the simulated order #042 and management examples into `.coco/COCO-review.html` and checks both device views offline. `node tests/qr.mjs` regenerates the demonstration signs under `.coco/qr/`. No local URL should be printed.
 5. `node --test tests/sandbox.test.mjs` and `node tests/sandbox.mjs` use local provider fixtures. The browser test intercepts all traffic, verifies customer and kitchen screens and opens the SMS receipt as a signed-out guest. No real payment or SMS is submitted.
-6. Run `node tools/history-audit.mjs` with full repository history and all intended files staged. This is a pattern check across reachable objects and the index. Review every finding before pushing. If a real credential is exposed, replace it at its source, including any shared in conversation.
+6. `node tests/basket.mjs` exercises mixed orders, changed prices and extras, fast taps, delayed replies, offline and storage failures, two tabs, cancellation, large baskets, multiple trucks and pickup switching in Chromium and WebKit. Local fixtures handle every request. No external order, payment or SMS is made.
+7. Run `node tools/history-audit.mjs` with full repository history and all intended files staged. This is a pattern check across reachable objects and the index. Review every finding before pushing. If a real credential is exposed, replace it at its source, including any shared in conversation.
 
 ### Publishing and recovery
 

@@ -138,6 +138,46 @@ body[data-view=checkout]{background:#fffaf0}
 .reviewpage .addmore{display:inline-flex;align-items:center;min-height:48px;margin:2px 0;gap:6px;font-size:15px;font-weight:800}
 .reviewpage .sumline{margin:0;border-top:1px dashed #0003;padding-block:14px 4px}
 .reviewpage .taxline{margin:6px 0}
+.other-tickets:not(:empty){display:grid;gap:7px;margin-block:16px}
+.other-tickets>b{font-size:14px}
+.other-ticket{display:flex;align-items:center;gap:10px;width:100%;text-align:start;min-height:50px;padding:10px 13px;border-radius:15px;background:#fff;border:1px solid #d7d2c8;font-size:16px;touch-action:manipulation}
+.other-ticket strong{font-variant-numeric:tabular-nums;background:var(--gold);border-radius:8px;padding:4px 6px}
+.other-ticket bdi{overflow-wrap:anywhere;font-weight:740}
+.other-ticket svg{margin-inline-start:auto;flex:none}
+[dir=rtl] .other-ticket svg{transform:scaleX(-1)}
+.orderview .new-order{display:flex;min-height:46px;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-weight:750}
+.submitted-line{padding:14px 0;line-height:1.4}
+.submitted-line+.submitted-line{border-top:1px solid #0002}
+.submitted-line .row{align-items:baseline;flex-wrap:wrap}
+.submitted-line strong{white-space:nowrap;margin-inline-start:auto}
+.submitted-line small{display:block;white-space:pre-wrap;margin-top:4px;font-size:15px}
+.basket-warning:empty{display:none}
+.basket-limit{font-size:15px;margin:12px 0;line-height:1.45;color:#58430e;background:#fff4c3;border-radius:12px;padding:12px}
+.basket-warning:not(:empty),.dish-change{background:#fff0d4;color:#6c360e;border-radius:12px;padding:12px;font-size:.95rem;line-height:1.4;margin:12px 0;text-align:start}
+.removed-line{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:76px;padding:10px 0;line-height:1.35;border-bottom:1px solid #17161020}
+.removed-line span{color:#56504a;font-weight:650;overflow-wrap:anywhere}
+.restore-line{display:inline-flex;flex:none;justify-content:center;align-items:center;gap:6px;min-height:44px;color:#123b31;background:#bdf5e9;border:0;font-weight:800;border-radius:14px;padding:8px 12px}
+.empty-review .basket-empty{font-size:1.2rem;font-weight:750;margin:22px 0}
+.empty-review .maincta,.basketpanel .maincta{font-size:17px;min-height:50px;padding-inline:20px;gap:16px}
+.reviewpage .empty-review{padding-bottom:18px}
+.reviewpage .cartline .row:first-child{flex-wrap:wrap}
+.reviewpage .cartline .row:first-child b{flex:1 1 4em}
+.cartline .stepper strong{min-width:2ch;text-align:center;font-variant-numeric:tabular-nums}
+.cartline small,.orderview .row span,.ticketlines .row span{overflow-wrap:anywhere;min-width:0}
+.basketpanel .cartline .row:last-child{gap:6px}
+.basketpanel .cartline .stepper{margin-inline-start:auto;gap:6px}
+.basketpanel .cartline .row:last-child button{min-height:44px;min-width:44px}
+.basketpanel .cartline .modify{padding-inline:4px}
+[dir=rtl] .cartline .stepper{margin-left:0;margin-right:auto}
+.cartline .stepper button:disabled{opacity:.42}
+.reviewpage .cartline,.reviewpage .addmore,.reviewpage .removed-line{scroll-margin-block:12px 96px}
+.reviewpage .reviewfooter,.cartline .row:last-child button,.restore-line,.dishbuttons button{touch-action:manipulation}
+#guest[aria-busy=true] .paybtn{opacity:.56;cursor:progress}
+@media(max-width:380px){
+ .basketpanel .cartline .row:last-child{gap:4px}
+ .basketpanel .cartline .stepper{gap:2px}
+ .cartline .stepper strong{min-width:1.5ch}
+}
 .reviewpage #paymentbody{padding-bottom:20px}
 .reviewpage #paymentbody:has(.reviewfooter){display:contents}
 .demoinfo{display:flex;gap:9px;color:#504a41;font-size:15px;line-height:1.4;align-items:flex-start;padding:2px 6px 18px}
@@ -158,9 +198,11 @@ body[data-view=checkout]{background:#fffaf0}
  .reviewhead .mark{width:76px}
  .reviewtruck{font-size:15px}
  .reviewpage .cartline .modify{padding-inline:3px}
+ .orderpaper:has(.other-ticket) .tickethead{padding-block:18px}
+ .orderpaper:has(.other-ticket) .ordersteps{margin-block:14px}
  .orderpaper .tickethead strong{font-size:clamp(44px,20vw,74px)}
  .orderpaper .ordersteps{font-size:12px;flex-wrap:wrap}
 }
 @media(prefers-reduced-motion:no-preference){
- .reviewpage .cartsummary,.orderpaper .tickethead{animation:showDish .23s ease-out}
+ .orderpaper .tickethead{animation:showDish .23s ease-out}
 }

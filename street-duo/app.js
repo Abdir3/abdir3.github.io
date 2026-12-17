@@ -7,7 +7,17 @@ const storageFor=k=>k==='session'&&loopback&&endpoint?sessionStorage:localStorag
 const storageKey=k=>(site.sandbox&&k!=='session'?'coco.test.':'coco.')+k
 const get=(k,f)=>{try{return JSON.parse(storageFor(k).getItem(storageKey(k)))??f}catch{return f}},put=(k,v)=>{try{storageFor(k).setItem(storageKey(k),JSON.stringify(v));return true}catch{return false}},uid=()=>crypto.randomUUID();
 const esc=x=>String(x??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-let lang=get('lang','nb'), device=get('device',uid()), cart=get('cart',[]),receipt=get('receipt',null),session=get('session',null);
+function savedBasket(){
+ const items=get('cart',[])
+ // A malformed or legacy basket must never crash a QR visit or silently drop
+ // one of the lines from an order. Let the guest rebuild it before checkout.
+ const indexes=a=>Array.isArray(a)&&a.every(n=>Number.isSafeInteger(n)&&n>=0)&&new Set(a).size===a.length
+ return Array.isArray(items)&&items.every(i=>i&&typeof i.id==='string'&&typeof i.truck==='string'&&
+   i.truck===items[0].truck&&Number.isSafeInteger(i.qty)&&i.qty>0&&i.qty<=999&&
+   Number.isSafeInteger(i.unit)&&i.unit>0&&indexes(i.omit)&&indexes(i.extras)&&
+   typeof (i.note??'')==='string'&&typeof i.version==='string')?items:[]
+}
+let lang=get('lang','nb'), device=get('device',uid()), cart=savedBasket(),receipt=get('receipt',null),session=get('session',null);
 put('device',device);
 const t=(n,e,f)=>({nb:n,en:e,fa:f})[lang]??n;
 const locale=()=>t('nb-NO','en-GB','fa-IR'), money=(n,c=config.currency)=>Number(n).toLocaleString(locale(),{maximumFractionDigits:2})+' '+(c==='NOK'&&lang==='nb'?'kr':c);
@@ -20,7 +30,7 @@ const cachePublic=d=>{
  const c=structuredClone(d.config)
  for(const v of c.trucks||[])delete v.image
  for(const item of c.menu)if(item.image){delete item.image;item.noPhoto=true}
- put('menuCache',{at:Date.now(),config:c,open:d.open,selling:d.selling,demo:d.demo})
+ put('menuCache',{at:Date.now(),config:c,open:d.open,selling:d.selling,demo:d.demo,demoOrders:d.demoOrders})
 }
 function cachedNotice(){
  const note=app.querySelector('.offline-menu'),target=$('.dishcopy')||$('.orderwrap')
@@ -39,7 +49,7 @@ function restorePublicMenu(){
  const s=get('menuCache')
  if(!s?.config||!Array.isArray(s.config.menu)||!(s.at>Date.now()-24*3600e3))return false
  config=s.config
- service={selling:s.selling||[],open:s.open,demo:!!s.demo}
+ service={selling:s.selling||[],open:s.open,demo:!!s.demo,demoOrders:!!(s.demo&&s.demoOrders)}
  return true
 }
 function savedReview(){
@@ -349,6 +359,7 @@ function setLang(){document.documentElement.lang=lang;document.documentElement.d
 function replaceLang(l){put(['manage','kitchen'].includes(active)?'staffLang':'lang',l);close();route(true)}
 async function route(stay=false){
  const run=++viewKey
+ rememberGuest()
  if(typeof disposeAtlas==='function')disposeAtlas()
  close();shutScene();shutScene=()=>{}
  let hash=location.hash.slice(1)||'home'

@@ -80,6 +80,11 @@ test('COCO transaction flow',async t=>{
   const m=checkoutData()
   assert.deepEqual(await app.command('quote',m),{cents:28800,vatCents:3757,netCents:25043})
   await app.command('checkout',m);await app.command('checkout',m)
+  // A retry may reuse the original attempt, never change a same-price line
+  // or direct the acknowledgement to a different guest.
+  await reject(app.command('checkout',{...m,items:[{...m.items[0],omit:[1]}]}),'changed')
+  await reject(app.command('checkout',{...m,items:[{...m.items[0],note:'Annen saus'}]}),'changed')
+  await reject(app.command('checkout',{...m,phone:'90000001'}),'changed')
   assert.equal(intents.size,1)
   assert.equal((await op('queue')).length,0)
   const pi=latest();pi.status='requires_capture'

@@ -79,6 +79,10 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     // Bind serialized JSON as text so Postgres.js does not stringify it again.
     await db.query('insert into coco.store(config) values ($1::text::jsonb) on conflict do nothing',[JSON.stringify(testProfile?.menu||initial)])
   }
+  // jsonb can reorder fields. Compare the choices in kitchen order and
+  // normalize omitted optional fields, ignoring all client-supplied prices.
+  const selectionKey=items=>Array.isArray(items)?JSON.stringify(items.map(i=>
+    [i?.id,i?.qty,i?.note??'',i?.omit??[],i?.extras??[]])):null
   async function submit(p,channel,actor){
     const counter=channel!=='stripe'
     ok(uuid(p.token)&&['terminal','vipps','stripe'].includes(channel))
@@ -90,7 +94,12 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     const row=await db.tx(async q=>{
       const {config,rev}=await store(q,true)
       const [prior]=await q('select * from coco.orders where token=$1',[p.token])
-      if(prior){ok(prior.channel===channel&&prior.truck===p.truck&&prior.amount===p.cents,'changed',409);return prior}
+      if(prior){
+        const previous=selectionKey(prior.snapshot.selection?.items)
+        ok(previous&&previous===selectionKey(p.items)&&prior.channel===channel&&prior.truck===p.truck&&
+          prior.amount===p.cents&&prior.guest===name&&prior.contact===phone,'changed',409)
+        return prior
+      }
       if(testProfile){
         ok(!counter&&testProfile.open(),'closed',409)
         ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)

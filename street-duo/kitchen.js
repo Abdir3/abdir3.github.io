@@ -964,9 +964,10 @@ async function poll(){
    const token=receipt.token
    const o=await rpc('track',{token,demo:!!receipt.demo}).catch(e=>{if(!['invalid','missing'].includes(e.message))throw e})
    if(active==='shop'&&token===receipt?.token&&(!o||o.status>=3||o.state==='rejected')){
-     receipt=null
-     if(get('receipt',null)?.token===token)put('receipt',null)
-     $('.progresslink[href="#order"]')?.remove()
+     forgetTicket(token)
+     receipt=get('receipt',null)
+     const link=$('.progresslink[href="#order"]')
+     if(link)link.outerHTML=resumeLink()
    }
  }
  if(Date.now()-lastFetch>(active==='shop'?(document.body.dataset.view==='home'?6000:3500):12000)&&(!sheet.open||service.cached)&&['shop','kitchen'].includes(active)&&!fingers.size){
@@ -979,7 +980,11 @@ async function poll(){
  }catch{online=false;queueStatus='offline';connection();if(active==='shop'&&rev)viewSavedMenu();if(active==='display')wallStatus(true);if(active==='order')showSavedPickup()}finally{polling=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();wake()}});
-window.addEventListener('offline',()=>{if(active==='checkout'&&!pending&&!submitting&&service.demoOrders)checkoutView();if(active==='shop'&&rev)viewSavedMenu();if(active==='order')showSavedPickup()})
+window.addEventListener('offline',()=>{
+ if(active==='checkout'&&!pending&&!submitting&&cart.length)savedReview()
+ if(active==='shop'&&rev)viewSavedMenu()
+ if(active==='order')showSavedPickup()
+})
 window.addEventListener('online',()=>{
  lastFetch=0
  if(active==='checkout'&&!submitting&&((!pending&&$('.offline-menu'))||pending?.demo))return route(true)

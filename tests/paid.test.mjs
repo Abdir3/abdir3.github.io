@@ -2,6 +2,56 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {providers} from './provider-fixture.mjs'
 
+test('Customers with the same pickup number receive only their own texts, even after an opt-out',async t=>{
+ const backend=await providers()
+ t.after(backend.close)
+ const people=[
+  {truck:'taco',id:'pollo',cents:12900,phone:'90 00 00 00',to:'+4790000000'},
+  {truck:'crepe',id:'berry',cents:9900,phone:'+47 90 00 00 01',to:'+4790000001'},
+  {truck:'taco',id:'birria',cents:14900,phone:'90000002',to:'+4790000002',optOut:true}
+ ]
+ for(const person of people){
+   const {truck,id,phone,cents}=person
+   const token=crypto.randomUUID()
+   person.token=token
+   const input={token,rev:backend.version,truck,items:[{id,qty:1}],cents,phone,name:'Nora',consent:true}
+   await assert.rejects(backend.command('checkout',{...input,phone:''}),/phone/)
+   await assert.rejects(backend.command('checkout',{...input,phone:'+47'}),/phone/)
+   await assert.rejects(backend.command('checkout',{...input,consent:false}),/consent/)
+   await backend.command('checkout',input)
+   backend.latest().status='requires_capture'
+   assert.ok((await backend.event('amount_capturable_updated')).ok)
+   assert.ok((await backend.event('succeeded')).ok)
+   const ticket=await backend.command('track',{token})
+   Object.assign(person,{num:ticket.num,title:ticket.truckName})
+ }
+ await backend.work()
+ const q=await backend.op('queue')
+ assert.equal(q.length,3)
+ assert.equal(q.find(o=>o.num===people[0].num).pickup,q.find(o=>o.num===people[1].num).pickup)
+ assert.equal(backend.messages.length,3)
+ for(const p of people){
+   const m=backend.messages.find(s=>s.Body.endsWith(p.token))
+   assert.ok(m&&m.To===p.to&&m.Body.includes(p.title))
+   assert.ok(!JSON.stringify(q).includes(p.to))
+   if(p.optOut)await backend.command('noSMS',{token:p.token})
+ }
+ for(const {num} of [...people].reverse()){
+   await backend.op('move',{num,from:0,status:1})
+   const tries=await Promise.allSettled(Array.from({length:2},()=>backend.op('move',{num,from:1,status:2})))
+   assert.equal(tries.filter(r=>r.status==='fulfilled').length,1)
+ }
+ await backend.work()
+ await backend.work()
+ const texts=backend.messages.slice(3)
+ assert.equal(texts.length,2)
+ for(const person of people){
+   const messages=texts.filter(s=>s.To===person.to)
+   assert.equal(messages.length,person.optOut?0:1)
+   if(!person.optOut)assert.ok(messages[0].Body.includes(person.title)&&messages[0].Body.includes('#001'))
+ }
+})
+
 test('Signed payment and transactional messaging',async t=>{
  const p=await providers()
  t.after(p.close)
