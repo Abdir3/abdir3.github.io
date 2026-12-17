@@ -2,7 +2,7 @@
 
 **17 December 2026** · [Website](https://abdir3.github.io/street-duo/) · [Source](https://github.com/Abdir3/abdir3.github.io/tree/main/street-duo) · [Initial audit](https://github.com/Abdir3/abdir3.github.io/blob/main/PLAN.md)
 
-The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **Customers cannot pay online yet.** Booking enquiries are real. Check them in management once access is granted.
+The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **Customers cannot pay online yet.** Booking enquiries are real. The approved Owner can review them in [Management](https://abdir3.github.io/street-duo/#manage) after signing in with Google.
 
 **Use these QR downloads for the demo only.** [GitHub’s Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) exclude sites primarily dedicated to commercial transactions. The server keeps online sales closed on a GitHub Pages domain. Approve a sales host and print fresh signs from that host before taking orders.
 
@@ -22,7 +22,7 @@ Customer screens default to Norwegian. Staff screens default to Persian. Choose 
 
 ## Opening a shift
 
-1. On the phone, use **Mer → Sjekk nettbestilling** (More → Check online ordering). Review the service status separately for each truck. A green application check still requires the supervised live checks below.
+1. On the phone, use **Mer → Sjekk nettbestilling** (More → Check online ordering). Review the service status separately for each truck. Before opening, check the approved sales host, provider status and staff access.
 2. Use **Rediger** to review the truck name, photo, precise pickup point, hours in Oslo time and open state. When a name changes, keep the same truck record. The QR uses its ID. Deleting and recreating a truck changes the ID.
 3. In **Meny**, verify the recipe, serving size, picture, NOK price, VAT rate, allergens, exclusions and extras for each dish. Review allergens on each extra too. Publish only verified information. The example tax settings have no accounting approval. Reorder by drag or the move controls.
 4. In **Mer → QR-koder**, choose the destination and download a PNG or the branded A4 PDF. Keep any signs marked **DEMO** out of the permanent print run. Use actual iPhone and Android cameras on the printed sample. Check the truck name, HTTPS address, status and menu. Keep white space around the code.
@@ -30,16 +30,26 @@ Customer screens default to Norwegian. Staff screens default to Persian. Choose 
 6. **Neste** marks the oldest waiting ticket for a truck. Amber warns at 80% of its estimate. Red signals an overrun. Start preparation, tap **Klar** once, check both truck and number, then record collection. The ten-second undo cannot recall a text already sent.
 7. Pause orders if service stops. Mark unavailable dishes sold out. Check unresolved payments in Stripe before asking anyone to pay again. A saved pickup number cannot establish that food is ready.
 
-The dashboard shows today's locations, bookings, application deadlines, live order counts, sales periods, truck totals and popular dishes. Sales are operational summaries. Reconcile against the POS, processor and settlement records.
+**Salg i dag** opens the paid-order chart. **I kø nå** opens Order Mode. The queue includes ready orders until collection. A late warning counts unready orders that passed their promised estimate. The figures refresh about every five seconds while the dashboard is visible. A dash means unavailable. Zero means the server returned no sales or no queue.
+
+Use **I dag**, **Denne uken** or **Denne måneden**. Touch a bar or use the arrows for an hour or day. Choose a truck for its trend and top three dishes. The figures use Oslo calendar time, Monday as the start of the week and NOK after refunds attributed to the original sale. Fully refunded orders count as orders and contribute zero sales. Dish counts include the original quantities on partially refunded orders because a partial refund is an amount only. Reconcile **Økonomi → Regnskap** against the POS, processor and settlement records.
+
+The menu groups dishes by truck. **På lager** controls stock. Review and approve a dish separately before offering it for sale. Tap the dish photo or name to edit it.
 
 The microphone uses a fixed list of edit actions in Norwegian, English and Persian. A command such as “Sett prisen på Birria til hundre og femtini kroner” opens a preview. Resolve ambiguous items, check the affected trucks and confirm. Use **Endringer** for history and undo. Typing and manual editing remain available. Test speech on the actual device in a noisy kitchen.
 
 ## Markets and Grok
 
-The desktop bot and COCO are separate. The desktop handoff works without an xAI API call from COCO.
+Select **Markeder** and search for a town, village, municipality or county. Search both countries or limit the results to Norway or Sweden. Spellings like Tromso, Aalesund and Gothenburg work. Check the municipality and county for places with the same name. **Norge + Sverige** zooms out to both mainland countries. The directory also includes Svalbard settlements.
+
+Selecting a place shows mapped opportunities within 50 km by default. Change the radius or use **Vis alle** for the full list, including opportunities without coordinates. Distances are straight line. The map uses OpenStreetMap. Open a market for directions in Google Maps, organizer sources and the application status. Confirm the entrance or stall with the organizer. Adding a new market can suggest the selected locality, and leaves the exact venue coordinates for the operator to verify.
+
+Place names and market opportunities have separate sources. The two static country files load on first search. Search terms stay in the browser unless the operator follows an external search link. The online map requests tiles for the viewed area. For data sources and licenses see the [place search credits](street-duo/assets/places-notice.txt). The snapshot covers all 357 Norwegian and 290 Swedish municipalities, SSB urban settlements for 2026, SCB urban localities for 2025, and smaller places from Kartverket and GeoNames. SCB publishes codes for the 3,058 small statistical areas. The directory cannot guarantee every local nickname, recent change or historical name.
+
+The desktop Grok bot is a manual handoff. **Hent fra Grok → Kopier søk** includes the chosen area and radius, or both countries when no place is selected. Paste it into the desktop bot to request research. There is no automatic sync.
 
 - In the Grok desktop bot, send **Oppdater COCO**. Use **Markeder → Hent fra Grok** to paste the returned list or select the JSON file. Review each suggestion and open its organizer source before saving. Unverified deadlines stay gray. Verified upcoming dates use red under seven days, yellow under thirty and green thereafter.
-- Save the company profile in management. Use **Søk selv** to reach the organizer or **Søk for meg** to review a draft. **Utkast med Grok Bot** copies a request beginning with **Utkast COCO** and the public organizer URL. The customer and company records remain outside the clipboard request. Paste the answer into the draft and check the fee and terms.
+- Save the company profile in management. Use **Søk selv** to reach the organizer or **Lag utkast** to review a draft. **Utkast med Grok Bot** copies a request beginning with **Utkast COCO** and the public organizer URL. The customer and company records remain outside the clipboard request. Paste the answer into the draft and check the fee and terms.
 - For a web form, copy the prepared answers and open the organizer's own form. The owner handles submission. For configured email applications the owner reviews the exact recipient, subject, text, fees and terms before sending. COCO stores that submission. Check provider records before retrying any uncertain send.
 - At release, scheduled discovery, paid xAI requests and application email are off. To enable the optional server path after approval, rotate any previously shared key, set `XAI_API_KEY` and an eligible `XAI_MODEL` in the host, and choose `XAI_DAILY_LIMIT`. The current ceiling is two requests a day with at most one search. The request ceiling does not limit actual cost. Set a provider spending limit separately. `XAI_ENABLED` and `MARKET_DISCOVERY_ENABLED` are independent switches. For business email, verify a sender in Resend, set `APPLICATION_FROM` and `RESEND_API_KEY` and enable `APPLICATION_EMAIL_ENABLED` only when approved.
 
@@ -49,7 +59,7 @@ The desktop bot and COCO are separate. The desktop handoff works without an xAI 
 ### 1. Confirm responsibility and access
 
 - The business must confirm the operator, customer support and [privacy contact](https://abdir3.github.io/street-duo/personvern.html), retention policy, POS/accounting workflow, VAT rules, allergens, pickup locations and hours. Confirm whether the six trucks share one merchant. This release uses a single Stripe merchant with truck-level reporting. Separate settlement accounts require additional work before sales.
-- The local owner selection has not been transferred to the hosted system. Once the business authorizes the hosted Owner, an authorized maintainer sets `OWNER_EMAIL` privately in [FOODTRUCK Edge Function secrets](https://supabase.com/dashboard/project/lkqjzsjpmlqiunhvhgtj/functions/secrets). The variable holds the exact, verified Google sign-in address. Owner access includes staff grants, all trucks and refunds. Keep the address out of client authorization logic.
+- The approved Owner is configured privately in [FOODTRUCK Edge Function secrets](https://supabase.com/dashboard/project/lkqjzsjpmlqiunhvhgtj/functions/secrets). The server matches `OWNER_EMAIL` against the verified Google identity. Owner access includes staff grants, all trucks and refunds. Keep the address out of client authorization logic.
 - The Google provider uses `https://lkqjzsjpmlqiunhvhgtj.supabase.co/auth/v1/callback`. The frontend return URL and Supabase Site URL are `https://abdir3.github.io/street-duo/`. The configured browser origin is `https://abdir3.github.io`. COCO checks the verified Google identity and staff membership on the server. New accounts have no staff privileges by default.
 - Sign in at **Management**. Verify Owner access, invite a separate kitchen account to one truck and confirm that only that truck is visible. Verify a signed-in uninvited account cannot enter. Remove temporary access. The Google redirect has been checked. Completing the human login and role checks is still necessary.
 
@@ -79,12 +89,12 @@ Set `TWILIO_ACCOUNT_SID`, `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_KEY` (API key 
 
 Online checkout asks for explicit confirmation of the two order texts when SMS is enabled. The receipt includes a private status link. Ready includes the pickup number, truck and pickup point. A database constraint limits each notification type to one job per order. Rate limits retry with backoff. An ambiguous timeout waits for a signed delivery report to reduce duplicate sends. Check failures in the queue and with Twilio. Web status and pickup remain usable independently of delivery.
 
-### 4. Authorize and verify one supervised sale
+### 4. Validate checkout before launch
 
-1. Obtain explicit approval from the owner to switch each provider on and to place and refund one small purchase. Keep all other trucks paused. Arrange a payer, a real phone and a staffed test window. An open truck can take real public orders.
-2. Use `BROWSE_DRAFT_MENU=false`. Verify the selected dish, extras, allergens and VAT. Confirm the approved location, kitchen connection and payment administrator checks. After approval activate `SMS_ENABLED` and `PAYMENTS_ENABLED`. Confirm readiness in **Sjekk nettbestilling**.
-3. Scan the actual sign. Confirm the truck, choose options and check the NOK total. Pay once. Verify the signed success in Stripe, one pickup number at the right kitchen, the private receipt text, the customer link, preparation status and the public number. Check that two Ready taps yield a single pickup SMS. If the network drops, reopen the existing order.
-4. Refund through the owner controls, verify Stripe's final refund state and check the ledger. Reconcile the order and fees. Leave orders paused if anything is uncertain. Wallet visibility alone does not verify an actual wallet transaction. Any additional live charges need approval.
+1. Use a separate Stripe Sandbox, an isolated database, sandbox keys and the matching sandbox webhook secret. Use [Stripe’s documented test payment methods](https://docs.stripe.com/testing). Keep tests out of the live merchant account and the public demo. The local mock suite checks the application independently of provider connectivity.
+2. In that isolated environment verify the signed success event, one pickup number, the correct kitchen, preparation, collection and refunds. Check retry and reconnect behavior against the same order. Use a simulated messaging provider unless there is separate permission for a specific real recipient and message count.
+3. Before commercial operation confirm merchant verification, pricing, allergens, VAT, staff permissions and kitchen readiness. Set `BROWSE_DRAFT_MENU=false` on the approved sales host. Get explicit owner approval for enabling payments and for enabling SMS. Keep unready trucks paused.
+4. Reserve live mode for genuine customer purchases. Monitor settlement, the receipt and order status during service. Reconcile any legitimate refund through owner controls. Keep sales paused if readiness is uncertain.
 
 No live charge, customer text, refund, paid research call or application submission was used to verify this release.
 
@@ -101,6 +111,8 @@ No live charge, customer text, refund, paid research call or application submiss
 - For unattended reconciliation, provision a private `WORK_TOKEN` and arrange an authorized server-side POST to `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco/work` with bearer authentication. No recurring job was installed. This path can run discovery only when enabled. Monitor failures, unresolved intents, undelivered texts, stuck application sends and stale kitchen connections. Keep payloads, addresses, tokens and signatures out of logs.
 
 ### Local verification
+
+To refresh the place directory, use Python with `pyproj` and `shapely` and run `python server/build-places.py --refresh`. Review source years and attribution in `street-duo/assets/places-notice.txt`, check both generated country files and run `node --test tests/places.test.mjs` before release. Regular builds use the checked-in files and need no source downloads.
 
 Use Node 22 or newer, the locked dependencies, Chrome and Playwright WebKit. The print checks use Poppler's `pdftoppm` and `pdfinfo` when installed.
 

@@ -224,7 +224,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         const sales=await db.query(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
            (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)
-        return {...extras,records,sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
+        return {...extras,records,...(p.finance?{stats:await shift(db.query)}:{}),sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
           staffScopes:role==='owner',staff:role==='owner'?await db.query('select email,truck from coco.staff order by email'):[]}
       }
       case 'staff':{

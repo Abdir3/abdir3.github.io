@@ -7,10 +7,15 @@ const problem=m=>Object.assign(Error(m),{friendly:m});
 const stale=()=>t('Noe ble endret. Oppdater siden og prøv igjen.','Something changed. Refresh and try again.','اطلاعات تغییر کرد. صفحه را تازه کنید.');
 const linksBar=()=>`<div class="wrap bar">${logo()}<div class="tools">${langSelect()}<a href="#home">${iconBtn('home','close',t('Tilbake','Close','بازگشت'))}</a></div></div>`;
 function login(){
- app.innerHTML=linksBar()+`<div class="receipt login"><div class="eyebrow"><span class="checks"></span>COCO</div><h2>${management()}</h2>
+ staffModule('shift.css').catch(()=>{})
+ app.innerHTML=`<div class="crew">
+ <div class="shift-bar">${cocoMark()}<div class="shift-person">${langSelect()}${iconBtn('home','close',t('Tilbake','Close','بازگشت'),'shift-signout')}</div></div>
+ <div class="receipt login">
+ <div class="crew-scene" dir="ltr" aria-hidden="true">${cocoScript()}${miniature(fleet(true)[0]?.id||'taco')}</div>
+ <div class="crew-login"><h2>${management()}</h2>
  <p>${t('Tilgang for inviterte medarbeidere.','Access for invited staff.','ورود ویژه کارکنان دعوت‌شده.')}</p>
- ${googleReady?button('google',t('Logg inn med Google','Sign in with Google','ورود با گوگل'),'btn dark full'):`<p>${t('Google-innlogging er ikke aktivert ennå.','Google sign-in is not connected yet.','ورود با گوگل هنوز فعال نیست.')}</p>`}
- <p><a class="textlink" href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a></p></div>`
+ ${googleReady?button('google',t('Logg inn med Google','Sign in with Google','ورود با گوگل')+ic('next',20),'btn dark full'):`<p>${t('Google-innlogging er ikke aktivert ennå.','Google sign-in is not connected yet.','ورود با گوگل هنوز فعال نیست.')}</p>`}
+ <a class="textlink" href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a></div></div></div>`
 }
 const siteBase=()=>location.origin+location.pathname.replace(/\/index\.html$/,'/').replace(/\/?$/,'/');
 async function pkce(){
@@ -55,7 +60,7 @@ async function manage(){
  if(role==='kitchen')return go('kitchen')
  const run=++deskRun
  const page=section
- const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css')])
+ const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview',finance:page==='finance'}),rpc('queue',{device}),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css'),...(page==='markets'?[staffModule('places.js')]:[])])
  if(active!=='manage'||!role||run!==deskRun||section!==page)return
  desk=next;queue=orders;renderDesk()
 }
@@ -63,7 +68,7 @@ function renderDesk(){
  if(active!=='manage'||!role||typeof controlRoom!=='function')return
  disposeAtlas()
  app.innerHTML=controlRoom()
- if(section==='markets')showMap()
+ if(section==='markets'){townSearch.bind();showMap()}
  if(section==='qr')makeQR()
  if(section==='settings')settingsForm()
 }
@@ -124,12 +129,33 @@ async function archiveTruck(id,archived){
  close()
 }
 function dishesPanel(){
- if(!fleet().some(v=>v.id===menuTruck))menuTruck='both';
- const list=config.menu.filter(p=>!p.hidden&&truckBy(p.truck)&&!truckBy(p.truck).archived&&(menuTruck==='both'||p.truck===menuTruck));
- const options=truckOptions();
- return `<div class="row paneltitle"><h3>${dishLabel()}</h3>${fleet().length?button('edit:new',ic('plus')+addDishLabel(),'btn sun'):button('truckEdit:new',addTruckLabel(),'btn sun')}</div>
- <div class="row dishfilter">${select(truckLabel(),'menuTruck',options,menuTruck)}${(listed(menuTruck)||menuTruck==='both'&&fleet(true).length)?button('previewMenu',viewMenu()+ic('upRight',17),'pill'):''}</div>
- ${list.map(p=>`<div class="record dishrow" data-dish="${esc(p.id)}" data-truck="${esc(p.truck)}">${shiftHandle(p)}<button type="button" class="dish-open" data-do="edit:${esc(p.id)}">${photo(p)}<span><b dir="auto">${esc(nameOf(p))}</b><small>${money(p.price)} · ${esc(p.category||truckName(p.truck))}</small>${!p.verified?'<small class="dish-draft">'+t('Ikke godkjent for salg','Pending review','در انتظار تأیید فروش')+'</small>':''}</span></button><div class="flex">${button('sold:'+p.id,p.sold?sold():t('Tilgjengelig','Available','موجود'),'pill '+(p.sold?'pink':''))}${iconBtn('edit:'+p.id,'edit',t('Rediger','Edit','ویرایش')+' '+nameOf(p))}</div></div>`).join('')||empty(t('Ingen retter ennå.','No dishes yet.','هنوز غذایی اضافه نشده است.'))}`
+ if(!fleet().some(v=>v.id===menuTruck))menuTruck='both'
+ const groups=fleet().filter(v=>menuTruck==='both'||v.id===menuTruck)
+ const dish=p=>{
+  const name=esc(nameOf(p)),stock=p.sold?sold():t('På lager','In stock','موجود')
+  return `<div class="record dishrow" data-dish="${esc(p.id)}" data-truck="${esc(p.truck)}">
+    ${shiftHandle(p)}
+    <button type="button" class="dish-open" data-do="edit:${esc(p.id)}" aria-label="${shiftWords().edit} ${name}">
+     ${photo(p)}<span><b dir="auto">${name}</b>
+     <small><bdi>${money(p.price)}</bdi>${p.category?' · '+esc(p.category):''}</small>
+     ${!p.verified?'<small class="dish-draft">'+t('Ikke godkjent for salg','Pending review','در انتظار تأیید فروش')+'</small>':''}</span>
+    </button>
+    <div class="flex">${button('sold:'+p.id,'<i></i>'+stock,'pill stock-button'+(p.sold?' is-out':''),`aria-pressed="${!p.sold}" aria-label="${name} · ${stock}"`)}
+     ${iconBtn('edit:'+p.id,'edit',shiftWords().edit+' '+name)}</div>
+   </div>`
+ }
+ return `<div class="menu-board">
+ <div class="menu-controls">
+   <div class="row paneltitle"><h3>${dishLabel()}</h3>${groups.length?button('edit:new',ic('plus',18)+addDishLabel(),'btn sun'):button('truckEdit:new',addTruckLabel(),'btn sun')}</div>
+   <div class="row dishfilter">${select(truckLabel(),'menuTruck',truckOptions(),menuTruck)}${(listed(menuTruck)||menuTruck==='both'&&fleet(true).length)?button('previewMenu',viewMenu()+ic('upRight',16),'pill'):''}</div>
+ </div>
+ ${groups.map(v=>{
+   const rows=activeDishes(v.id)
+   return `<section class="menu-section">
+    <h4><i style="--paint:${currentPaint(v.id)}"></i><bdi>${esc(v.name)}</bdi><small>${shiftNumber(rows.length)}</small></h4>
+    ${rows.map(dish).join('')||empty(t('Ingen retter ennå.','No dishes yet.','هنوز غذایی اضافه نشده است.'))}
+   </section>`
+ }).join('')}</div>`
 }
 
 function panel(){
@@ -140,7 +166,7 @@ function panel(){
  case 'trucks':return fleetPanel();
  case 'markets':return atlas()
  case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
- case 'finance':return finances()+dailyReport()+refundList();
+ case 'finance':return salesPanel()+'<div class="accounts"><h3>'+t('Regnskap','Ledger','حساب‌ها')+'</h3>'+finances()+dailyReport()+refundList()+'</div>';
  case 'qr':return qrPanel()
  case 'settings':return teamPanel()+`<form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK']],config.currency)}
  ${fleet().map(({id:s})=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${esc(truckName(s))}</label>`).join('')}
@@ -166,7 +192,7 @@ async function changeCfg(next){
 }
 async function saveRecord(kind,id,data){
  let old=desk.records.find(r=>r.id===id),record={kind,id:id||uid(),data,changed:old?.changed};
- if(role){await rpc('save',record);desk=await rpc('desk')}
+ if(role){await rpc('save',record);desk=await rpc('desk',{overview:section==='overview',finance:section==='finance'})}
 
  else throw Error();
  if(active==='manage')renderDesk();return record
@@ -339,7 +365,7 @@ async function managementAction(k,v,x,b){
    return
  }
  case 'google':location.href=endpoint+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(loopback?location.origin:siteBase())+'&code_challenge_method=s256&code_challenge='+await pkce();return;
- case 'section':if(sheet.open)close();section=v;if(v==='menu')menuTruck='both';scrollTo(0,0);return manage();
+ case 'section':if(sheet.open)close();section=v;if(v==='menu')menuTruck='both';scrollTo({top:0,behavior:'instant'});return manage();
  case 'truckEdit':return editTruck(v);
  case 'truckRemove':return confirmTruckRemoval(v);
  case 'truckArchive':return archiveTruck(v,true);

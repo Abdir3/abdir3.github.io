@@ -67,8 +67,14 @@ test('Shift service, finance periods, hours, restricted history and safe undo ac
  const stats=await p.op('shift')
  assert.equal(stats.active,1)
  assert.equal(stats.totals.length,3)
+ const oslo=new Date(stats.chartDate+'T12:00:00Z')
+ const offsets={day:stats.chartHour,week:(oslo.getUTCDay()+6)%7,month:oslo.getUTCDate()-1}
+ assert.ok(stats.chartHour>=0&&stats.chartHour<24)
+ assert.deepEqual((await p.op('desk',{finance:true})).stats.trend,stats.trend)
+ assert.equal(stats.trend.length,3)
  for(const span of ['day','week','month']){
    assert.equal(stats.totals.find(v=>v.span===span).net,40700)
+   assert.deepEqual(stats.trend.find(v=>v.span===span),{span,bucket:offsets[span],truck:'taco',orders:1,net:40700})
    assert.equal(stats.items.find(v=>v.span===span&&v.id==='pollo').units,2)
  }
  assert.deepEqual((await p.op('desk',{overview:true})).sales,[])
@@ -76,6 +82,13 @@ test('Shift service, finance periods, hours, restricted history and safe undo ac
  const late=await p.op('shift')
  assert.equal(late.late,1)
  assert.ok(late.totals.every(v=>v.net===39700))
+ for(const row of late.totals)assert.equal(late.trend.find(v=>v.span===row.span&&v.truck===row.truck).net,row.net)
+ await p.db.query("update coco.orders set paid=now(),refunded=amount")
+ const refunded=await p.op('shift')
+ assert.equal(refunded.trend.length,3)
+ assert.ok(refunded.trend.every(v=>v.net===0&&v.orders===1))
+ assert.deepEqual(refunded.items,[])
  await p.db.query("update coco.orders set paid=now()-interval '50 days'")
  assert.deepEqual((await p.op('shift')).totals,[])
+ assert.deepEqual((await p.op('shift')).trend,[])
 })

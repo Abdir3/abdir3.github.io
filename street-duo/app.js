@@ -370,7 +370,8 @@ async function route(stay=false){
     hash.startsWith('dish-')||hash.startsWith('menu-')&&history.state?.fromDish||
     freshMenu&&(hash==='market'||hash.startsWith('menu-'))
  ))return shop()
- app.innerHTML=`<div class="loading">${logo()}<p>${t('Laster …','Loading …','در حال بارگذاری…')}</p></div>`
+ if(active==='manage')staffModule('shift.css').catch(()=>{})
+ app.innerHTML=`<div class="loading" role="status">${active==='manage'?cocoMark():logo()}<p>${t('Laster …','Loading …','در حال بارگذاری…')}</p></div>`
  try{
   if(active!=='order'&&(active!=='display'||!rev)){
    // Avoid an empty loading screen on a weak festival connection. The live

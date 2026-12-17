@@ -95,3 +95,170 @@
 .desktop-draft summary{min-height:48px;cursor:pointer;padding-block:14px;font-weight:720}
 .desktop-draft[open]{padding-bottom:14px}
 #desktop-prompt{white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.5;margin-block:10px;color:#153535;text-align:left}
+
+/* Place lookup lives outside Leaflet. Typing never calls a map provider. */
+.town-shade{display:none}
+.town-lookup{position:relative;margin-bottom:12px;scroll-margin-top:max(9px,env(safe-area-inset-top));z-index:4;min-width:0}
+.town-lookup:has(.town-panel:not([hidden])){background:white;box-shadow:0 12px 30px #20242013;border-radius:19px}
+.town-field,.town-result,.area-selection>div,.town-countries,.town-foot,.research-bar,.source-line,.market-view .directions-link,.grok-steps h4,.local-brief,.plain-copy,.map-home,.import-grok{display:flex;align-items:center;gap:11px}
+.town-field{border:1px solid #d9d7ca;border-radius:16px;padding-inline:16px 14px;background:white;min-height:54px}
+.town-field:focus-within{box-shadow:0 0 0 2px #096c66;border-color:transparent}
+.town-field svg,.town-result svg,.area-selection svg{flex:none}
+.manage #town-search{appearance:none;-webkit-appearance:none;background:none;min-width:0;flex:1;border:0;color:var(--ink);font-size:16px;font-weight:640;line-height:1.2;padding:0;box-shadow:none;outline:0;margin:0;min-height:50px}
+#town-search::-webkit-search-cancel-button{display:none}
+#town-search::placeholder{color:#6b6a60;font-weight:570;opacity:1}
+[dir=rtl] #town-search:placeholder-shown{direction:rtl;text-align:right}
+.town-field>span{font-weight:770;font-size:12px;background:#ecfaf7;color:#15615a;border-radius:8px;padding:5px 8px;white-space:nowrap}
+.town-cancel,.clear-area{display:grid;place-items:center;flex:none;min-height:44px;min-width:44px;color:var(--ink)}
+.town-field .town-cancel{display:none;margin-inline-end:-8px}
+.town-field:has([aria-expanded=true]) .town-cancel{display:grid}
+.town-field:has([aria-expanded=true])>span{display:none}
+.town-panel{position:absolute;inset:auto 0 auto 0;background:white;border:1px solid var(--line);border-radius:17px;box-shadow:0 22px 65px #191e1936;margin-top:5px;max-height:min(580px,66svh,var(--usable,100svh));overflow:auto;overscroll-behavior:contain;scroll-padding-block:10px;padding:10px 14px}
+.town-countries{gap:6px}
+.country-pick{min-height:44px;font-size:14px;flex:1;border-radius:14px;background:#f5f4ee;font-weight:750;color:var(--ink)}
+.country-pick[aria-pressed=true]{background:var(--ink);color:white}
+.town-info{font-size:13px;color:var(--muted);margin:13px 2px 5px;font-weight:630}
+.town-result{width:100%;text-align:start;min-width:0;min-height:58px;border-radius:12px;padding:8px 7px;color:var(--ink)}
+.town-result+button{border-top:1px solid #efede4}
+.town-result[aria-selected=true],.town-result:hover{background:#fff3bf}
+.town-result i{padding:7px 8px;border-radius:9px;font-size:12px;font-style:normal;font-weight:800;background:#eeeae1}
+.town-result span,.area-selection>div span{display:grid;min-width:0;flex:1;font-size:16px;line-height:1.26;font-weight:790;overflow-wrap:anywhere}
+[dir=rtl] .town-result bdi,[dir=rtl] .area-selection bdi{text-align:right}
+.town-result small,.area-selection>div small{margin-top:3px;font-size:13px;font-weight:550;color:var(--muted)}
+[dir=rtl] .town-result svg,[dir=rtl] .open-requests svg:last-child{transform:scaleX(-1)}
+.town-foot{flex-wrap:wrap;justify-content:center;gap:5px}
+.town-offline,.town-source{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;font-size:12px;overflow-wrap:anywhere;line-height:1.45;color:var(--muted)}
+.town-offline{width:100%;font-size:14px;color:#942734}
+.town-offline button{min-height:44px}
+.town-source svg{flex:none}
+.town-foot button[hidden]{display:none}
+.area-selection{padding:10px 8px 10px 15px;margin-bottom:12px;background:#c4f6ec;color:#0a423a;border-radius:17px;outline-offset:4px}
+.area-selection>div small{color:#225850}
+.area-selection>div .near-count{color:#113b36;font-weight:770}
+.atlas .area-selection select{background-position:right 7px center;padding-right:28px;padding-left:10px;direction:ltr;width:auto;color:#123d37;background-color:white;max-width:123px;min-height:44px;min-width:0;border:1px solid #9bdbd0;margin:0;font-size:16px;font-weight:700;border-radius:12px}
+.clear-area svg{width:19px}
+.atlas-actions .in-use{background:#c4f6ec;color:#113932;border-color:#93dece}
+.atlas .atlas-mode{min-height:43px;font-weight:760;gap:7px}
+.atlas .atlas-actions{margin-bottom:13px}
+.atlas .switch-view{padding:4px;background:#e9e8e0}
+.map-stage{position:relative;isolation:isolate}
+.map-home{position:absolute;inset-inline-end:10px;top:10px;padding:9px 13px;min-height:44px;background:#fff;box-shadow:0 4px 16px #27322124;border:1px solid #18251d19;color:var(--ink);border-radius:13px;font-size:13px;font-weight:770;gap:7px;z-index:1}
+[dir=rtl] .map-home{inset-inline:auto 10px;left:auto;right:10px}
+#venue-map .center-label{background:#18231f;color:white;font-family:Crew,Arial,sans-serif;font-size:13px;border:0;font-weight:780;box-shadow:0 4px 12px #1a120c2b;white-space:normal;max-width:165px;width:max-content;line-height:1.25;overflow-wrap:anywhere;border-radius:9px;padding:6px 11px}
+#venue-map .center-label:before{border-bottom-color:#18231f}
+#venue-map .atlas-pin,.shift .atlas-number{font-family:Crew,Vazirmatn,sans-serif;font-weight:790}
+#venue-map .atlas-pin{box-shadow:0 3px 7px #19251a66;border:3px solid #fff}
+.atlas .past{--pin:#544d46;--contrast:white}
+.map-note{padding-top:5px}
+.results-stack{width:100%;min-width:0}
+.research-bar{justify-content:space-between;background:#fbd1e2;color:#451327;border-radius:17px;margin-bottom:13px;padding:13px 15px;gap:9px}
+.research-bar>div{min-width:0}
+.research-bar b{display:block;font-size:14px;font-weight:800;line-height:1.25}
+.research-bar small{display:block;margin-top:3px;line-height:1.32;font-size:12px;color:#682f48;font-weight:620}
+.import-grok{padding:9px 14px;min-height:45px;min-width:100px;justify-content:center;gap:7px;font-size:14px;line-height:1.22;font-weight:770;color:var(--ink);background:white;border-radius:13px}
+.import-grok svg{flex:none}
+.results-stack .atlas-count h3{font-family:inherit;font-weight:830;font-size:19px;letter-spacing:-.024em}
+.results-stack .atlas-count{padding:1px 0 7px;border-bottom:1px solid var(--line)}
+.atlas-count .textlink{min-height:44px;font-weight:740}
+.market-line{align-items:start}
+.market-line>svg{align-self:center}
+.atlas .atlas-number{width:32px;height:32px}
+.market-line .venue-date{font-size:14px;line-height:1.3;font-weight:730;color:#1f201c}
+.market-line .market-status{gap:5px 8px}
+.market-line .market-status strong{font-size:12px;font-weight:780}
+.market-line .market-status strong:first-child{margin-inline-end:1px}
+.market-line .market-status em{font-size:12px;white-space:normal}
+.market-line .date-check,.distance-key{font-size:12px;font-weight:620;color:var(--muted)}
+.distance-key{display:block;margin-top:10px}
+.market-line .result-distance{display:inline;margin-inline-start:8px;white-space:nowrap;font-weight:750;color:#116c5d}
+.atlas-list .empty{font:inherit;color:var(--muted);font-size:15px;line-height:1.42}
+.manage .market-sheet{background:#fff}
+.manage .market-sheet .apply-actions{background:#fff}
+.market-sheet .market-view .stage-label,.market-sheet .stage-label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;background:#fff2b1;padding:6px 11px;border-radius:11px;font-size:13px;line-height:1.3;font-weight:760;color:#45350a;margin-bottom:10px;max-width:calc(100% - 42px);overflow-wrap:anywhere}
+.market-view h3,.manage .market-sheet h3{font-size:26px;line-height:1.17;color:var(--ink);margin:2px 0 8px}
+.market-view .directions-link{justify-content:center;font-size:14px;line-height:1.24;min-height:46px;padding:9px 12px;border:1px solid #dcdcd1;background:#fff;border-radius:15px;font-weight:770;margin:13px 0}
+.market-view .market-deadline{border-radius:17px;background:#f4f3ee;margin:11px 0 2px}
+.market-deadline.verified{background:#e1f9ef;color:#174239}
+.market-deadline span{line-height:1.4}
+.market-deadline span b{font-size:17px;font-weight:790}
+.market-deadline span small{font-size:12px;display:block;margin:0;font-weight:710;color:inherit}
+.market-deadline>svg{flex:none}
+.source-line{gap:6px;flex-wrap:wrap;justify-content:space-between;margin-bottom:9px}
+.source-line small{font-size:12px;font-weight:620;color:#5d5c54}
+.source-line a{font-size:14px;min-height:44px}
+.manage .market-sheet .source-note{border-radius:13px;padding:12px 14px;background:#f5f4ee;color:#47463e;font-size:14px;line-height:1.42}
+.manage .market-sheet .market-view dt,.manage .market-sheet .terms-view dt{font-size:14px;font-weight:770;color:#25251e}
+.manage .market-sheet .market-view dd{color:#46463e;font-size:15px;line-height:1.48}
+.manage .market-sheet .apply-actions .btn{background:var(--gold);color:var(--ink);border:none;box-shadow:none}
+.grok-steps section{margin-top:18px}
+.manage .grok-steps h4{font-size:17px;font-weight:790;letter-spacing:-.02em;gap:10px}
+.grok-steps h4 i{display:grid;place-items:center;min-width:29px;min-height:29px;border-radius:50%;color:#351426;font-size:14px;font-style:normal;background:#ffc7df}
+.grok-steps p{font-size:14px;line-height:1.4;color:var(--muted);margin:10px 0}
+.local-brief,.plain-copy{min-height:46px;padding:10px 12px;border-radius:14px;justify-content:center;color:#133f37;font-size:14px;font-weight:750;width:100%;line-height:1.32;flex-wrap:wrap;gap:7px}
+.local-brief{background:#aaf2e1}
+.plain-copy{color:#4a493f}
+.local-brief bdi{overflow-wrap:anywhere}
+.grok-steps #lead-import{margin-top:13px}
+.grok-steps textarea{min-height:115px;direction:ltr;text-align:left}
+.manage .market-sheet .lead{background:#faf9f4;border-radius:16px;border:1px solid var(--line);padding:15px;margin-block:10px}
+.manage .market-sheet .lead input{accent-color:#151814;min-width:22px}
+.manage .market-sheet .lead p{font-size:14px;line-height:1.45;margin:6px 0}
+.manage .market-sheet .desktop-draft{margin-block:13px;border-radius:15px;background:#d6fbf3}
+.manage .market-sheet .desktop-draft summary{font-size:15px;font-weight:770}
+@media(min-width:1100px){
+ .atlas .cartography{position:sticky;top:10px}
+ .town-panel{max-width:650px}
+}
+@media(max-width:1100px){
+ .research-bar{padding:11px 13px}
+ .import-grok{font-size:13px;padding-inline:10px}
+ .research-bar b{font-size:13px}
+}
+@media(max-width:760px){
+ .manage:has(.town-panel:not([hidden])){overflow:hidden}
+ .atlas:has(.town-panel:not([hidden])){padding-top:64px}
+ .atlas .town-lookup:has(.town-panel:not([hidden])){position:fixed;top:max(12px,env(safe-area-inset-top));inset-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right));z-index:35}
+ .town-lookup:has(.town-panel:not([hidden])) .town-shade{display:block;position:fixed;inset:0;background:#161a19a0;border-radius:0;z-index:-1;width:100%;height:100%}
+ .town-field{min-height:52px;padding-inline:13px;gap:8px}
+ .town-panel{padding:9px 11px;max-height:min(620px,78svh,var(--usable,100svh))}
+ .town-field>span{font-size:11px}
+ .town-result{padding-inline:4px;gap:10px}
+ .town-result small,.area-selection>div small{font-size:12px}
+ .area-selection>div{gap:7px}
+ .area-selection>div>svg{display:none}
+ .atlas .area-selection select{max-width:109px}
+ .clear-area{min-width:40px}
+ .atlas .map-legend{font-size:11.5px;gap:5px 12px;line-height:1.24;padding:13px 13px 5px}
+ .atlas .map-note{font-size:12px;padding:1px 13px 12px}
+ .atlas .atlas-actions{gap:8px;margin-bottom:11px}
+ .atlas .atlas-mode{padding:7px 13px;min-height:42px;gap:6px}
+ .atlas .atlas-mode svg{flex:none}
+ .atlas-add{width:50px;height:50px}
+ .atlas-actions .soft-action{min-height:48px;font-weight:750}
+ .results-stack .research-bar{min-height:64px}
+ .research-bar .import-grok{min-width:120px}
+ .manage .market-sheet .stage-label{margin-top:4px}
+}
+@media(max-width:405px){
+ .town-field>span{display:none}
+ .atlas .atlas-mode{padding:7px 11px}
+ .atlas .atlas-actions{gap:6px}
+ .research-bar{padding-inline:11px}
+ .market-line{gap:9px}
+ .atlas .atlas-list{padding:14px}
+ .atlas .atlas-actions .soft-action{padding-inline:12px}
+}
+@media(max-width:370px){
+ .town-field{padding-inline:10px;gap:7px}
+ .atlas .atlas-mode{padding-inline:14px}
+ .atlas .atlas-mode svg{display:none}
+ .research-bar .import-grok{min-width:100px}
+ .atlas .import-grok svg{display:none}
+ .atlas .map-legend{gap:5px 9px;font-size:11px;padding-inline:10px}
+ .area-selection{padding-inline:10px 4px}
+ .atlas .area-selection select{max-width:99px;padding-left:7px}
+ .market-line>svg{display:none}
+ .atlas .market-line{grid-template-columns:auto minmax(0,1fr)}
+ .manage .market-sheet .market-deadline{padding:10px;gap:8px}
+ .market-deadline .due{padding-inline:6px}
+}

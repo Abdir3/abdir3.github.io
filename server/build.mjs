@@ -12,8 +12,8 @@ try{publicUrl=shopAddress({PUBLIC_SITE_URL:address,SITE_ORIGIN:new URL(address).
 if(!publicUrl)throw Error('PUBLIC_SITE_URL must be the approved HTTPS storefront. Pages demo URLs and development addresses are excluded.')
 const rootPath=new URL(publicUrl).pathname
 if(smsSupport&&(!/^[\p{L}\p{N} +.@()\-]{2,90}$/u.test(smsSupport)||/(?:sk|rk|whsec|xai|sb.secret)[-_]/i.test(smsSupport)))throw Error('Expected a public support phone number or email')
-const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','leaflet.js','leaflet.css','leaflet-license.txt','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
-const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','qr-print.js','operations.js','shift.js','shift.css','voice.js','markets.js','markets.css','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
+const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','crew-latin.woff2','crew-fa.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','leaflet.js','leaflet.css','leaflet-license.txt','places-no.json','places-se.json','places-notice.txt','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
+const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','qr-print.js','operations.js','shift.js','shift.css','voice.js','markets.js','places.js','markets.css','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
 for(const cut of ['wide','tall'])files.push('assets/rhythm-'+cut+'.mp4','assets/rhythm-'+cut+'.webp')
 await mkdir(out,{recursive:true})
 if((await lstat(out)).isSymbolicLink())throw Error('Build output cannot be a link')

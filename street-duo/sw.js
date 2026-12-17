@@ -1,5 +1,5 @@
 // Static GETs only. Never persist API requests, OAuth returns or Stripe data.
-const cacheName='coco-public-20261217-refresh'
+const cacheName='coco-public-20261217-shift'
 const root=new URL('./',self.location)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
@@ -17,7 +17,7 @@ self.addEventListener('fetch',e=>{
  const r=e.request,u=new URL(r.url)
  if(r.method!=='GET'||u.origin!==root.origin||!u.pathname.startsWith(root.pathname)||u.search||r.headers.has('authorization'))return
  const file=u.pathname.slice(root.pathname.length)
- if(!/^(?:index\.html|[a-z-]+\.(?:js|css)|assets\/[\w-]+\.(?:woff2|webp|svg|js))?$/.test(file))return
+ if(!/^(?:index\.html|[a-z-]+\.(?:js|css)|assets\/[\w-]+\.(?:woff2|webp|svg|js)|assets\/places-(?:no|se)\.json|assets\/places-notice\.txt)?$/.test(file))return
  // The network gets first chance to pick up a release. A long stall or
  // temporary host failure should not strand an already-loaded menu or ticket.
  const open=caches.open(cacheName).catch(()=>null)

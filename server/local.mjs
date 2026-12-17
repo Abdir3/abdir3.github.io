@@ -46,7 +46,8 @@ const server=http.createServer(async(req,res)=>{
     }
     const name=u.pathname==='/'?'index.html':u.pathname.slice(1)
     if(!/^(assets\/(real\/)?)?[\w-]+\.\w+$/.test(name))throw Error()
-    const type=types[path.extname(name)]
+    const type=/^assets\/places-(?:no|se)\.json$/.test(name)?'application/json; charset=utf-8':
+      name==='assets/places-notice.txt'?'text/plain; charset=utf-8':types[path.extname(name)]
     if(!type)throw Error()
     let data=await readFile(path.join(base,name))
     const headers={'Content-Type':type,'Cache-Control':'no-cache','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}

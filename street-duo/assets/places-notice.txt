@@ -1,0 +1,36 @@
+COCO • Place search for Norway and Sweden
+Snapshot prepared 2026-12-17
+
+These reference points locate areas. They are approximate. An entry is not
+evidence of an event, a booking, a parking spot or permission to trade.
+
+Name and coordinate sources
+
+• GeoNames contributors, NO, SE and SJ geographical databases, CC BY 4.0
+  https://www.geonames.org/
+  https://download.geonames.org/export/dump/
+• © Kartverket, Stedsnavn (SSR), Kommuneinfo and county names, CC BY 4.0
+  https://www.kartverket.no/api-og-data/stedsnavndata
+  https://ws.geonorge.no/kommuneinfo/v1/
+  https://www.kartverket.no/api-og-data/vilkar-for-bruk/
+• Statistisk sentralbyrå (SSB), Tettsteder 2026, CC BY 4.0
+  https://www.ssb.no/natur-og-miljo/geodata
+  https://nedlasting.geonorge.no/geonorge/Befolkning/Tettsteder2026/
+  https://www.ssb.no/diverse/lisens
+• Statistiska centralbyrån (SCB), regional names, Statistiska tätorter and
+  Statistiska småorter 2025, CC0 1.0
+  https://www.scb.se/vara-tjanster/oppna-data/oppna-geodata/statistiska-tatorter/
+  https://www.scb.se/vara-tjanster/oppna-data/oppna-geodata/statistiska-smaorter/
+  https://www.scb.se/om-scb/om-scb.se-och-anvandningsvillkor/
+
+COCO selected and combined entries, kept spelling variants and local names,
+reduced polygons to representative points, converted coordinates to WGS84,
+rounded them and merged nearby duplicates. SCB small areas without names
+are listed using their codes. The two country indexes are available under
+Creative Commons Attribution 4.0. No agency endorses this service.
+
+https://creativecommons.org/licenses/by/4.0/
+https://creativecommons.org/publicdomain/zero/1.0/
+
+The separate online map is © OpenStreetMap contributors, ODbL.
+https://www.openstreetmap.org/copyright

@@ -8,18 +8,29 @@ export async function shift(query){
   select span,date_trunc(span,d.local_now) at time zone 'Europe/Oslo' as start_time
   from d,unnest(array['day','week','month']) span
  ), revenue as (
-  select p.span,o.truck,o.amount,o.refunded,o.snapshot->'items' as lines
-  from periods p join coco.orders o on o.paid>=p.start_time where o.state='paid'
+  select p.span,o.truck,o.amount,o.refunded,o.snapshot->'items' as lines,
+         o.paid at time zone 'Europe/Oslo' as local_paid
+  from periods p join coco.orders o on o.paid>=p.start_time and o.paid<=now() where o.state='paid'
  ), totals as (
   select span,truck,count(*) as orders,sum(amount) as gross,sum(refunded) as refunded,
          sum(amount-refunded) as net from revenue group by span,truck
+ ), trend as (
+  select span,truck,case span
+   when 'day' then extract(hour from local_paid)::int
+   when 'week' then extract(isodow from local_paid)::int-1
+   else extract(day from local_paid)::int-1 end as bucket,
+   count(*)::int as orders,sum(amount-refunded) as net
+  from revenue group by span,truck,bucket
  ), ranked as (
   select span,truck,item->>'id' as id,max(item->>'title') as title,sum((item->>'qty')::int) as units
   from revenue, lateral jsonb_array_elements(lines) item
   where amount>refunded group by span,truck,item->>'id'
  )
- select (select coalesce(jsonb_agg(t),'[]'::jsonb) from totals t) as totals,
-        (select coalesce(jsonb_agg(r),'[]'::jsonb) from ranked r) as items,
+ select (select to_char(local_now,'YYYY-MM-DD') from d) as "chartDate",
+        (select extract(hour from local_now)::int from d) as "chartHour",
+        (select coalesce(jsonb_agg(t order by t.span,t.truck),'[]'::jsonb) from totals t) as totals,
+        (select coalesce(jsonb_agg(v order by v.span,v.truck,v.bucket),'[]'::jsonb) from trend v) as trend,
+        (select coalesce(jsonb_agg(r order by r.span,r.truck,r.id),'[]'::jsonb) from ranked r) as items,
         (select count(*)::int from coco.records where kind='booking' and data->>'status'='new') as requests,
         (select count(*)::int from coco.orders where state='paid' and stage<3) as active,
         (select count(*)::int from coco.orders where state='paid' and stage<2 and

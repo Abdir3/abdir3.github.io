@@ -15,7 +15,7 @@ const shiftNav={overview:'overview',menu:'fork',markets:'pin',finance:'revenue',
 const shiftButton=(key,title)=>button('section:'+key,ic(shiftNav[key],21)+'<span>'+title+'</span>','shift-tab'+(section===key?' chosen':''),section===key?'aria-current="page"':'')
 function controlRoom(){
  const titles=titleSet(), w=shiftWords()
- const day=new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',weekday:'long',day:'numeric',month:'long'}).format(new Date())
+ const day=new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',calendar:'gregory',weekday:'long',day:'numeric',month:'long'}).format(new Date())
  const tabs=Object.keys(shiftNav).map(k=>shiftButton(k,titles[k])).join('')
  return `<div class="workspace shift">
   <header class="shift-bar">${cocoMark()}<span class="shift-date">${esc(day)}</span>
@@ -122,74 +122,173 @@ function comingUp(){
  ${button('section:markets',ic('clock',19)+`<span><small>${t('Neste søknadsfrist','Next deadline','مهلت بعدی')}</small><b>${first?esc(first.title)+' · '+asDay(first.deadline):t('Ingen bekreftet frist','No confirmed deadline','مهلتی تأیید نشده')}</b></span>${first?'<em class="due '+deadlineColor(left)+'">'+daysLabel(left)+'</em>':''}`,'upcoming')}
  </div>`
 }
+// The API returns only paid, NOK order aggregates. Missing stats must never look
+// like a zero-sale shift. All bucket offsets are determined in Oslo on the server.
+let saleFocus=null
+const shiftMoney=cents=>money(cents/100,'NOK')
+const shiftNumber=n=>Number(n).toLocaleString(locale())
+const sumSales=(rows,key)=>rows.reduce((v,x)=>v+Number(x[key]),0)
+const salesCount=n=>shiftNumber(n)+' '+t(n===1?'ordre':'ordrer',n===1?'order':'orders','سفارش')
+const salesValid=n=>Number.isSafeInteger(n)&&n>=0
+const statsOK=s=>Array.isArray(s?.totals)&&s.totals.every(r=>['day','week','month'].includes(r.span)&&r.truck&&
+ ['net','refunded','gross','orders'].every(k=>salesValid(r[k]))&&r.net+r.refunded===r.gross)
+const salesUnavailable=()=>t('Salgstall utilgjengelige','Sales unavailable','آمار فروش در دسترس نیست')
+function shiftSummary(){
+ const s=desk.stats,ready=statsOK(s),count=s?.active,requests=s?.requests
+ const rows=ready?s.totals.filter(r=>r.span==='day'):[]
+ const later=salesValid(s?.late)&&s.late>0
+ const sales=ready?shiftMoney(sumSales(rows,'net')):'—'
+ return `<div class="pulse">
+   ${button('seeSales',`<span>${t('Salg i dag','Sales today','فروش امروز')}${ic('revenue',18)}</span>
+    <strong class="${sales.length>12?'wide':''}"><bdi>${sales}</bdi></strong>
+    <small>${ready?salesCount(sumSales(rows,'orders')):salesUnavailable()}${ic('down',14)}</small>`,'today-sales')}
+   ${button('mode',`<span>${t('I kø nå','Live orders','در صف')}<i></i></span>
+    <strong>${salesValid(count)?shiftNumber(count):'—'}</strong>
+    <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(s.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
+ </div>${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`
+}
+function bucketLabel(span,i,date){
+ if(span==='day')return String(i).padStart(2,'0')+':00'
+ const d=new Date(date+'T12:00:00Z')
+ d.setUTCDate(span==='week'?d.getUTCDate()-((d.getUTCDay()+6)%7)+i:i+1)
+ return new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',calendar:'gregory',day:'numeric',month:'short',...(span==='week'?{weekday:'short'}:{})}).format(d)
+}
+function salesChart(s,selected,net,count){
+ const note=txt=>'<p class="empty-trend">'+txt+'</p>'
+ if(!count)return note(t('Ingen betalte ordrer i perioden.','No paid orders in this period.','در این بازه سفارش پرداخت‌شده‌ای وجود ندارد.'))
+ const unavailable=()=>note(t('Salgsutvikling utilgjengelig.','Sales trend unavailable.','روند فروش در دسترس نیست.'))
+ if(!Array.isArray(s.trend)||!validDay(s.chartDate)||!salesValid(s.chartHour)||s.chartHour>23)return unavailable()
+ const date=new Date(s.chartDate+'T12:00:00Z')
+ const length=spanChoice==='day'?s.chartHour+1:spanChoice==='week'?(date.getUTCDay()+6)%7+1:date.getUTCDate()
+ const bins=Array.from({length},(_,i)=>({title:bucketLabel(spanChoice,i,s.chartDate),net:0,orders:0}))
+ for(const row of s.trend.filter(r=>r.span===spanChoice&&selected(r))){
+   if(!salesValid(row.bucket)||!bins[row.bucket]||!salesValid(row.net)||!salesValid(row.orders))return unavailable()
+   bins[row.bucket].net+=row.net;bins[row.bucket].orders+=row.orders
+ }
+ if(sumSales(bins,'net')!==net||sumSales(bins,'orders')!==count)return unavailable()
+ const peak=Math.max(...bins.map(b=>b.net)), high=bins.findIndex(b=>b.net===peak)
+ const at=saleFocus!==null&&saleFocus<length?saleFocus:high
+ const label=t('Salg etter refusjoner','Sales after refunds','فروش پس از بازپرداخت')
+ const names=bins.map(b=>[b.title,shiftMoney(b.net),salesCount(b.orders)])
+ const axis=i=>spanChoice==='day'?bins[i].title:spanChoice==='week'?dayNames()[i]:bins[i].title
+ return `<div class="sales-chart">
+  <div class="plot" dir="ltr" style="--bins:${length}">
+   <div class="bars" aria-hidden="true">${bins.map((b,i)=>`<i class="${i===at?'current ':''}${b.net?'':'flat'}" style="--h:${peak?(b.net*100/peak).toFixed(2):0}%"></i>`).join('')}</div>
+   <input type="range" min="0" max="${length-1}" step="1" value="${at}" ${length===1?'disabled':''} class="probe" aria-label="${label}" aria-valuetext="${esc(names[at].join(', '))}" data-values="${esc(JSON.stringify(names))}">
+  </div>
+  <div class="axis" dir="ltr" aria-hidden="true"><span>${esc(axis(0))}</span>${length>=6?'<span>'+esc(axis(Math.floor((length-1)/2)))+'</span>':''}${length>1?'<span>'+esc(axis(length-1))+'</span>':''}</div>
+  <div class="chart-detail">
+   ${length>1?button('salesStep:-1',ic('prev',17),'chart-step','aria-label="'+t('Forrige','Previous','قبلی')+'"'+(!at?' disabled':'')):''}
+   <div class="breakdown" aria-live="polite" aria-atomic="true">${names[at].map(v=>'<bdi>'+esc(v)+'</bdi>').join('')}</div>
+   ${length>1?button('salesStep:1',ic('next',17),'chart-step','aria-label="'+t('Neste','Next','بعدی')+'"'+(at===length-1?' disabled':'')):''}
+  </div>
+ </div>`
+}
+document.addEventListener('input',e=>{
+ const input=e.target
+ if(!input.matches('.sales-chart .probe'))return
+ const at=Number(input.value),values=JSON.parse(input.dataset.values)[at],chart=input.closest('.sales-chart')
+ saleFocus=at
+ chart.querySelectorAll('.chart-step').forEach(b=>b.disabled=b.dataset.do.endsWith(':-1')?!at:at===Number(input.max))
+ input.setAttribute('aria-valuetext',values.join(', '))
+ chart.querySelectorAll('.breakdown bdi').forEach((b,i)=>b.textContent=values[i])
+ chart.querySelectorAll('.bars i').forEach((b,i)=>b.classList.toggle('current',i===at))
+})
 function shiftSales(){
- const w=shiftWords(),stats=desk.stats||{totals:[],items:[],active:queue.length,late:0}
- const rows=stats.totals.filter(r=>r.span===spanChoice)
- if(salesTruck!=='both'&&!fleet(true).some(v=>v.id===salesTruck))salesTruck='both'
+ const w=shiftWords(),s=desk.stats
+ if(!statsOK(s))return `<section class="revenue missing-sales" role="status">
+  ${ic('revenue',28)}<h3>${salesUnavailable()}</h3>
+  ${button('retryStats',t('Prøv igjen','Try again','تلاش دوباره'),'btn sun')}</section>`
+ const rows=s.totals.filter(r=>r.span===spanChoice)
+ const trucks=new Map(fleet(true).map(v=>[v.id,v.name]))
+ for(const r of rows)if(!trucks.has(r.truck))trucks.set(r.truck,truckBy(r.truck)?.name||r.truck)
+ if(salesTruck!=='both'&&!trucks.has(salesTruck))salesTruck='both'
  const selected=r=>salesTruck==='both'||r.truck===salesTruck
- const sum=(a,k)=>a.reduce((n,r)=>n+Number(r[k]),0)
- const active=rows.filter(selected),orders=sum(active,'orders')
+ const active=rows.filter(selected),orders=sumSales(active,'orders'),net=sumSales(active,'net')
  const units=new Map()
- for(const x of stats.items.filter(i=>i.span===spanChoice&&selected(i))){
-   const record=units.get(x.id)||{title:x.title,count:0}
-   record.count+=+x.units;units.set(x.id,record)
+ const haveItems=Array.isArray(s.items)&&s.items.every(x=>x.id&&x.title&&salesValid(x.units))
+ if(haveItems)for(const x of s.items.filter(i=>i.span===spanChoice&&selected(i))){
+   const record=units.get(x.id)||{title:x.title,count:0,id:x.id}
+   record.count+=x.units;units.set(x.id,record)
  }
  const top=Array.from(units.values()).sort((a,b)=>b.count-a.count).slice(0,3)
  const period=[['day',w.today],['week',t('Denne uken','This week','این هفته')],['month',t('Denne måneden','This month','این ماه')]]
- const amount=n=>money(n/100,'NOK')
- const count=Number(stats.active)||0
  const picker=(k,n)=>button('period:'+k,n,'period','aria-pressed="'+(k===spanChoice)+'"')
+ const total=sumSales(rows,'net'),truckTitle=trucks.get(salesTruck)||allTrucksLabel()
  return `<section class="revenue">
+ <div class="stat-head"><h3>${w.sales}</h3><small>${t('Norsk tid','Oslo time','به وقت اسلو')}</small></div>
  <div class="periods">${period.map(([k,n])=>picker(k,n)).join('')}</div>
  <div class="revenue-total">
-  <small>${t('Salg etter refusjoner','Sales after refunds','فروش پس از بازپرداخت')}</small>
-  <strong dir="auto">${amount(sum(active,'net'))}</strong>
-  <span>${orders.toLocaleString(locale())} ${t(orders===1?'ordre':'ordrer',orders===1?'order':'orders','سفارش')} · ${t('Refundert','Refunds','بازپرداخت')} ${amount(sum(active,'refunded'))}</span>
+  <small><bdi>${esc(truckTitle)}</bdi> · ${t('etter refusjoner','after refunds','پس از بازپرداخت')}</small>
+  <strong><bdi>${shiftMoney(net)}</bdi></strong>
+  <span>${salesCount(orders)} · ${t('Refundert','Refunds','بازپرداخت')} <bdi>${shiftMoney(sumSales(active,'refunded'))}</bdi></span>
  </div>
- <div class="totals truck-totals">${[['both',allTrucksLabel()],...fleet(true).map(v=>[v.id,v.name])].map(([id,name])=>{
+ ${salesChart(s,selected,net,orders)}
+ <div class="stat-head"><h4>${t('Salg per vogn','Sales by truck','فروش هر ماشین')}</h4><small>${t('Ordrer · NOK','Orders · NOK','سفارش · کرون')}</small></div>
+ <div class="totals truck-totals">${[['both',allTrucksLabel()],...trucks].map(([id,name])=>{
    const line=id==='both'?rows:rows.filter(r=>r.truck===id)
-   return button('tallyTruck:'+id,`<i style="--paint:${id==='both'?'#272620':currentPaint(id)}"></i><bdi>${esc(name)}</bdi><small>${sum(line,'orders')}</small><b>${amount(sum(line,'net'))}</b>`,'sale-truck','aria-pressed="'+(salesTruck===id)+'"')
+   const amount=sumSales(line,'net'),fill=total?100*amount/total:0
+   const paint=id==='both'||!truckBy(id)?'#24231f':currentPaint(id)
+   return button('tallyTruck:'+id,`<i style="--paint:${paint}"></i><bdi>${esc(name)}</bdi>
+    <small>${shiftNumber(sumSales(line,'orders'))}</small><b><bdi>${shiftMoney(amount)}</bdi></b>
+    <span class="track"><i style="--paint:${paint};width:${fill.toFixed(2)}%"></i></span>`,'sale-truck','aria-pressed="'+(salesTruck===id)+'"')
  }).join('')}</div>
- <div class="best-items"><h4>${t('Mest solgt','Top items','پرفروش‌ترین‌ها')}</h4>
- ${top.length?top.map((x,i)=>`<div><span>${i+1}</span><bdi>${esc(x.title)}</bdi><b>${x.count.toLocaleString(locale())}</b></div>`).join(''):`<p>${t('Her vises de tre mest solgte rettene.','Your three top sellers will appear here.','سه غذای پرفروش اینجا نمایش داده می‌شوند.')}</p>`}
- </div></section>
- <div class="shift-now">
- ${button('mode',`<i></i><strong>${count}</strong><span>${t('I kø nå','Live orders','سفارش فعال')}</span>${stats.late?'<b>'+stats.late+' '+t('forsinket','late','با تأخیر')+'</b>':''}${ic('next',17)}`,'live-queue')}
- ${stats.requests?button('section:bookings',ic('calendar',18)+'<b>'+stats.requests+'</b>'+t(stats.requests===1?'ny booking':'nye bookinger',stats.requests===1?'new request':'new requests','درخواست جدید'),'open-requests'):''}
- </div>`
+ <div class="best-items"><h4>${t('Mest solgt','Top dishes','پرفروش‌ترین‌ها')}</h4>
+ ${top.length?top.map((x,i)=>{
+   const dish=config.menu.find(m=>m.id===x.id)
+   return `<div><span>${shiftNumber(i+1)}</span>${dish?photo(dish):''}<bdi>${esc(x.title)}</bdi><b>× ${shiftNumber(x.count)}</b></div>`
+ }).join(''):`<p>${!haveItems?t('Rettstall utilgjengelige.','Dish data unavailable.','آمار غذاها در دسترس نیست.'):t('Ingen solgte retter i perioden.','No dishes sold in this period.','در این بازه غذایی فروخته نشده است.')}</p>`}
+ </div></section>`
 }
-
+function salesPanel(){
+ return '<div class="shift-sales" tabindex="-1">'+shiftSales()+'</div>'
+}
 function overview(){
  return `<div class="shift-grid">
-  <div class="shift-left">${shiftFleet()}${comingUp()}
+  <div class="shift-left"><div class="shift-now">${shiftSummary()}</div>${shiftFleet()}${comingUp()}
    <div class="easy-edits">
    ${button('voiceType',ic('mic',18)+t('Skriv kommando','Type command','نوشتن دستور'),'textlink')}
    ${button('history',ic('undo',18)+shiftWords().history,'textlink')}
    </div>
   </div>
-  <div class="shift-sales">${shiftSales()}</div>
+  ${salesPanel()}
  </div>`
 }
-function redrawSales(){
+function redrawSales(summary=false){
  const box=$('.shift-sales')
  if(!box)return
- const focus=document.activeElement?.dataset.do
+ const focus=document.activeElement,command=focus?.dataset.do
+ const area=focus?.closest('.shift-sales,.shift-now')
+ if(summary&&$('.shift-now'))$('.shift-now').innerHTML=shiftSummary()
  box.innerHTML=shiftSales()
- if(focus)box.querySelector('[data-do="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true})
+ if(area&&command)area.querySelector('[data-do="'+CSS.escape(command)+'"]')?.focus({preventScroll:true})
+ if(focus?.matches('.probe'))box.querySelector('.probe')?.focus({preventScroll:true})
 }
 async function refreshShift(){
- if(active!=='manage'||!role||section!=='overview'||sheet.open||loadingShift||Date.now()-lastStats<4800)return
+ if(active!=='manage'||!role||!['overview','finance'].includes(section)||sheet.open||loadingShift||Date.now()-lastStats<4800)return
  loadingShift=true;lastStats=Date.now()
- const before=desk,run=viewKey
+ const before=desk,run=viewKey,page=section
  try{
-   const stats=await rpc('shift')
-   if(run!==viewKey||desk!==before||section!=='overview'||!role||sheet.open)return
-   if(JSON.stringify(stats)!==JSON.stringify(desk.stats)){desk.stats=stats;redrawSales()}
+   const stats=await rpc('shift').catch(()=>null)
+   if(run!==viewKey||desk!==before||section!==page||!role||sheet.open||$('.probe:active'))return
+   if(JSON.stringify(stats)!==JSON.stringify(desk.stats)){
+     if(stats?.chartDate!==desk.stats?.chartDate)saleFocus=null
+     desk.stats=stats;redrawSales(true)
+   }
  }finally{loadingShift=false}
 }
 Object.assign(ops,{
  quickEdit:()=>shiftTools(true),moreTools:()=>shiftTools(false),
- period:key=>{spanChoice=key;redrawSales()},tallyTruck:key=>{salesTruck=key;redrawSales()}
+ seeSales:()=>{spanChoice='day';salesTruck='both';saleFocus=null;redrawSales();$('.shift-sales').focus({preventScroll:true});$('.shift-sales').scrollIntoView({block:'start'})},
+ salesStep:step=>{
+   const input=$('.probe')
+   if(!input||input.disabled)return
+   input.value=String(+input.value+Number(step))
+   input.dispatchEvent(new Event('input',{bubbles:true}))
+ },
+ retryStats:()=>{lastStats=0;return refreshShift()},
+ period:key=>{spanChoice=key;saleFocus=null;redrawSales()},
+ tallyTruck:key=>{salesTruck=key;saleFocus=null;redrawSales()}
 })
 
 // Truck details use the same compact photo pipeline as menu items.

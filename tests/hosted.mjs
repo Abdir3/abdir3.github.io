@@ -69,6 +69,8 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
   assert.equal(media.length,0,'QR must not request film')
   await visit('manage')
   await p.waitForSelector('.login')
+  await p.waitForSelector('.crew-scene .truck-mini')
+  await snap('staff-signin')
   assert.equal(await p.locator('[data-do=google]').count(),1)
   assert.equal(await p.getAttribute('html','dir'),'rtl')
   await visit('home')

@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict'
+import {office} from './office-fixture.mjs'
+
+// Fabricated chart inputs live solely in this local browser fixture. Never place
+// an order or request a provider to test the management interface.
+function sample(){
+ const trend=[],totals=[],items=[]
+ for(const [span,n] of [['day',20],['week',4],['month',17]]){
+  for(const [truck,id,title,price,offset] of [['taco','pollo','Pollo Asado',12900,1],['crepe','berry','Berry Bliss',9900,2]]){
+   let net=0,orders=0
+   for(let i=0;i<n;i++){
+    const count=span==='day'&&i<9?0:(i*5+offset)%9
+    if(!count)continue
+    net+=price*count;orders+=count
+    trend.push({span,truck,bucket:i,net:price*count,orders:count})
+   }
+   totals.push({span,truck,gross:net+price,refunded:price,net,orders})
+   items.push({span,truck,id,title,units:orders})
+  }
+ }
+ return {trend,totals,items,chartDate:'2026-12-17',chartHour:19,active:12,late:2,requests:0}
+}
+
+for(const engine of ['webkit','chromium'])await office(engine,48638,async({p,tap,snap,url,local,model,b})=>{
+ const external=[],calls=[],indexes=[]
+ const stats=sample()
+ let mode='zero',blockSweden=false
+ p.on('request',r=>{
+   if(r.url().includes('assets/places-'))indexes.push(new URL(r.url()).pathname)
+   if(!r.url().startsWith(local)&&r.method()!=='GET')external.push(r.method())
+ })
+ await p.route('**/assets/places-se.json',route=>blockSweden?route.abort():route.fallback())
+ await p.route('**/api',async route=>{
+   const action=route.request().postDataJSON().action
+   calls.push(action)
+   if(action==='shift'&&mode!=='zero'){
+     if(mode==='unavailable')return route.fulfill({status:503,json:{message:'offline'}})
+     return route.fulfill({json:stats})
+   }
+   if(action==='desk'&&mode==='active'){
+     const response=await route.fetch()
+     const body=await response.json()
+     return route.fulfill({response,json:{...body,stats}})
+   }
+   return route.fallback()
+ })
+ const top=()=>p.evaluate(()=>scrollTo({top:0,behavior:'instant'}))
+ const language=async code=>{
+   await p.selectOption('[data-lang]',code)
+   await p.waitForSelector('html[lang='+code+'] .shift-title')
+ }
+ const fitNav=async selector=>{
+  await p.locator(selector).last().evaluate(el=>el.scrollIntoView({block:'end',behavior:'instant'}))
+  await p.waitForTimeout(80)
+  const fit=await p.evaluate(sel=>{
+   const el=Array.from(document.querySelectorAll(sel)).at(-1)
+   return el.getBoundingClientRect().bottom<=document.querySelector('.shift-nav').getBoundingClientRect().top+1
+  },selector)
+  assert.ok(fit,'Navigation obscures '+selector)
+ }
+ const checkSize=async()=>assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+ const refresh=()=>p.evaluate(async()=>{lastStats=0;await refreshShift()})
+ await p.goto(url);await p.waitForSelector('.shift-grid')
+ await language('nb')
+ await p.waitForSelector('.empty-trend')
+ assert.match(await p.innerText('.today-sales'),/0 kr/)
+ assert.equal(await p.locator('.probe').count(),0)
+ mode='active';await refresh()
+ await p.waitForSelector('.probe')
+ await snap('crew-today')
+ assert.match(await p.innerText('.live-queue'),/12[\s\S]*2 forsinket/)
+ assert.ok(await p.innerText('.today-sales strong').then(s=>s.includes('kr')))
+ await tap('seeSales')
+ assert.ok(await p.locator('.revenue-total strong').isVisible())
+ const sum=stats.totals.filter(r=>r.span==='day').reduce((n,r)=>n+r.net,0)
+ const net=async()=>+(await p.innerText('.revenue-total strong')).replace(/\D/g,'')
+ assert.equal(await net(),sum/100)
+ assert.equal(await p.locator('.bars i').count(),20)
+ assert.match(await p.innerText('.best-items'),/Pollo Asado/)
+ await snap('crew-graph')
+ await tap('period:week')
+ const slider=p.locator('.probe')
+ const slide=await slider.boundingBox()
+ await p.touchscreen.tap(slide.x+slide.width*.03,slide.y+15)
+ await p.waitForFunction(()=>document.querySelector('.probe').value==='0')
+ assert.match(await p.innerText('.breakdown'),/14\.? des/)
+ await slider.press('ArrowRight')
+ assert.equal(await slider.inputValue(),'1')
+ await tap('salesStep:1')
+ assert.equal(await slider.inputValue(),'2')
+ await tap('salesStep:-1')
+ assert.equal(await slider.inputValue(),'1')
+ await tap('tallyTruck:taco')
+ assert.equal(await net(),stats.totals.find(r=>r.span==='week'&&r.truck==='taco').net/100)
+ assert.doesNotMatch(await p.innerText('.best-items'),/Berry Bliss/)
+ await tap('period:month')
+ assert.equal(await p.locator('.bars i').count(),17)
+ await fitNav('.sale-truck')
+ await tap('section:finance')
+ await p.waitForSelector('.accounts')
+ await top();await snap('crew-accounts')
+ await language('fa')
+ await p.waitForSelector('.accounts')
+ await p.setViewportSize({width:320,height:656})
+ await top();await snap('crew-accounts-fa')
+ await checkSize()
+ await tap('section:overview');await p.waitForSelector('.shift-now')
+ mode='unavailable';await refresh()
+ await p.waitForSelector('.missing-sales')
+ assert.equal(await p.innerText('.live-queue strong'),'—')
+ assert.equal(await p.innerText('.today-sales strong'),'—')
+ mode='active';await tap('retryStats')
+ await p.waitForSelector('.probe')
+ await language('en')
+ await p.waitForSelector('html[lang=en] .shift-now')
+ await top();await snap('crew-small')
+ await fitNav('.easy-edits')
+ await tap('section:markets')
+ await p.waitForSelector('#town-search')
+ assert.equal(indexes.length,0)
+ const town=p.locator('#town-search')
+ const find=async(text,first)=>{
+  await town.click();await town.fill(text)
+  await p.waitForFunction(label=>document.querySelector('.town-result bdi')?.textContent===label,first,{timeout:14000})
+ }
+ blockSweden=true
+ await find('Tromso','Tromsø')
+ await p.waitForSelector('.town-offline')
+ blockSweden=false
+ await tap('retryTowns')
+ await p.waitForSelector('.town-offline',{state:'hidden'})
+ await find('aalesund','Ålesund')
+ await find('Bø','Bø')
+ await snap('crew-places')
+ assert.ok(await p.locator('.town-result bdi').count()>1)
+ await find('Göteborg','Göteborg')
+ await find('Gothenburg','Göteborg')
+ await town.press('ArrowDown');await town.press('Enter')
+ await p.waitForSelector('.area-selection')
+ await p.waitForFunction(()=>typeof marketMap?.getZoom()==='number')
+ const center=await p.evaluate(()=>marketMap.getCenter())
+ assert.ok(Math.abs(center.lat-57.71)<.05&&Math.abs(center.lng-11.97)<.05)
+ assert.equal(await p.locator('.atlas-pin').count(),0)
+ assert.equal(await p.locator('.market-line').count(),0)
+ await snap('crew-local')
+ await tap('editMarket:new')
+ assert.equal(await p.inputValue('#market-editor [name=location]'),'Göteborg')
+ assert.equal(await p.inputValue('#market-editor [name=lat]'),'')
+ assert.equal(await p.inputValue('#market-editor [name=lng]'),'')
+ await tap('close')
+ await p.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async v=>{window.brief=v}}}))
+ await tap('grok');await p.waitForSelector('#lead-import')
+ await snap('crew-grok')
+ await tap('copyGrok:area')
+ assert.match(await p.evaluate(()=>window.brief),/^Oppdater COCO[\s\S]*Göteborg.*Sverige/)
+ await tap('close')
+ await tap('clearTown')
+ await p.waitForSelector('.atlas-pin')
+ await tap('mapExtent')
+ await p.waitForFunction(()=>marketMap?.getZoom()<=5)
+ assert.equal(await p.locator('.atlas-pin').count(),3)
+ await find('Seljord','Seljord')
+ await p.locator('.town-result').first().click()
+ await p.waitForSelector('.atlas-pin')
+ assert.equal(await p.locator('.atlas-pin').count(),1)
+ await p.locator('.market-line').click()
+ const href=new URL(await p.getAttribute('.directions-link','href'))
+ assert.equal(href.origin,'https://www.google.com');assert.equal(href.pathname,'/maps/dir/')
+ assert.equal(href.searchParams.get('api'),'1')
+ assert.equal(href.searchParams.get('destination'),'59.47759,8.61863')
+ await tap('close')
+ await tap('clearTown')
+ await find('Stockholm','Stockholm')
+ await tap('townScope:NO')
+ await p.waitForFunction(()=>document.querySelector('.town-info')?.textContent?.includes('No matching'))
+ await tap('townScope:SE')
+ await p.waitForSelector('.town-result')
+ await find('malmo','Malmö')
+ await town.press('Escape')
+ await p.waitForSelector('.town-panel',{state:'hidden'})
+ await find('Kiruna','Kiruna');await tap('pickTown:0')
+ await p.waitForSelector('.area-selection')
+ await p.selectOption('[name=search-range]','100')
+ await p.waitForSelector('.area-selection')
+ await snap('crew-kiruna')
+ await language('fa')
+ await p.waitForSelector('html[dir=rtl] .area-selection')
+ await snap('crew-kiruna-fa')
+ await checkSize()
+ await tap('clearTown')
+ await tap('atlasMode:list')
+ await fitNav('.market-actions .soft-action')
+ await p.setViewportSize({width:1366,height:810})
+ await language('nb')
+ await p.waitForSelector('html[lang=nb] .atlas')
+ await tap('atlasMode:map')
+ await p.waitForSelector('.atlas-pin');await top();await snap('crew-desktop-map')
+ await tap('section:overview')
+ await p.waitForSelector('.shift-grid');await top();await snap('crew-desktop')
+ await tap('section:finance');await p.waitForSelector('.accounts');await snap('crew-desktop-accounts')
+ assert.deepEqual(external,[])
+ assert.ok(calls.every(k=>['catalog','membership','queue','desk','shift'].includes(k)),[...new Set(calls)].join(','))
+ assert.deepEqual([...new Set(indexes)].sort(),['/assets/places-no.json','/assets/places-se.json'])
+ console.log('PASS',model,'NOK trends, touch, zero/failed states, Norway and Sweden lookup, partial outage, directions, Grok, responsive layouts and RTL')
+})
