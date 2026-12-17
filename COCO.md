@@ -45,11 +45,10 @@ The `coco-sandbox` function uses a separate private `coco_sandbox` schema in FOO
 
    Select `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed` and `charge.updated`. Copy the signing secret for this specific destination directly into the secrets editor.
 
-2. Save the following values in [FOODTRUCK Edge Function Secrets](https://supabase.com/dashboard/project/lkqjzsjpmlqiunhvhgtj/functions/secrets). All names begin with `COCO_TEST_`. Keep secret values out of chat, commits, screenshots and client code.
+2. Open **Finish setup** on the [owner screen](https://abdir3.github.io/street-duo/sandbox.html). Save only the fields marked missing or invalid in [FOODTRUCK Edge Function Secrets](https://supabase.com/dashboard/project/lkqjzsjpmlqiunhvhgtj/functions/secrets). All names begin with `COCO_TEST_`. Keep secret values out of chat, commits, screenshots and client code.
 
    | Secret name | Value to store |
    | --- | --- |
-   | `COCO_TEST_STRIPE_PUBLISHABLE_KEY` | Sandbox publishable key |
    | `COCO_TEST_STRIPE_SECRET_KEY` | Sandbox server key for the same account |
    | `COCO_TEST_STRIPE_WEBHOOK_SECRET` | Signing secret for the destination above |
    | `COCO_TEST_TWILIO_ACCOUNT_SID` | Owning account SID for the real Norwegian Messaging Service |
@@ -57,7 +56,7 @@ The `coco-sandbox` function uses a separate private `coco_sandbox` schema in FOO
    | `COCO_TEST_TWILIO_SECRET` | Matching API key secret |
    | `COCO_TEST_TWILIO_AUTH_TOKEN` | Account Auth Token for [status callback signature verification](https://www.twilio.com/docs/usage/webhooks/webhooks-security) |
 
-   The deployment already has `COCO_TEST_STRIPE_ACCOUNT`, `COCO_TEST_TWILIO_MESSAGING_SERVICE_SID` and `COCO_TEST_RECIPIENT_SHA256`. The recipient restriction is a digest of the single approved E.164 phone number. Twilio gets the callback URL and job identifier from the server with each send. Leave `COCO_TEST_WINDOW_UNTIL` unset during setup. Leave the shop’s `PAYMENTS_ENABLED` and `SMS_ENABLED` off.
+   The deployment already has `COCO_TEST_STRIPE_ACCOUNT`, `COCO_TEST_STRIPE_PUBLISHABLE_KEY`, `COCO_TEST_TWILIO_MESSAGING_SERVICE_SID` and `COCO_TEST_RECIPIENT_SHA256`. The recipient restriction is a digest of the single approved E.164 phone number. Twilio gets the callback URL and job identifier from the server with each send. Leave `COCO_TEST_WINDOW_UNTIL` unset during setup. Leave the shop’s `PAYMENTS_ENABLED` and `SMS_ENABLED` off.
 
 3. Refresh the owner screen. **Saved** means the expected fields passed local format checks. **Check connections** reads the [Stripe account](https://docs.stripe.com/api/accounts/retrieve), [webhook settings](https://docs.stripe.com/api/webhook_endpoints/list) and [Norwegian sender assignment](https://www.twilio.com/docs/messaging/api/destination-alphasender-resource). Resolve any mismatch or unknown result before proceeding. A restricted key may lack read access. This check cannot verify a signing secret, handset delivery or the ability to take live payments.
 
