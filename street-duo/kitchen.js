@@ -17,7 +17,7 @@ function toggleFull(){try{if(document.fullscreenElement)document.exitFullscreen(
 function exitFocus(){
  if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null;queueSequence++;fingers.clear();clearTimeout(undoTimer)
 }
-function enterMode(m){if(m!==mode){lastMove=null;clearTimeout(undoTimer)}activeLane=0;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
+function enterMode(m){if(m!==mode){lastMove=null;clearTimeout(undoTimer);kitchenPages=[0,0,0];laneInfo=[];queueSequence++}activeLane=0;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else{drawKitchen();return syncQueue()}}
 let activeLane=0,lastSynced=0,queueSequence=0,queueDirty=false,barDirty=false,undoTimer;
 const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
 
@@ -144,10 +144,38 @@ function ticketHTML(o){
  ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
 }
 const emptyLane=s=>`<div class="vacant">${ic(s===0?'clock':s===1?'fork':'check',26)}<p>${s===0?t('Venter på ordrer','Waiting for orders','منتظر سفارش'):t('Ingen ordrer','No orders','سفارشی نیست')}</p></div>`;
+// Keep a separate page for incoming, preparing and ready tickets. The full
+// counts come from the same database snapshot as the visible tickets.
+let kitchenPages=[0,0,0],laneInfo=[],laneFilter=null
+const laneCount=s=>laneFilter===mode&&laneInfo[s]?laneInfo[s].count:queueFor(s).length
+function laneNav(s){
+ const info=laneFilter===mode&&laneInfo[s]
+ if(!info||info.count<=info.size)return ''
+ const pages=Math.ceil(info.count/info.size),p=info.page
+ const nav=(dest,text,label)=>button('pageTicket:'+s+':'+dest,text,'lane-turn',
+   'aria-label="'+label+'"'+(dest<0||dest===p||dest>=pages?' disabled':''))
+ return nav(0,'«',t('Først','First','اول'))+nav(p-1,'‹',t('Forrige side','Previous page','صفحهٔ قبلی'))+
+   '<strong dir="ltr">'+(p+1).toLocaleString(locale())+' / '+pages.toLocaleString(locale())+'</strong>'+
+   nav(p+1,'›',t('Neste side','Next page','صفحهٔ بعدی'))+nav(pages-1,'»',t('Sist','Last','آخر'))
+}
+async function turnLane(s,page){
+ if(editingMove||active!=='kitchen'||!laneInfo[s]||page<0||page*laneInfo[s].size>=laneInfo[s].count)return
+ const before=kitchenPages[s]
+ kitchenPages[s]=page
+ try{
+   await syncQueue()
+   const stack=$('.lanes .lane'+s+' .stack')
+   if(stack)stack.scrollTop=0
+ }catch{
+   kitchenPages[s]=before
+   queueStatus='offline';connection()
+   throw problem(errorMsg())
+ }
+}
 function column(s){
  const arr=queueFor(s);
- return `<section class="lane lane${s}" data-stage="${s}"><h3>${statusName(s)} <b data-count="${s}">${arr.length}</b></h3>
- <div class="stack">${arr.map(ticketHTML).join('')||emptyLane(s)}</div></section>`
+ return `<section class="lane lane${s}" data-stage="${s}"><h3>${statusName(s)} <b data-count="${s}">${laneCount(s)}</b></h3>
+ <div class="lane-pages">${laneNav(s)}</div><div class="stack">${arr.map(ticketHTML).join('')||emptyLane(s)}</div></section>`
 }
 function selectStage(n){
  activeLane=n;
@@ -181,7 +209,7 @@ function drawKitchen(){
  barDirty=false;queueDirty=false;
  const shell=$('.lanes')?.dataset;
  if(!shell||shell.mode!==mode||shell.language!==lang){
-  app.innerHTML=kbar()+`<div id="service-notices" role="status"></div><div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b data-count="${s}">${queueFor(s).length}</b>`,"lane"+s)).join("")}</div>
+  app.innerHTML=kbar()+`<div id="service-notices" role="status"></div><div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b data-count="${s}">${laneCount(s)}</b>`,"lane"+s)).join("")}</div>
   <div class="lanes" data-mode="${esc(mode)}" data-language="${lang}">${[0,1,2].map(column).join('')}</div>
   <div id="order-undo" role="status"></div>`;
   selectStage(activeLane);renderUndo()
@@ -192,15 +220,16 @@ function drawKitchen(){
 }
 function timers(){
  if(active!=='kitchen')return;
- const next=new Set()
- for(const ticket of queueFor(0))if(!next.has(ticket.truck))next.add(ticket.truck)
- const lead=new Set([...next].map(id=>queueFor(0).find(o=>o.truck===id).num))
+ const byId=new Map(queue.map(o=>[o.num,o])),first=new Map()
+ if(!laneInfo[0]?.page)for(const o of queueFor(0))if(!first.has(o.truck))first.set(o.truck,o.num)
+ const lead=new Set(first.values())
  $$('[data-time]').forEach(el=>{
-   const o=queue.find(x=>x.num===+el.dataset.time);if(!o)return
+   const o=byId.get(+el.dataset.time);if(!o)return
    const min=(Date.now()-Date.parse(o.created))/60000,goal=o.eta||config.eta
    const late=o.status<2&&min>=goal,soon=o.status<2&&min>=goal*.8
    el.className='timer '+(late?'late':soon?'soon':'')
-   el.textContent=tickTime(o)+(late?'  +'+Math.floor(min-goal)+' min':'')
+   const over=Math.floor(min-goal)
+   el.textContent=tickTime(o)+(late&&over>=1?'  +'+over+' min':'')
    const node=el.closest('.ticket')
    node.classList.toggle('urgent',late)
    const pickupAction=o.smsIssue?t('Rop opp','Call out','صدا بزنید'):t('Venter','Waiting','منتظر')
@@ -214,13 +243,18 @@ function patchTickets(){
  queueDirty=false;
  for(const lane of $$('.lanes .lane')){
   const s=+lane.dataset.stage,list=queueFor(s),stack=lane.querySelector('.stack');
-  for(const counter of $$('[data-count="'+s+'"]'))counter.textContent=list.length;
-  const wanted=new Set(list.map(ticketKey));
-  for(const node of stack.querySelectorAll('[data-ticket]'))if(!wanted.has(node.dataset.ticket))node.remove();
+  for(const counter of $$('[data-count="'+s+'"]'))counter.textContent=laneCount(s);
+  const bar=lane.querySelector('.lane-pages'),html=laneNav(s)
+  if(bar.drawn!==html){bar.innerHTML=html;bar.drawn=html}
+  const wanted=new Set(list.map(ticketKey)),mounted=new Map()
+  for(const node of stack.querySelectorAll('[data-ticket]')){
+    if(!wanted.has(node.dataset.ticket))node.remove()
+    else mounted.set(node.dataset.ticket,node)
+  }
   if(!list.length){if(!stack.querySelector('.vacant'))stack.innerHTML=emptyLane(s);continue}
   stack.querySelector('.vacant')?.remove();
-  for(const o of list){
-   const key=ticketKey(o),old=stack.querySelector('[data-ticket="'+key+'"]');
+  for(const [i,o] of list.entries()){
+   const key=ticketKey(o),old=mounted.get(key);
    const stamp=ticketStamp(o);
    if(old&&old.dataset.stamp===stamp){
      // A delivery callback can arrive under a cook's finger. Keep the same button.
@@ -231,7 +265,6 @@ function patchTickets(){
    const template=document.createElement('template');template.innerHTML=ticketHTML(o);
    const el=template.content.firstElementChild;el.dataset.stamp=stamp;
    if(old)old.replaceWith(el);else{
-    const i=list.indexOf(o);
     el.classList.add('incoming');stack.insertBefore(el,stack.children[i]||null)
    }
   }
@@ -254,15 +287,23 @@ window.addEventListener('blur',()=>{fingers.clear();flushQueue()});
 sheet.addEventListener('close',flushQueue);
 async function syncQueue(){
  const seq=++queueSequence;
- const result=await rpc('queue',{device,station:mode,demo:!!service.demoOrders,withPickupSms:!service.demoOrders});
- if(active!=='kitchen'||seq!==queueSequence)return;
+ const station=mode
+ const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,pages:kitchenPages});
+ if(active!=='kitchen'||seq!==queueSequence||mode!==station)return;
  const data=Array.isArray(result)?result:result.tickets
  const history=result.pickupMessages||[]
  const historyChanged=JSON.stringify(history)!==JSON.stringify(recentPickup)
  recentPickup=history
  if(historyChanged)refreshPickupRows()
- const incoming=loaded&&data.some(n=>n.status===0&&selected(n)&&!queue.some(o=>o.num===n.num));
- const changed=JSON.stringify(queue)!==JSON.stringify(data);
+ const lanes=result.lanes||[]
+ const known=new Set(queue.map(t=>t.num))
+ const arrived=lanes.length?lanes[0].count>0&&(!laneInfo[0]?.count||
+    lanes[0].newest>laneInfo[0].newest||lanes[0].count>laneInfo[0].count):
+    data.some(n=>n.status===0&&selected(n)&&!known.has(n.num))
+ const incoming=loaded&&laneFilter===station&&arrived
+ const changed=laneFilter!==station||JSON.stringify(laneInfo)!==JSON.stringify(lanes)||JSON.stringify(queue)!==JSON.stringify(data)
+ laneFilter=station;laneInfo=lanes
+ if(lanes.length)kitchenPages=lanes.map(l=>l.page)
  queue=data;lastSynced=Date.now();queueStatus='ok';
  if(!loaded||!$('.lanes'))drawKitchen();else if(changed||historyChanged)patchTickets();
  connection();loaded=true;if(incoming)ding()
@@ -271,7 +312,7 @@ async function kitchen(){
  if(!role)return go('manage');
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
- loaded=false;lastSynced=0;activeLane=0;recentPickup=[];await syncQueue();wake()
+ loaded=false;lastSynced=0;activeLane=0;recentPickup=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false){
  if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
@@ -299,7 +340,10 @@ function adjust(){
  formHandler('#adjust',async d=>{await changeCfg({...config,eta:mode==='both'?+d.eta:config.eta,trucks:allTrucks().map(v=>v.id===mode?{...v,eta:+d.eta}:v),menu:config.menu.map(p=>selected(p)&&!p.hidden?{...p,sold:!!d[p.id]}:p)});close();drawKitchen()})
 }
 // Public pickup board. Keep the controls mounted while tickets change.
-let wallState
+let wallState,displaySequence=0
+function savedFilter(){
+ try{return sessionStorage.getItem('coco.pickupFilter')||'both'}catch{return 'both'}
+}
 function wallAudio(){
  const enabled=!!(sound&&audioCtx?.state==='running')
  const name=enabled?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','فعال کردن صدا')
@@ -314,28 +358,31 @@ function mountWall(){
  </div>
  <p class="wall-offline" role="status" hidden>${t('Frakoblet · sjekk med vognen','Offline · check at the truck','ارتباط قطع است. از مسئول ماشین بپرسید.')}</p>
  <div class="pickup">${[1,2].map(s=>`<section>
-   <div class="wall-heading"><h2>${statusName(s)}</h2><span class="wall-count" dir="ltr"></span></div>
+   <div class="wall-heading"><h2>${s===1?t('I kø','In line','در صف'):statusName(s)}</h2><span class="wall-count" dir="ltr"></span></div>
    <div class="wall-lane"></div><span class="wall-page"></span>
  </section>`).join('')}</div>`
  const picker=$('#wall-filter')
- let filter='both'
- try{filter=sessionStorage.getItem('coco.pickupFilter')||filter}catch{}
- wallState={root:$('.pickup'),filter,start:Date.now(),board:[],ready:null}
+ wallState={root:$('.pickup'),filter:savedFilter(),start:Date.now(),board:[],ready:null,pages:[0,0,0],lanes:[]}
  picker.onchange=()=>{
    wallState.filter=picker.value
    wallState.start=Date.now()
    wallState.ready=null
+   wallState.pages=[0,0,0];wallState.lanes=[]
+   if(wallState.filtered)wallState.board=[]
    try{sessionStorage.setItem('coco.pickupFilter',picker.value)}catch{}
    paintWall()
+   if(wallState.filtered)display().catch(()=>wallStatus(true))
  }
 }
-function wallLane(section,rows,elapsed){
+function wallLane(section,rows,elapsed,s){
  const lane=section.querySelector('.wall-lane')
  const columns=Math.max(1,Math.floor(lane.clientWidth/188))
  const width=lane.clientWidth/columns
- const titleSize=Math.min(104,Math.max(34,Math.floor(width*.345)),Math.max(32,Math.floor(lane.clientHeight*.42)))
- const names=[...new Set(rows.map(o=>truckName(o.truck)))]
- const metricKey=JSON.stringify([width,titleSize,names,document.fonts.status])
+ const characters=rows.reduce((n,r)=>Math.max(n,pickupCode(r).length),4)
+ const titleSize=Math.min(104,Math.floor(width*1.38/characters),Math.max(30,Math.floor(lane.clientHeight*.42)))
+ const label=o=>truckName(o.truck)+(o.status===1?' · '+statusName(1):'')
+ const names=[...new Set(rows.map(label))]
+ const metricKey=JSON.stringify([width,titleSize,names,characters,document.fonts.status])
  if(lane.metricKey!==metricKey){
    lane.metricKey=metricKey
    lane.style.setProperty('--columns',columns)
@@ -344,7 +391,7 @@ function wallLane(section,rows,elapsed){
    // before deciding how many rows will be visible from the back of the crowd.
    const probe=document.createElement('b')
    probe.style.cssText='position:absolute;visibility:hidden;width:'+Math.floor(width)+'px'
-   probe.innerHTML='<bdi dir="ltr">#888</bdi><small dir="auto"></small>'
+   probe.innerHTML='<bdi dir="ltr">#'+'8'.repeat(characters-1)+'</bdi><small dir="auto"></small>'
    lane.append(probe)
    let height=0
    for(const name of names){
@@ -356,14 +403,21 @@ function wallLane(section,rows,elapsed){
  }
  const rowHeight=lane.rowHeight
  const count=Math.max(1,Math.floor(lane.clientHeight/rowHeight))*columns
- const pages=Math.max(1,Math.ceil(rows.length/count)),page=Math.floor(elapsed/7000)%pages
- const shown=rows.slice(page*count,(page+1)*count)
- const stamp=JSON.stringify([columns,titleSize,rows.length,page,shown.map(o=>[o.num,truckName(o.truck)])])
+ const info=wallState.lanes[s],total=info?.count??rows.length,size=info?.size||Math.max(1,total)
+ const perBatch=Math.ceil(size/count),batches=Math.ceil(total/size)
+ const pages=Math.max(1,(batches-1)*perBatch+Math.ceil((total%size||size)/count))
+ const cursor=Math.floor(elapsed/7000)%pages,desired=Math.floor(cursor/perBatch)
+ wallState.pages[s]=desired
+ const offset=(info?.page||0)*perBatch
+ const localPage=Math.max(0,Math.min(cursor-offset,Math.ceil(rows.length/count)-1))
+ const page=offset+localPage
+ const shown=rows.slice(localPage*count,(localPage+1)*count)
+ const stamp=JSON.stringify([columns,titleSize,total,page,pages,shown.map(o=>[pickupCode(o),label(o)])])
  if(lane.dataset.stamp===stamp)return
  lane.dataset.stamp=stamp
- section.querySelector('.wall-count').textContent=rows.length
+ section.querySelector('.wall-count').textContent=total
  section.querySelector('.wall-page').textContent=pages>1?(lang==='fa'?'صفحه '+(page+1).toLocaleString(locale())+' از '+pages.toLocaleString(locale()):t('Side','Page','')+' '+(page+1)+' / '+pages):''
- lane.innerHTML=shown.length?shown.map(o=>`<b><bdi dir="ltr">${pickupCode(o)}</bdi><small dir="auto">${esc(truckName(o.truck))}</small></b>`).join(''):
+ lane.innerHTML=shown.length?shown.map(o=>`<b><bdi dir="ltr">${pickupCode(o)}</bdi><small dir="auto">${esc(label(o))}</small></b>`).join(''):
    `<span class="wall-empty">${t('Ingen bestillinger','No orders','سفارشی نیست')}</span>`
 }
 function paintWall(){
@@ -379,12 +433,18 @@ function paintWall(){
  }
  const rows=state.board.filter(o=>state.filter==='both'||o.truck===state.filter)
  const ready=rows.filter(o=>o.status===2),keys=ready.map(o=>o.truck+':'+o.num)
- if(state.ready&&keys.some(key=>!state.ready.has(key)))ding()
+ const counts=state.lanes[2]
+ const total=counts?.count??keys.length
+ // Rotating an overflowing board should never replay an arrival tone.
+ if(state.ready&&(total>state.readyCount||((!counts||total<=counts.size)&&
+    !state.rotating&&keys.some(key=>!state.ready.has(key)))))ding()
  state.ready=new Set(keys)
+ state.readyCount=total
+ state.rotating=!!counts&&total>counts.size
  state.root.dataset.ready=ready.map(o=>o.num).join(',')
  const elapsed=Math.max(0,Date.now()-state.start)
- wallLane(state.root.children[0],rows.filter(o=>o.status<2),elapsed)
- wallLane(state.root.children[1],ready,elapsed)
+ wallLane(state.root.children[0],rows.filter(o=>o.status<2),elapsed,0)
+ wallLane(state.root.children[1],ready,elapsed,2)
 }
 function wallStatus(offline){
  const banner=$('.wall-offline')
@@ -394,10 +454,17 @@ function wallStatus(offline){
  paintWall()
 }
 async function display(){
- const run=viewKey,board=await rpc('board',{demo:!!service.demoOrders})
- if(active!=='display'||viewKey!==run)return
+ const run=viewKey,seq=++displaySequence
+ const mounted=$('.pickup')&&wallState?.root?.isConnected
+ const filter=mounted?wallState.filter:savedFilter()
+ const station=filter!=='both'&&truckOptions(true).some(([id])=>id===filter)?filter:undefined
+ const pages=mounted?wallState.pages:[0,0,0]
+ const board=await rpc('board',{demo:!!service.demoOrders,pages,station})
+ if(active!=='display'||viewKey!==run||seq!==displaySequence)return
  if(!$('.pickup'))mountWall()
- wallState.board=board
+ wallState.board=Array.isArray(board)?board:board.tickets
+ wallState.filtered=!!board.lanes
+ wallState.lanes=board.lanes||[]
  wallStatus(false)
  wake()
 }
@@ -541,6 +608,8 @@ function proposeCommand(raw,plan){
  }
  if((m=s.match(/^(?:(?:order|ticket|ordre|bestilling|سفارش)(?: number| nummer| شماره)?\s*)?#?(\d+) (?:is |er |را |رو )?(start|startet|preparing|شروع|ready|klar|آماده|hentet|collected|picked up|تحویل)(?: شد| شده| است| کن| بده)?$/u))||
     (m=swap(s.match(/^(start|prepare|شروع|ready|klar|آماده|hentet|collected|picked up|تحویل) (?:order |ticket |ordre |سفارش )?#?(\d+)$/u)))){
+  // An identical number from a different truck may be on a hidden page.
+  if(active==='kitchen'&&mode==='both'&&laneInfo.some(l=>l.count>l.size))fail('ticket')
   const rows=queue.filter(o=>(o.pickup??o.num)===+m[1]&&o.status<3&&(active!=='kitchen'||selected(o)));
   const to=/klar|ready|آماده/.test(m[2])?2:/hentet|collected|picked up|تحویل/.test(m[2])?3:1;
   const o=rows[0];
@@ -898,6 +967,7 @@ sheet.addEventListener('close',()=>{if(!sheet.open){stopSpeech();voicePending=[]
 async function kitchenAction(k,v,x,b){
  switch(k){
  case 'jump':return selectStage(+v);
+ case 'pageTicket':return turnLane(+v,+x);
  case 'moreKitchen':return kitchenTools();
  case 'pickupLog':return openPickupLog();
  case 'mode':return chooseMode();
@@ -998,7 +1068,7 @@ async function start(){
  let nextSync=0
  setInterval(()=>{
    if(document.hidden||Date.now()<nextSync)return
-   nextSync=Date.now()+(!online?4000:['kitchen','checkout','display'].includes(active)?1000:active==='order'?($('.orderpaper')?.dataset.key.split('.')[1]>=3?30000:1500):2400)
+   nextSync=Date.now()+(!online?4000:['kitchen','checkout','display'].includes(active)?1000:active==='order'?receiptInterval():2400)
    poll()
  },500)
  setInterval(timers,1000)

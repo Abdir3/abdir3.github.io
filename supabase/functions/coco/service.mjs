@@ -1,11 +1,11 @@
 import {initial, validate, quote, demoQuote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
-import {rehearsals} from './demo.mjs'
+import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
 import {markets,marketActions} from './markets.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
-import {allocatePickup,receiptWithQueue} from './pickup.mjs'
+import {allocatePickup,receiptWithQueue,laneWindow} from './pickup.mjs'
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
 
 export function mobileNumber(raw){
@@ -108,16 +108,17 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     const name=(p.name||'').trim()
     if(!counter)ok(name.length&&/\p{L}/u.test(name)&&!/[\u0000-\u001f]/.test(name),'name')
     const mobile=counter&&!p.phone?null:mobileNumber(p.phone)
+    const webOnly=!counter&&!testProfile&&p.webOnly===true&&p.consent===false
     if(siteTest){
       ok(!counter&&p.siteTest===true&&typeof p.consent==='boolean','mode',409)
       if(p.consent)ok(sms.enabled&&await testProfile.recipient(mobile),'sms_unavailable',400)
     }else{
       ok(p.siteTest!==true,'mode',409)
-      if(mobile&&sms.enabled)ok(p.consent===true,'consent')
+      if(mobile&&sms.enabled)ok(p.consent===true||webOnly,'consent')
     }
     // Testers who choose web-only tracking still exercise validation. Do
     // not retain their number or send it to the payment provider.
-    const phone=siteTest&&!p.consent?null:mobile
+    const phone=webOnly||(siteTest&&!p.consent)?null:mobile
     const row=await db.tx(async q=>{
       const {config,rev}=await store(q,true)
       const [prior]=await q('select * from coco.orders where token=$1',[p.token])
@@ -134,7 +135,6 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       ok(rev===p.rev,'changed',409)
       if(!counter)ok(online&&await connected(q,p.truck),'closed',409)
       const snapshot=price(config,p)
-      if(siteTest)await testProfile.limit(q,p.consent)
       // Keep original selections for the check at authorization. Never consume the client's unit prices.
       snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
       const pickup=counter?await allocatePickup(q,p.truck):null
@@ -172,10 +172,12 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(p.demo===true){
       ok(demoOrders||siteTest,'closed',409)
       if(action==='track')return practice.track(p,siteTest)
-      if(action==='board')return practice.board()
+      if(action==='board'&&!Array.isArray(p.pages))return practice.board()
+      if(action==='board')return laneWindow(db.query,{demo:true,board:true,pages:p.pages,truck:p.station})
       ok(['queue','move'].includes(action))
     }
     if(action==='board'){
+      if(Array.isArray(p.pages))return laneWindow(db.query,{siteTest,board:true,pages:p.pages,truck:p.station})
       const rows=await db.query("select pickup_num as num,stage as status,truck from coco.orders where state='paid' and stage<3 order by paid,num")
       return siteTest?[...await practice.board(),...rows.map(o=>({...o,siteTest:true}))]:rows
     }
@@ -188,9 +190,11 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     }
     if(action==='track'){
       ok(uuid(p.token))
-      const o=p.withQueue===true?await receiptWithQueue(db.query,p.token,{siteTest}):await get(p.token)
+      const o=p.withQueue===true?await receiptWithQueue(db.query,p.token,{siteTest,page:p.queuePage}):await get(p.token)
       ok(o,'missing',404)
-      if(o.state==='paid')return {...ticket(o),smsOptIn:!!(o.contact&&o.consent),...(o.public_queue?{queue:o.public_queue}:{})}
+      if(o.state==='paid')return {...ticket(o),smsOptIn:!!(o.contact&&o.consent),
+        ...(o.kitchen_stale?{kitchenStale:true}:{}),
+        ...(o.public_queue?{queue:o.public_queue}:{}),...(o.queue_window?{queueWindow:o.queue_window}:{})}
       return {state:o.state}
     }
     if(action==='noSMS'){
@@ -247,27 +251,30 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
       case 'queue':{
-        if(p.demo===true)return practice.queue(truck)
-        if(p.station){
+        if(p.demo===true&&!Array.isArray(p.pages))return practice.queue(truck)
+        if(p.station&&!p.demo){
           ok(!truck||p.station===truck||p.station==='both','denied',403)
           const {config}=await store()
           const ids=config.trucks.filter(t=>!t.archived&&!t.draft&&(!truck||t.id===truck)&&(p.station==='both'||t.id===p.station)).map(t=>t.id)
           for(const id of ids)await db.query(`insert into coco.presence(truck) values ($1)
             on conflict(truck) do update set seen=now() where coco.presence.seen<now()-interval '12 seconds'`,[id])
         }
-        const orders=await db.query(`select o.*,b.state as message_state
+        const scope=truck||(p.station&&p.station!=='both'?p.station:null)
+        const batch=Array.isArray(p.pages)?await laneWindow(db.query,{truck:scope,siteTest,demo:p.demo===true,pages:p.pages}):null
+        const orders=batch?batch.rows:await db.query(`select o.*,b.state as message_state
           from coco.orders o left join coco.outbox b on b.num=o.num
             and b.kind=case when o.stage=2 then 'ready' else 'receipt' end
           where o.state='paid' and o.stage<3 and ($1::text is null or o.truck=$1) order by o.paid,o.num`,[truck])
         const tickets=orders.map(o=>{
+          if(o.rehearsal)return demoTicket({...o,number:o.pickup_num,created:o.paid})
           const row=ticket({...o,sms_issue:['failed','undelivered','unknown'].includes(o.message_state)})
           if(o.stage===2&&o.message_state)row.pickupSms=o.message_state
           return row
         })
+        if(batch)return {tickets,lanes:batch.lanes,pickupMessages:p.withPickupSms&&!p.demo?await pickupMessages(scope):[]}
         if(siteTest)tickets.unshift(...await practice.queue(truck))
         // Older clients and voice commands still expect the original array.
         if(p.withPickupSms!==true)return tickets
-        const scope=truck||(p.station&&p.station!=='both'?p.station:null)
         return {tickets,pickupMessages:await pickupMessages(scope)}
       }
       case 'counter':

@@ -119,7 +119,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    async function guest(){
      await p.fill('#guest input[name=name]','Nora')
      await p.fill('#guest input[name=phone]','90 00 00 00')
-     await p.check('#guest input[name=sms]')
+     assert.equal(await p.getAttribute('#guest .paybtn','value'),'updates')
      await p.click('#guest .paybtn')
      await p.waitForSelector('#stripeform .paybtn:enabled')
    }

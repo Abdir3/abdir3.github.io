@@ -25,7 +25,8 @@ export function settings(raw,clock=Date.now){
  }
  const missing=Object.keys(checks).filter(key=>!checks[key])
  const stripeOK=!missing.some(key=>key.startsWith('STRIPE_'))
- const smsOK=!missing.some(key=>!key.startsWith('STRIPE_'))
+ const transportOK=!missing.some(key=>key.startsWith('TWILIO_'))
+ const smsOK=transportOK&&checks.RECIPIENT_SHA256
  const project=raw.SUPABASE_URL
  const end=Date.parse(raw.COCO_TEST_WINDOW_UNTIL||'')
  const open=()=>stripeOK&&smsOK&&clock()<end&&end-clock()<=3600_000
@@ -33,5 +34,5 @@ export function settings(raw,clock=Date.now){
   SUPABASE_URL:project,SUPABASE_ANON_KEY:raw.SUPABASE_ANON_KEY,COCO_PUBLISHABLE_KEY:raw.COCO_PUBLISHABLE_KEY,
   TWILIO_CALLBACK:project+'/functions/v1/coco-sandbox/twilio',SMS_SUPPORT:'Coco Food',
   BROWSE_DRAFT_MENU:'false',DEMO_ORDERS_ENABLED:'false',SMS_ENABLED:String(smsOK),PAYMENTS_ENABLED:String(open())})
- return {stripeOK,smsOK,env,contact,open,missing:missing.map(key=>'COCO_TEST_'+key)}
+ return {stripeOK,smsOK,transportOK,env,contact,open,missing:missing.map(key=>'COCO_TEST_'+key)}
 }

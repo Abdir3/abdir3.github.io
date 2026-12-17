@@ -18,7 +18,7 @@ export async function privateFixture({site=false}={}){
    RECIPIENT_SHA256:await digest(contact),WINDOW_UNTIL:new Date(Date.now()+1800_000).toISOString()
  }
  const raw={...Object.fromEntries(Object.entries(values).map(([k,v])=>[marker+k,v])),
-   ...(site?{COCO_SITE_TEST:'enabled',COCO_SITE_SMS:'approved',COCO_TEST_WINDOW_UNTIL:'',SITE_ORIGIN:'https://abdir3.github.io'}:{}),
+   ...(site?{COCO_SITE_TEST:'enabled',COCO_SITE_SMS:'orders',COCO_TEST_WINDOW_UNTIL:'',SITE_ORIGIN:'https://abdir3.github.io'}:{}),
    SUPABASE_URL:'https://test.invalid',
    OWNER_EMAIL:'boss@example.invalid',GOOGLE_ENABLED:'true'}
  const base=raw.SUPABASE_URL+'/functions/v1/coco-sandbox'

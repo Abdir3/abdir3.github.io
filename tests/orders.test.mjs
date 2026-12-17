@@ -3,11 +3,31 @@ import assert from 'node:assert/strict'
 import {migrateLocal} from '../server/migrate.mjs'
 import {PGlite,types} from '@electric-sql/pglite'
 import {service,mobileNumber} from '../supabase/functions/coco/service.mjs'
+import {orderMessage} from '../supabase/functions/coco/sms.mjs'
 import {quote,initial,validate} from '../supabase/functions/coco/catalog.mjs'
 
 // Isolated in-memory database. No credentials, messages, network or actual payment operations.
 const id=()=>crypto.randomUUID()
 const owner='owner@example.invalid',manager='manager@example.invalid'
+test('live pickup messages match the language, truck and pickup point without leaking order details',()=>{
+ const home='https://coco.invalid/street-duo/'
+ const draft={token:id(),pickup_num:40000,snapshot:{truckName:'COCO Taco',location:'Torget\nOslo',
+    items:[{note:'Private note'}]},guest:'Private name'}
+ for(const [locale,accepted,ready] of [['nb','mottatt','klar for henting'],['en','received','ready for pickup'],['fa','ثبت شد','آمادهٔ تحویل']]){
+   const sent=orderMessage({...draft,locale,kind:'receipt'},home)
+   const done=orderMessage({...draft,locale,kind:'ready'},home)
+   assert.ok(sent.includes(accepted)&&sent.endsWith(home+'#receipt-'+draft.token))
+   assert.ok(done.includes(ready)&&done.includes('Torget Oslo')&&!done.includes(draft.token))
+   for(const msg of [sent,done]){
+     assert.ok(msg.includes('#40000')&&msg.includes('COCO Taco'))
+     assert.doesNotMatch(msg,/Private|[\r\n]/)
+   }
+   if(locale!=='fa')assert.ok(sent.length<=160&&done.length<=160)
+ }
+ const same={...draft,kind:'ready',snapshot:{truckName:'Holy Crêpe',location:'Holy Crêpe'}}
+ assert.equal(orderMessage(same,home),'#40000 er klar for henting hos Holy Crêpe')
+})
+
 const jsonWrites=new Map()
 const wrap=c=>async(s,params=[])=>{
   const i=params.findIndex(value=>typeof value==='string'&&(value.startsWith('{')||value.startsWith('[')))
@@ -162,9 +182,18 @@ test('COCO transaction flow',async t=>{
   assert.equal(tickets.filter(o=>o.channel==='vipps').length,30)
   assert.equal(new Set(tickets.map(t=>t.num)).size,301)
   assert.equal(tickets.every((t,i)=>!i||tickets[i-1].created<=t.created),true)
-  const receipt=await app.command('track',{token:requests.at(-1).token,withQueue:true})
-  assert.deepEqual(receipt.queue,tickets.map(o=>[o.pickup,o.status]))
-  assert.ok(JSON.stringify(receipt.queue).length<3000)
+  const track=queuePage=>app.command('track',{token:requests.at(-1).token,withQueue:true,queuePage})
+  const receipt=await track(-1)
+  assert.equal(receipt.queueWindow.total,tickets.length)
+  assert.equal(receipt.queueWindow.index,tickets.findIndex(t=>t.pickup===receipt.pickup))
+  const pages=[]
+  for(let i=0;i<Math.ceil(tickets.length/receipt.queueWindow.size);i++){
+    const part=await track(i)
+    assert.ok(part.queue.length<=48)
+    pages.push(...part.queue)
+  }
+  assert.deepEqual(pages,tickets.map(o=>[o.pickup,o.status]))
+  assert.ok(JSON.stringify(receipt.queue).length<1100)
   await db.query("update coco.presence set seen=now()-interval '90 seconds'")
   await reject(app.command('checkout',checkoutData(v)),'closed')
   assert.deepEqual((await app.command('catalog')).selling,[])

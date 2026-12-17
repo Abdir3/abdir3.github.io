@@ -264,7 +264,7 @@ function rememberGuest(){
    return
  }
  const f=$('#guest')
- if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,sms:!!f.elements.sms?.checked}
+ if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,country:f.querySelector('.dial-button')?.dataset.country}
  if(guestDraft?.id!==id)guestDraft=null
 }
 const storageMessage=()=>t('Kunne ikke lagre kurven. Tillat lagring og prøv igjen.','Could not save the basket. Allow storage and try again.','ذخیرهٔ سبد ممکن نشد. اجازهٔ ذخیره‌سازی بدهید و دوباره تلاش کنید.')
@@ -601,23 +601,145 @@ const unavailableText=()=>t('Nettbestilling er stengt. Bestill ved vognen.','Onl
 const orderCopy=()=>t('Bestillingen din','Your order','سفارش شما')
 const phoneChoice=()=>service.sms&&site.smsSupport?`<label class="option"><input type="checkbox" name="sms">${t('Send SMS når maten er klar','Text me when ready','هنگام آماده شدن پیامک بفرست')}</label>
  <div id="phonechoice" hidden>${field(t('Norsk mobilnummer','Norwegian mobile number','شماره موبایل نروژ'),'phone','tel','',false,'autocomplete="tel" inputmode="tel" placeholder="+47"')}<small>${t('Én SMS fra Coco Food. Avmelding','One text from Coco Food. Opt out','یک پیامک از Coco Food. لغو')} · ${esc(site.smsSupport)}</small></div>`:''
-function phoneData(f){
- if(f.id!=='guest'&&!f.elements.sms?.checked)return {}
- let phone=f.elements.phone.value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)&15))
-   .replace(/[-\s().\u200e\u200f]/g,'').replace(/^00/,'+')
- // iOS and Android may paste the complete number after the default prefix.
- phone=phone.replace(/^\+47(?=\+47[49]\d{7}$)/,'')
- if(/^\d{8}$/.test(phone))phone='+47'+phone
- if(!/^\+[1-9]\d{6,14}$/.test(phone)||phone.startsWith('+47')&&!/^\+47[49]\d{7}$/.test(phone))throw problem(t('Sjekk mobilnummeret og landskoden.','Check your mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.'))
- return {phone,consent:!!f.elements.sms?.checked}
+// Calling codes from libphonenumber-js/max, also used by the server to
+// validate mobile lines. No lookup request or third-party phone widget.
+const dialCodes={
+ AC:247,AD:376,AE:971,AF:93,AG:1,AI:1,AL:355,AM:374,AO:244,AR:54,AS:1,AT:43,AU:61,AW:297,AX:358,AZ:994,BA:387,
+ BB:1,BD:880,BE:32,BF:226,BG:359,BH:973,BI:257,BJ:229,BL:590,BM:1,BN:673,BO:591,BQ:599,BR:55,BS:1,BT:975,BW:267,
+ BY:375,BZ:501,CA:1,CC:61,CD:243,CF:236,CG:242,CH:41,CI:225,CK:682,CL:56,CM:237,CN:86,CO:57,CR:506,CU:53,CV:238,
+ CW:599,CX:61,CY:357,CZ:420,DE:49,DJ:253,DK:45,DM:1,DO:1,DZ:213,EC:593,EE:372,EG:20,EH:212,ER:291,ES:34,ET:251,
+ FI:358,FJ:679,FK:500,FM:691,FO:298,FR:33,GA:241,GB:44,GD:1,GE:995,GF:594,GG:44,GH:233,GI:350,GL:299,GM:220,
+ GN:224,GP:590,GQ:240,GR:30,GT:502,GU:1,GW:245,GY:592,HK:852,HN:504,HR:385,HT:509,HU:36,ID:62,IE:353,IL:972,
+ IM:44,IN:91,IO:246,IQ:964,IR:98,IS:354,IT:39,JE:44,JM:1,JO:962,JP:81,KE:254,KG:996,KH:855,KI:686,KM:269,KN:1,
+ KP:850,KR:82,KW:965,KY:1,KZ:7,LA:856,LB:961,LC:1,LI:423,LK:94,LR:231,LS:266,LT:370,LU:352,LV:371,LY:218,MA:212,
+ MC:377,MD:373,ME:382,MF:590,MG:261,MH:692,MK:389,ML:223,MM:95,MN:976,MO:853,MP:1,MQ:596,MR:222,MS:1,MT:356,
+ MU:230,MV:960,MW:265,MX:52,MY:60,MZ:258,NA:264,NC:687,NE:227,NF:672,NG:234,NI:505,NL:31,NO:47,NP:977,NR:674,
+ NU:683,NZ:64,OM:968,PA:507,PE:51,PF:689,PG:675,PH:63,PK:92,PL:48,PM:508,PR:1,PS:970,PT:351,PW:680,PY:595,
+ QA:974,RE:262,RO:40,RS:381,RU:7,RW:250,SA:966,SB:677,SC:248,SD:249,SE:46,SG:65,SH:290,SI:386,SJ:47,SK:421,
+ SL:232,SM:378,SN:221,SO:252,SR:597,SS:211,ST:239,SV:503,SX:1,SY:963,SZ:268,TA:290,TC:1,TD:235,TG:228,TH:66,
+ TJ:992,TK:690,TL:670,TM:993,TN:216,TO:676,TR:90,TT:1,TV:688,TW:886,TZ:255,UA:380,UG:256,US:1,UY:598,UZ:998,
+ VA:39,VC:1,VE:58,VG:1,VI:1,VN:84,VU:678,WF:681,WS:685,XK:383,YE:967,YT:262,ZA:27,ZM:260,ZW:263
+}
+const asciiPhone=s=>s.replace(/[۰-۹٠-٩０-９]/g,d=>String(d.charCodeAt(0)&15))
+const compactPhone=s=>asciiPhone(s).replace(/[-\s().\u200e\u200f\u061c]/g,'').replace(/^00/,'+')
+const regionNames=new Map()
+const countryName=(code,language=lang)=>{
+ try{
+   if(!regionNames.has(language))regionNames.set(language,new Intl.DisplayNames([language],{type:'region'}))
+   return regionNames.get(language).of(code)||code
+ }catch{return code}
+}
+const dialTitle=()=>t('Landskode','Country code','کد کشور')
+function dialSet(f,code){
+ const b=f.querySelector('.dial-button')
+ if(!b||!Object.hasOwn(dialCodes,code))return
+ b.dataset.country=code
+ b.innerHTML='<bdi dir="ltr">'+code+' +'+dialCodes[code]+'</bdi>'+ic('down',15)
+ b.setAttribute('aria-label',dialTitle()+', '+countryName(code)+' +'+dialCodes[code])
+}
+function dialPicker(f){
+ const current=f.querySelector('.dial-button').dataset.country
+ const title=t('Søk etter land eller kode','Search country or code','جستجوی کشور یا کد')
+ modal(`<h2>${dialTitle()}</h2><input type="search" dir="auto" autocomplete="off" aria-label="${title}" placeholder="${title}">
+ <div class="dial-list"></div>`,'sheetbody dial-picker')
+ const list=sheet.querySelector('.dial-list'),search=sheet.querySelector('input')
+ // Keep the search and the first results above the on-screen keyboard.
+ // The layout viewport can remain full height when the keyboard appears.
+ const viewport=window.visualViewport
+ const fit=()=>{
+   if(!list.isConnected)return
+   const height=viewport?.height||innerHeight
+   sheet.style.setProperty('--dial-view',Math.floor(height)+'px')
+   sheet.style.setProperty('--dial-top',Math.floor(viewport?.offsetTop||0)+'px')
+   sheet.classList.toggle('dial-short',height<430)
+ }
+ const reset=()=>{
+   viewport?.removeEventListener('resize',fit)
+   viewport?.removeEventListener('scroll',fit)
+   sheet.style.removeProperty('--dial-view')
+   sheet.style.removeProperty('--dial-top')
+ }
+ sheet.addEventListener('close',reset,{once:true})
+ viewport?.addEventListener('resize',fit)
+ viewport?.addEventListener('scroll',fit)
+ fit()
+ const fold=s=>asciiPhone(s).toLocaleLowerCase().normalize('NFD').replace(/\p{M}|\s|\+/gu,'').replace(/ø/g,'o').replace(/ي/g,'ی').replace(/ك/g,'ک')
+ const first=['NO','SE','DK','FI','GB','DE','PL','US']
+ const rank=c=>first.includes(c)?first.indexOf(c):first.length
+ const collator=new Intl.Collator(locale())
+ const names=Object.keys(dialCodes).map(iso=>{
+   const name=countryName(iso)
+   return {iso,name,dial:String(dialCodes[iso]),terms:[name,countryName(iso,'en'),countryName(iso,'nb'),iso].map(fold)}
+ }).sort((a,b)=>rank(a.iso)-rank(b.iso)||collator.compare(a.name,b.name))
+ const render=()=>{
+   const q=fold(search.value).replace(/^00/,'')
+   list.innerHTML=names.filter(({dial,terms})=>!q||dial.startsWith(q)||terms.some(s=>s.includes(q))).map(({iso,name,dial})=>
+     `<button type="button" data-country="${iso}" aria-pressed="${current===iso}"><span>${esc(name)}</span><bdi dir="ltr">+${dial}</bdi></button>`
+   ).join('')||'<p role="status">'+t('Ingen treff','No matches','موردی یافت نشد')+'</p>'
+   list.scrollTop=0
+ }
+ list.onclick=e=>{
+   const code=e.target.closest('button')?.dataset.country
+   if(!code||!f.isConnected)return
+   dialSet(f,code)
+   f.querySelector('.err').textContent=''
+   close()
+   f.elements.phone.focus()
+ }
+ search.oninput=render
+ search.onkeydown=e=>{if(e.key==='Enter'&&list.children.length===1)list.querySelector('button')?.click()}
+ render()
+ if(matchMedia('(pointer:fine)').matches)search.focus({preventScroll:true})
+}
+function configurePhone(f,initial){
+ const input=f.elements.phone,b=f.querySelector('.dial-button')
+ dialSet(f,initial||'NO')
+ // Accept autofill, + or 00 pasted numbers and the domestic notation.
+ // Don't split a number as the user is still typing an international prefix.
+ const split=()=>{
+   const raw=compactPhone(input.value)
+   if(!/^\+[1-9]\d{5,15}$/.test(raw))return
+   const candidates=Object.keys(dialCodes).filter(c=>raw.startsWith('+'+dialCodes[c]))
+   const code=[b.dataset.country,'NO','SE','DK','FI','GB','US','RU','AU',...candidates].find(c=>candidates.includes(c))
+   if(code){
+     dialSet(f,code)
+     input.value=raw.slice(String(dialCodes[code]).length+1)
+   }
+ }
+ input.oninput=e=>{if(!e.inputType||e.inputType==='insertFromPaste'||e.inputType==='insertReplacementText'||e.data?.length>1)split()}
+ input.onchange=split
+ input.onblur=split
+ b.onclick=()=>dialPicker(f)
+}
+function phoneData(f,submitter){
+ const guest=f.id==='guest'
+ if(!guest&&!f.elements.sms?.checked)return {}
+ let phone=compactPhone(f.elements.phone.value)
+ if(guest){
+   const cc=dialCodes[f.querySelector('.dial-button').dataset.country]
+   if(cc===47&&/^47[49]\d{7}$/.test(phone))phone='+'+phone
+   if(!phone.startsWith('+'))phone='+'+cc+phone
+ }else if(/^\d{8}$/.test(phone))phone='+47'+phone
+ if(!/^\+[1-9]\d{6,15}$/.test(phone)||phone.startsWith('+47')&&!/^\+47[49]\d{7}$/.test(phone))throw problem(t('Sjekk mobilnummeret og landskoden.','Check your mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.'))
+ if(!guest)return {phone,consent:true}
+ const consent=service.sms&&submitter?.value==='updates'
+ return {phone,consent:!!consent,...(!consent&&!site.sandbox?{webOnly:true}:{})}
+}
+function guestActions(){
+ const label=t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')
+ const terms=t('Coco Food · 2 SMS om bestillingen','Coco Food · 2 order texts','دو پیامک سفارش از کوکو فود')
+ return `<button type="submit" class="paybtn wide" value="${service.sms?'updates':'web'}"><span>${label}${service.sms?'<small>'+terms+'</small>':''}</span>${ic('arrow')}</button>
+ ${service.sms&&!site.sandbox?`<button type="submit" class="web-only" value="web">${t('Fortsett uten SMS','Continue without texts','ادامه بدون پیامک')}</button>`:''}`
+}
+function lockGuest(f,locked){
+ for(const b of f.querySelectorAll('button[type=submit]'))b.disabled=locked
 }
 function phoneToggle(f){
  if(f.elements.sms)f.elements.sms.onchange=()=>{$('#phonechoice').hidden=!f.elements.sms.checked;f.elements.phone.required=f.elements.sms.checked}
 }
 function paymentError(e){
  if(e.friendly)return e.friendly
- if(e.message==='sms_unavailable')return t('Test-SMS er begrenset til godkjente numre. Fjern avhukingen for å følge bestillingen på nett.','Test texts are limited to approved numbers. Uncheck SMS to track your order online.','پیامک آزمایشی فقط برای شماره‌های مجاز است. برای پیگیری آنلاین تیک پیامک را بردارید.')
- if(e.message==='sms_limit')return t('Grensen for test-SMS er nådd. Prøv senere eller fjern avhukingen for SMS.','Test text limit reached. Try later or uncheck SMS.','به سقف پیامک آزمایشی رسیدید. بعداً امتحان کنید یا تیک پیامک را بردارید.')
+ if(e.message==='sms_unavailable'||e.message==='sms_limit')return t('SMS er utilgjengelig. Fortsett uten SMS for å følge bestillingen her.','Texts are unavailable. Continue without texts to track your order here.','پیامک در دسترس نیست. برای پیگیری آنلاین، بدون پیامک ادامه دهید.')
  if(e.message==='limit')return t('For mange forsøk. Vent litt og prøv igjen.','Too many attempts. Wait a little and try again.','دفعات تلاش زیاد است. کمی صبر کنید و دوباره امتحان کنید.')
  if(e.message==='mode')return t('Kassen er endret. Last siden på nytt.','Checkout has changed. Reload this page.','صفحه پرداخت تغییر کرده است. صفحه را دوباره بارگیری کنید.')
  if(site.sandbox&&e.message==='selection')return testOrderCopy()
@@ -801,7 +923,7 @@ async function checkoutView(update=''){
  const previousForm=box.querySelector('#guest')
  if(previousForm){
    previousForm.onsubmit=e=>e.preventDefault()
-   previousForm.querySelector('.paybtn').disabled=true
+   lockGuest(previousForm,true)
    previousForm.setAttribute('aria-busy','true')
    previousForm.querySelector('.err').textContent=''
  }else box.innerHTML=`<p role="status">${t('Sjekker pris og meny …','Checking price and availability…','در حال بررسی قیمت و منو…')}</p>`
@@ -825,26 +947,25 @@ async function checkoutView(update=''){
  if(bag!==JSON.stringify(cart)||bag!==JSON.stringify(savedBasket()))return syncGuest()
  $('.cartsummary .sumline b:last-child').textContent=money(quote.cents/100)
  if(Number.isInteger(quote.vatCents))$('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
- const smsCopy=service.siteTest?t('Send meg to ekte SMS fra Coco Food, ved bekreftelse og når ordren er klar.','Send me two real Coco Food texts, on confirmation and when ready.','دو پیامک واقعی از کوکو فود، هنگام تأیید و آماده شدن سفارش برایم بفرستید.'):
-   t('Send meg to SMS fra Coco Food om bestillingen, ved betaling og når maten er klar.','Send me two Coco Food order texts, after payment and when ready.','دو پیامک از کوکو فود پس از پرداخت و هنگام آماده شدن غذا برایم بفرستید.')
  if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
- ${field(t('Mobilnummer','Mobile number','شماره همراه'),'phone','tel','+47 ',true,'autocomplete="tel" dir="ltr" inputmode="tel" maxlength="32" placeholder="+47 123 45 678"')}
- ${service.sms?`<label class="option"><input type="checkbox" name="sms" ${service.siteTest?'aria-describedby="sms-scope"':'required'}>${smsCopy}</label>`:''}
- ${service.siteTest?`<small id="sms-scope">${service.sms?t('Kun godkjente testnumre. Du kan også følge ordren her på siden.','Approved test numbers only. You can also track your order here.','فقط برای شماره‌های مجاز آزمایشی. پیگیری آنلاین نیز امکان‌پذیر است.'):t('Følg testordren på nett. SMS er av.','Track this test online. Texts are off.','سفارش آزمایشی را آنلاین پیگیری کنید. پیامک غیرفعال است.')}</small>
- <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>`:''}
+ <label for="guest-mobile">${t('Mobilnummer','Mobile number','شماره همراه')}</label>
+ <div class="international-number" dir="ltr">
+   <button type="button" class="dial-button" aria-haspopup="dialog"></button>
+   <input id="guest-mobile" type="tel" name="phone" required autocomplete="tel" dir="ltr" inputmode="tel" maxlength="38">
+ </div>
+ ${service.siteTest?` <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>`:''}
  ${privacyNotice()}
  <div role="alert" class="err"></div>
- <button class="paybtn wide">${t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')} ${ic('arrow')}</button>
+ ${guestActions()}
  </form>`
  const f=$('#guest')
  f.oninput=()=>{f.querySelector('.err').textContent=''}
- if(service.siteTest)f.elements.phone.oninput=()=>{if(f.elements.sms)f.elements.sms.checked=false}
+ if(!previousForm)configurePhone(f,guestDraft?.id===id?guestDraft.country:null)
  f.removeAttribute('aria-busy')
- f.querySelector('.paybtn').disabled=false
+ lockGuest(f,false)
  if(!previousForm&&guestDraft?.id===id){
    f.elements.name.value=guestDraft.name
    f.elements.phone.value=guestDraft.phone
-   if(f.elements.sms)f.elements.sms.checked=guestDraft.sms
  }
  f.onsubmit=async e=>{
   e.preventDefault()
@@ -853,16 +974,15 @@ async function checkoutView(update=''){
   if(get('pending',null)||JSON.stringify(savedBasket())!==bag||bag!==JSON.stringify(cart)){
     cart=savedBasket();return route()
   }
-  const btn=f.querySelector('.paybtn')
   try{
     const name=f.elements.name.value.trim()
     if(!/\p{L}/u.test(name))throw Error('name')
-    const data={token:cart[0].attempt||uid(),...selection,...phoneData(f),name,lang,...(service.siteTest?{siteTest:true}:{})}
-    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),...(service.siteTest?{siteTest:true,sms:data.consent}:{})})){
+    const data={token:cart[0].attempt||uid(),...selection,...phoneData(f,e.submitter),name,lang,...(service.siteTest?{siteTest:true}:{})}
+    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),...(service.siteTest?{siteTest:true}:{})})){
       pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
     }
     guestDraft=null;removedLine=null
-    submitting=true;btn.disabled=true
+    submitting=true;lockGuest(f,true)
     $('.cartsummary')?.setAttribute('inert','')
     const r=await rpc('checkout',data)
     if(active==='checkout'&&pending?.token===data.token)await renderPayment(r,data.token)
@@ -881,7 +1001,7 @@ async function checkoutView(update=''){
       f.querySelector('.err').textContent=paymentError(e)
       f.querySelector('.err').scrollIntoView({block:'nearest'})
     }
-  }finally{btn.disabled=false;submitting=false}
+  }finally{lockGuest(f,false);submitting=false}
  }
 }
 function demoDone(d,o){
@@ -956,12 +1076,10 @@ async function confirmDemoOrder(){
 }
 function showTestCard(box,token){
  const amount=money(pending.cents/100)
- const requested=pending.sms
  box.innerHTML=`<div class="test-payment"><div class="test-visa">
     <div><strong dir="ltr">VISA</strong><bdi dir="ltr">•••• 4242</bdi></div>
     <span>${t('Testkort fra Stripe','Stripe test card','کارت آزمایشی Stripe')}</span></div>
    <p>${testNotice()}</p>
-   <small>${requested?t('To ekte SMS er valgt.','Two real texts requested.','دو پیامک واقعی درخواست شده است.'):t('Du følger bestillingen på nett.','Track your order here on the web.','سفارش را اینجا آنلاین پیگیری کنید.')}</small>
    <div role="alert" class="err"></div>
    <button class="paybtn wide" type="button" id="test-pay" disabled>${t('Testbetal','Test payment','پرداخت آزمایشی')} · <bdi>${amount}</bdi>${ic('arrow')}</button>
    ${button('abandon',t('Endre bestillingen','Edit order','ویرایش سفارش'),'addmore')}</div>`
@@ -1048,28 +1166,83 @@ function customerLine(){
  return `<section class="customer-line" hidden aria-label="${t('Køen ved vognen','Truck queue','صف این ماشین')}">
    <div class="line-head"><div role="status" aria-atomic="true"></div><b class="line-position"></b></div>
    <button type="button" class="line-toggle" hidden aria-expanded="false" aria-controls="line-tickets"></button>
+   <div class="line-pages" hidden></div>
    <div id="line-tickets"></div>
  </section>`
+}
+// Keep the receipt's exact rank independent of the 48-ticket browsing window.
+// Never retain another customer's pickup number in browser storage.
+function validWindow(info,list,mine,stage){
+ if(!info)return list.some(([n,s])=>n===mine&&s===stage)
+ const {index,start,total,size,waiting}=info
+ if(![index,start,total,size,waiting].every(Number.isSafeInteger)||size<1||size>120||
+   total<=size||start<0||start>=total||start%size!==0||index<0||index>=total||
+   waiting<0||waiting>total||(index>=waiting)!==(stage===2)||
+   list.length!==Math.min(size,total-start))return false
+ return list.every(([n,s],i)=>(n===mine)===(i+start===index)&&(n!==mine||s===stage)&&(s===2)===(i+start>=waiting))
+}
+function queuePager(box,o,open){
+ const pager=box.querySelector('.line-pages'),info=o.queueWindow
+ pager.hidden=!open||!info
+ if(!info){box.linePage=-1;return}
+ if(!open)return
+ const page=info.start/info.size,pages=Math.ceil(info.total/info.size)
+ const home=Math.floor(info.index/info.size)
+ const fmt=n=>n.toLocaleString(locale())
+ const first=t('Først','First','اول'),last=t('Sist','Last','آخر')
+ const own=t('Min ordre','My order','سفارش من')
+ const current=t('Side','Page','صفحه')+' '+fmt(page+1)+' / '+fmt(pages)
+ const control=(value,label,disabled,aria=label)=>`<button type="button" data-page="${value}" aria-label="${aria}"${disabled?' disabled':''}>${label}</button>`
+ const prev=t('Forrige side','Previous page','صفحهٔ قبلی'),next=t('Neste side','Next page','صفحهٔ بعدی')
+ const html=control(page-1,'‹',page===0,prev)+'<strong dir="auto">'+current+'</strong>'+control(page+1,'›',page===pages-1,next)+
+   control(0,first,page===0)+control(-1,own,page===home&&box.linePage===-1)+control(pages-1,last,page===pages-1)
+ if(pager.drawn!==html){
+   const key=pager.contains(document.activeElement)?document.activeElement.getAttribute('aria-label'):null
+   pager.drawn=html
+   pager.innerHTML=html
+   if(key)[...pager.querySelectorAll('button')].find(b=>!b.disabled&&b.getAttribute('aria-label')===key)?.focus({preventScroll:true})
+ }
+ pager.onclick=e=>{
+   const target=e.target.closest('button[data-page]')
+   if(!target||target.disabled||pager.getAttribute('aria-busy')==='true')return
+   const dest=+target.dataset.page
+   pager.setAttribute('aria-busy','true')
+   loadLinePage(box,dest).finally(()=>{
+     pager.removeAttribute('aria-busy')
+     if(box.isConnected)box.scrollIntoView({block:'start',behavior:'instant'})
+   })
+ }
+}
+async function loadLinePage(box,page){
+ box.linePage=page
+ const inFlight=ticketRequest
+ if(inFlight)await inFlight.promise
+ if(box.isConnected&&box.linePage===page)await track()
 }
 function showLine(o,expanded){
  const box=$('.customer-line')
  if(!box)return
  const list=o.queue,mine=o.pickup??o.num
  const valid=Array.isArray(list)&&list.every(r=>Array.isArray(r)&&Number.isSafeInteger(r[0])&&r[0]>0&&[0,1,2].includes(r[1]))
- if(!navigator.onLine||!valid||!list.some(([n,s])=>n===mine&&s===o.status)||new Set(list.map(r=>r[0])).size!==list.length){
+ if(!navigator.onLine||o.kitchenStale||!valid||!validWindow(o.queueWindow,list,mine,o.status)||new Set(list.map(r=>r[0])).size!==list.length){
    box.hidden=true
    return
  }
  const toggle=box.querySelector('.line-toggle')
- const long=list.length>6,open=long&&(expanded??(toggle.getAttribute('aria-expanded')==='true'))
- const stamp=JSON.stringify([mine,lang,open,list])
+ const info=o.queueWindow
+ box.dataset.volume=info?.total??list.length
+ const long=(info?.total??list.length)>6,open=long&&(expanded??(toggle.getAttribute('aria-expanded')==='true'))
+ const stamp=JSON.stringify([mine,lang,open,list,info])
+ queuePager(box,o,open)
  box.hidden=false
  if(box.lineStamp===stamp)return
  box.lineStamp=stamp
  const waiting=list.filter(r=>r[1]<2),ready=list.filter(r=>r[1]===2)
- const ahead=waiting.findIndex(r=>r[0]===mine),done=o.status===2
+ const ahead=info?.index??waiting.findIndex(r=>r[0]===mine),done=o.status===2
+ const waitingSize=info?.waiting??waiting.length
+ const readySize=info?info.total-info.waiting:ready.length
  const digits=n=>n.toLocaleString(locale())
- const count=digits(ahead),position=digits(ahead+1),total=digits(waiting.length)
+ const count=digits(ahead),position=digits(ahead+1),total=digits(waitingSize)
  const main=done?t('Klar til henting','Ready for pickup','آمادهٔ تحویل'):
    ahead===0?t('Ingen foran deg','No orders ahead','سفارش شما اول صف است'):
    t(count+' foran deg',count+(ahead===1?' order ahead':' orders ahead'),count+' سفارش جلوتر از شماست')
@@ -1082,10 +1255,12 @@ function showLine(o,expanded){
  toggle.innerHTML=(open?t('Vis mindre','Show less','نمایش کمتر'):t('Vis hele køen','Show full queue','نمایش کل صف'))+ic('down',17)
  toggle.onclick=()=>{
    const bringBack=open&&box.getBoundingClientRect().top<0
+   if(open&&info&&box.linePage>=0)loadLinePage(box,-1)
    showLine(o,!open)
    if(bringBack)box.scrollIntoView({block:'start',behavior:'instant'})
  }
  const render=(group,isReady)=>{
+   if(!open&&done===isReady&&info&&!group.some(([n])=>n===mine))group=[[mine,o.status]]
    if(!group.length)return ''
    const title=isReady?t('Klar til henting','Ready for pickup','آمادهٔ تحویل'):t('I kø','In line','در صف')
    const secondary=done!==isReady
@@ -1094,8 +1269,9 @@ function showLine(o,expanded){
    const at=group.findIndex(r=>r[0]===mine)
    const start=short?Math.max(0,Math.min(at-1,group.length-3)):0
    const shown=short?group.slice(start,start+3):group
-   return (secondary?'<h3>'+title+' · '+digits(group.length)+'</h3>':'')+
-     `<ol class="line-grid" aria-label="${title}" start="${start+1}">`+shown.map(([n,s])=>{
+   const part=info?Math.max(0,info.start-(isReady?waitingSize:0)):0
+   return (secondary||info&&open?'<h3>'+title+' · '+digits(isReady?readySize:waitingSize)+'</h3>':'')+
+     `<ol class="line-grid" aria-label="${title}" start="${part+start+1}">`+shown.map(([n,s])=>{
        const own=n===mine
        const status=s?statusName(s):t('Venter','Waiting','منتظر')
        const label=own?t('Din ordre','Yours','سفارش شما'):status
@@ -1107,11 +1283,45 @@ function showLine(o,expanded){
  }
  const current=render(waiting,false),finished=render(ready,true)
  box.querySelector('#line-tickets').innerHTML=(done?finished+current:current+finished)+
-   (!done&&waiting.length>1?`<p>${t('Retter kan bli klare i ulik rekkefølge.','Dishes may be ready out of order.','ممکن است غذاها به ترتیب سفارش آماده نشوند.')}</p>`:'')
+   (!done&&waitingSize>1?`<p>${t('Retter kan bli klare i ulik rekkefølge.','Dishes may be ready out of order.','ممکن است غذاها به ترتیب سفارش آماده نشوند.')}</p>`:'')
 }
 // Only confirmed tickets have a pickup snapshot. It cannot be used to issue
 // food, authorize another payment or infer a live preparation stage.
+let recentCollection=0
+function receiptInterval(){
+ const state=Number($('.orderpaper')?.dataset.key?.split('.')[1])
+ // The kitchen can undo a handover for 10 seconds. Keep listening during
+ // that window, even if the current screen already says "collected".
+ if(state>=3&&Date.now()-recentCollection>15000)return 30000
+ const volume=Number($('.customer-line')?.dataset.volume)
+ return state!==2&&volume>300?5000:1500
+}
+function pickupTiming(o){
+ if(o.demo||o.siteTest||o.status>=2)return ''
+ if(o.kitchenStale)return t('Ingen kontakt med kjøkkenet. Vis nummeret ved vognen. Du har allerede betalt.','Kitchen offline. Show this number at the truck. You’ve already paid.','ارتباط با آشپزخانه قطع است. این شماره را به مسئول ماشین نشان دهید. هزینه را قبلاً پرداخت کرده‌اید.')
+ if(!Number.isFinite(o.eta)||o.eta<=0)return ''
+ const at=Date.parse(o.created)+o.eta*60000
+ if(!Number.isFinite(at))return ''
+ if(Date.now()>=at)return t('Det tar litt lengre tid. Følg med her.','It’s taking a little longer. We’ll update this page.','آماده شدن سفارش کمی بیشتر طول می‌کشد. وضعیت را اینجا ببینید.')
+ return t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')+' · '+new Date(at).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})
+}
+const passTitle=()=>t('Vis hentenummer','Show pickup number','نمایش شماره تحویل')
+function dismissPass(){
+ if(sheet.open&&sheet.classList.contains('pickup-pass'))close()
+}
+function presentPickup(o){
+ if(active!=='order'||o.status!==2||!$('.orderpaper.done')||$('#pickup-gap')||!navigator.onLine)return
+ const test=site.sandbox||o.siteTest||o.demo
+ const message=test?t('Test · Ingen mat å hente','Test · No food to collect','آزمایشی · غذایی برای تحویل نیست'):
+  t('Vis dette nummeret ved henting','Show this number at pickup','این شماره را هنگام تحویل نشان دهید')
+ modal(`<div class="pass-face"><p>${message}</p>
+   <strong dir="ltr">${pickupCode(o)}</strong>
+   <h2 dir="auto">${esc(o.truckName)}</h2>
+   ${o.location&&o.location!==o.truckName?'<bdi>'+esc(o.location)+'</bdi>':''}
+   </div>${button('close',t('Tilbake til bestillingen','Back to order','بازگشت به سفارش'),'pass-back')}`,'pickup-pass')
+}
 function showSavedPickup(){
+ dismissPass()
  if(active!=='order'||!receipt?.token||$('#expired-ticket')||$('#pickup-gap'))return
  const saved=get('receipt',null)
  const recent=saved?.token===receipt.token&&Number.isInteger(saved.num)&&saved.point&&
@@ -1151,7 +1361,8 @@ async function readTicket(){
  const token=receipt.token,screen=viewKey
  let o
  const isDemo=!!receipt.demo
- try{o=await rpc('track',{token,demo:isDemo,withQueue:true})}
+ const queuePage=$('.customer-line')?.linePage??-1
+ try{o=await rpc('track',{token,demo:isDemo,withQueue:true,queuePage})}
  catch(e){
    if(!['missing','invalid'].includes(e.message)){
      if(screen===viewKey&&active==='order'&&receipt?.token===token){online=false;showSavedPickup()}
@@ -1176,9 +1387,13 @@ async function readTicket(){
  }
  const linked=location.hash==='#receipt-'+token
  if(linked)history.replaceState(null,'',location.pathname+'#order')
- const key=[o.num,o.status,o.refunded,lang,o.smsOptIn].join('.')
+ if(o.status!==2)dismissPass()
+ const eta=pickupTiming(o)
+ const key=[o.num,o.status,o.refunded,lang,o.smsOptIn,o.smsIssue,o.kitchenStale].join('.')
  if($('.orderpaper')?.dataset.key===key){
    $('#pickup-gap')?.remove()
+   const time=$('.pickup-eta')
+   if(time&&time.textContent!==eta)time.textContent=eta
    showLine(o)
    showOtherTickets()
    const optOut=$('.orderpaper [data-do=noSMS]')
@@ -1194,30 +1409,38 @@ async function readTicket(){
  else if(!saved||saved.token===token||linked)saveTicket(receipt)
  else if(o.status>=3)forgetTicket(token)
  const ready=o.status===2
- const justReady=ready&&!!$('.orderpaper:not(.done) .customer-line')
+ const wasReady=!!$('.orderpaper.done')
+ const justReady=ready&&!wasReady&&!!$('.orderpaper .customer-line')
  const expanded=!justReady&&$('.line-toggle')?.getAttribute('aria-expanded')==='true'
- const pickupNote=o.siteTest?testNotice():o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
- app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
+ if(o.status===3)recentCollection=Date.now()
+ const pickupNote=o.status>=3?'':o.siteTest?testNotice():o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
+ app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}" data-status="${o.status}">
  <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">STRIPE TEST</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
- ${!o.demo&&!o.siteTest&&o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
+ ${eta?`<p class="pickup-eta${o.kitchenStale?' outdated':''}">${esc(eta)}</p>`:''}
+ ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle()}</button>`:''}</div>
  ${pickupNote&&!o.siteTest&&!o.demo?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
-  <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
+  <div class="ordersteps">${o.status>=3?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}"${s===o.status?' aria-current="step"':''}>${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
  ${o.status<3&&!site.sandbox?customerLine():''}
  ${pickupNote&&(o.siteTest||o.demo)?'<p class="pickup-note test-pickup">'+esc(pickupNote)+'</p>':''}
  <div class="other-tickets"></div>
  ${o.siteTest&&!o.smsOptIn&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('SMS er av. Du kan følge bestillingen her.','Texts are off. Track your order here.','پیامک غیرفعال است. سفارش را اینجا پیگیری کنید.')}</span></p>`:''}
- ${!o.demo&&o.smsOptIn&&o.status<4?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
+ ${!o.demo&&o.smsOptIn&&o.smsIssue&&o.status<3?`<p class="sms-tip sms-issue" role="status">${ic('info',16)}<span>${t('Vi kunne ikke bekrefte SMS-levering. Følg bestillingen her.','We couldn’t confirm text delivery. Track your order here.','دریافت پیامک تأیید نشد. سفارش را از همین صفحه پیگیری کنید.')}</span></p>`:''}
+ ${!o.demo&&o.smsOptIn&&!o.smsIssue&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
  <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${o.demo||o.siteTest?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
  ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
  ${site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
  ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></section>`
+ const handover=$('#show-pickup')
+ if(handover)handover.onclick=()=>presentPickup(o)
+ const line=$('.customer-line')
+ if(line)line.linePage=expanded?queuePage:-1
  showLine(o,expanded)
  showOtherTickets()
  if(justReady)scrollTo({top:0,behavior:'instant'})
- if(ready)navigator.vibrate?.([120,90,120])
+ if(ready&&!wasReady)navigator.vibrate?.([120,90,120])
 }
 function repaintBasket(kind){
  if(active==='checkout'&&!sheet.open)return checkoutView(kind)
@@ -1254,19 +1477,23 @@ let orderTap,lastPress
 document.addEventListener('pointerdown',e=>{lastPress={type:e.pointerType,at:e.timeStamp}},true)
 document.addEventListener('pointercancel',()=>{orderTap=null;lastPress=null},true)
 document.addEventListener('wheel',()=>{orderTap=null},{passive:true})
+document.addEventListener('visibilitychange',()=>{orderTap=null;lastPress=null})
 document.addEventListener('click',e=>{
- if(!e.isTrusted||!e.detail||!['shop','checkout','order'].includes(active))return
+ if(!e.isTrusted||!e.detail||!['shop','checkout','order','kitchen'].includes(active))return
  const previous=orderTap,press=lastPress
  lastPress=null
+ const kitchen=active==='kitchen'
  // WebKit sometimes reports the synthesized touch click as a mouse.
  const touch=press?.type==='touch'||e.pointerType==='touch'
- const repeat=touch?previous?.touch:e.detail>1
+ // A collected ticket disappears. A touchscreen or mouse can dispatch
+ // the second click to a completely different ticket in the same spot.
+ const repeat=touch?previous?.touch:e.detail>1||kitchen&&previous?.kitchen&&e.timeStamp-previous.at<330
  // Rendering can delay both the first synthesized click and handling of the
  // second one. Compare physical presses as well as click and dispatch times.
  const rapidPress=press&&previous?.press!=null&&Math.abs(press.at-previous.press)<540
  const now=performance.now()
- if(previous&&repeat&&!previous.button.deref()?.isConnected&&
-    (rapidPress||e.timeStamp-previous.at<540||now-previous.handled<540)&&
+ if(previous&&previous.kitchen===kitchen&&repeat&&!previous.button.deref()?.isConnected&&
+    (rapidPress||previous.frame==null||now-previous.frame<540||e.timeStamp-previous.at<540||now-previous.handled<540)&&
     Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<46){
    e.preventDefault()
    e.stopImmediatePropagation()
@@ -1274,10 +1501,13 @@ document.addEventListener('click',e=>{
  }
  orderTap=null
  const button=e.target.closest('button,a')
- if(!button||!button.matches('.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
+ if(!button||!button.matches('.nextstage,.web-only,.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
  // A wall timer can expire ahead of an already queued second tap. Retain
  // just the timestamps and a weak reference, never a detached contact form.
- orderTap={button:new WeakRef(button),touch,x:e.clientX,y:e.clientY,press:press?.at,at:e.timeStamp,handled:now}
+ const tap=orderTap={button:new WeakRef(button),touch,kitchen,x:e.clientX,y:e.clientY,press:press?.at,at:e.timeStamp,handled:now}
+ // On a busy device a press can predate dispatch by an entire second.
+ // Give the guest a chance to see the new action on the next frame.
+ requestAnimationFrame(time=>{tap.frame=time})
 },true)
 const storeActions={
  keeptruck:()=>{close();if(cart.length)go('menu-'+cart[0].truck)},
@@ -1312,5 +1542,12 @@ const storeActions={
    receipt=get('receipt',null)
  }else receipt=get('receipt',receipt)
  go('home')},
- noSMS:async(v,x,b)=>{await rpc('noSMS',{token:receipt.token});b.remove()}
+ noSMS:async(v,x,b)=>{
+   const token=receipt.token
+   b.disabled=true
+   try{
+     await rpc('noSMS',{token})
+     if(receipt?.token===token&&active==='order'){b.remove();await track()}
+   }finally{if(b.isConnected)b.disabled=false}
+ }
 }

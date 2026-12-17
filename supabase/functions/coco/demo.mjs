@@ -3,7 +3,7 @@ import {receiptWithQueue} from './pickup.mjs'
 
 // Demo tickets are deliberately outside the payment lifecycle. A negative
 // internal ID makes an accidental call to a paid ticket action fail closed.
-function ticket(row){
+export function ticket(row){
  const d=row.snapshot
  return {num:-row.number,pickup:row.number,truck:row.truck,truckName:d.truckName,
    location:d.location,created:new Date(row.created).toISOString(),eta:d.eta,
@@ -11,6 +11,9 @@ function ticket(row){
    items:d.items,amount:d.cents/100,currency:'NOK',channel:'demo',demo:true}
 }
 const alive="created>now()-interval '24 hours'"
+// This is the capacity of the legacy unpaid demonstration only. Stripe
+// checkouts have their own lifecycle and never reserve a place in this table.
+export const DEMO_CAPACITY=40000
 const recent=`select * from coco_demo.tickets where token=$1 and ${alive}`
 const waiting=`from coco_demo.tickets where stage<3 and ${alive}`
 
@@ -46,7 +49,7 @@ export function rehearsals(db,store){
      const {config,rev}=await store(q,true)
      ok(p.rev===rev,'changed',409)
      const snapshot=demoQuote(config,draft)
-     const [room]=await q(`select count(*)<300 as available ${waiting}`)
+     const [room]=await q(`select count(*)<$1 as available ${waiting}`,[DEMO_CAPACITY])
      ok(room.available,'limit',429)
      // Expired tickets disappear from every view, then are pruned on new activity.
      await q(`delete from coco_demo.tickets where not (${alive})`)
@@ -58,9 +61,9 @@ export function rehearsals(db,store){
  }
  async function track(p,siteTest=false){
    ok(uuid(p.token))
-   const row=p.withQueue===true?await receiptWithQueue(db.query,p.token,{demo:true,siteTest}):(await db.query(recent,[p.token]))[0]
+   const row=p.withQueue===true?await receiptWithQueue(db.query,p.token,{demo:true,siteTest,page:p.queuePage}):(await db.query(recent,[p.token]))[0]
    ok(row,'missing',404)
-   return {...ticket(row),...(row.public_queue?{queue:row.public_queue}:{})}
+   return {...ticket(row),...(row.public_queue?{queue:row.public_queue}:{}),...(row.queue_window?{queueWindow:row.queue_window}:{})}
  }
  async function queue(truck){
    return (await db.query(`select * ${waiting} and ($1::text is null or truck=$1) order by created,number`,[truck])).map(ticket)

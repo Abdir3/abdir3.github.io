@@ -208,8 +208,30 @@ body[data-view=checkout]{background:#fffaf0}
 }
 .reviewpage #guest .option{min-height:44px;align-items:flex-start;line-height:1.36}
 .reviewpage #guest .option input{flex:none;margin-block-start:2px}
-.reviewpage #sms-scope,.test-payment>small{display:block;line-height:1.45;color:#514b40;font-size:14px}
-.reviewpage #sms-scope{margin:4px 0 14px}
+/* Keep numbers and the prefix left-to-right, including in Persian. */
+#guest label[for=guest-mobile]{margin-block-end:6px}
+#guest .international-number{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin-bottom:16px}
+#guest .dial-button,#guest .international-number input{background:white;color:var(--ink);border:1.5px solid #a69982;border-radius:14px;font-weight:600;min-width:0;min-height:50px;padding:11px 12px;margin:0;letter-spacing:.01em}
+#guest .dial-button{display:flex;gap:5px;align-items:center;font-size:15px;font-weight:800;padding-inline:10px;background:#fff5cc;white-space:nowrap}
+#guest .international-number input{font-size:18px;font-variant-numeric:tabular-nums;text-align:left}
+#guest .international-number :focus-visible,.dial-picker :focus-visible{outline:3px solid var(--ink);outline-offset:1px}
+#guest .paybtn{gap:10px;min-height:56px;height:auto;padding:13px 12px}
+#guest .paybtn span{line-height:1.25;min-width:0}
+#guest .paybtn small{display:block;margin-top:3px;font-size:13px;line-height:1.35;font-weight:600;letter-spacing:0;text-transform:none;color:inherit}
+#guest .web-only{display:flex;justify-content:center;align-items:center;margin:3px auto 0;color:var(--ink);background:none;padding:10px 14px;min-height:46px;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+dialog#sheet.dial-picker{width:min(94vw,460px);max-height:calc(var(--dial-view,100dvh) - 24px);padding:20px;overflow:hidden;margin:0 auto auto;inset:calc(var(--dial-top,0px) + max(12px,env(safe-area-inset-top))) 0 auto;border-radius:22px}
+dialog#sheet.dial-picker[open]{display:flex;flex-direction:column}
+dialog#sheet.dial-picker :is(input,h2){flex-shrink:0}
+dialog.dial-picker h2{font:800 21px/1.4 "DM Sans",sans-serif;text-transform:none;letter-spacing:0;padding-inline-end:42px;margin-bottom:18px}
+dialog.dial-picker input{font-size:16px;min-height:48px;width:100%;margin:0 0 10px;border-radius:13px}
+.dial-list{height:min(52dvh,408px);min-height:0;overflow:auto;overscroll-behavior:contain;padding:5px}
+.dial-list button{display:flex;justify-content:space-between;gap:12px;min-height:48px;width:100%;align-items:center;border-radius:10px;padding:9px 11px;font-size:16px;font-weight:600;text-align:start;background:transparent;color:var(--ink)}
+.dial-list button bdi{font-weight:800}
+.dial-list button[aria-pressed=true]{background:var(--sun)}
+.dial-list button:active{background:#8ce6de}
+dialog#sheet.dial-short{padding:12px}
+dialog#sheet.dial-short h2{display:none}
+dialog#sheet.dial-short input{width:calc(100% - 50px)}
 .test-note{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;border-radius:14px;background:#fff1b2;color:#211e16;font-size:14px;line-height:1.45}
 .test-note svg{flex:none;margin-top:1px}
 .test-payment{margin-top:14px}
@@ -227,6 +249,24 @@ body[data-view=checkout]{background:#fffaf0}
 .orderpaper:has(.customer-line) .tickethead{padding:18px 10px 17px}
 .orderpaper:has(.customer-line) .tickethead strong{font-size:clamp(55px,17vw,86px);line-height:1.19;margin-block:4px}
 .orderpaper .tickethead h2{margin-inline:auto}
+.orderpaper .tickethead{overflow-wrap:anywhere}
+.orderpaper[data-status="3"] .tickethead{background:#dbf4eb;padding-block:20px}
+.orderpaper[data-status="4"] .tickethead{background:#f1e8dd;padding-block:20px}
+.orderpaper:is([data-status="3"],[data-status="4"]) .tickethead strong{font-size:clamp(44px,14vw,70px)}
+.orderpaper .pickup-eta{font-size:15px;line-height:1.4;margin-bottom:0}
+.orderpaper .pickup-eta.outdated{padding:10px 12px;text-align:start;background:#fffdf2;color:#432706;border-radius:10px;font-weight:650}
+#show-pickup{display:flex;align-items:center;justify-content:center;gap:7px;background:var(--ink);color:#fff;padding:9px 17px;font-size:15px;line-height:1.25;font-weight:700;border-radius:40px;min-height:46px;margin:14px auto 0}
+.orderpaper:has(#pickup-gap) #show-pickup,.orderpaper:has(#pickup-gap) .pickup-eta,.orderpaper:has(#pickup-gap) .pickup-note{display:none}
+.orderpaper:has(#pickup-gap) .tickethead{background:#f1eadd}
+dialog#sheet.pickup-pass{position:fixed;inset:0;margin:auto;background:#80efda;color:#101c19;padding:calc(env(safe-area-inset-top) + 52px) 18px calc(env(safe-area-inset-bottom) + 22px);max-width:none;width:100%;max-height:none;height:100dvh;border:0;border-radius:0;overflow-y:auto;overscroll-behavior:contain}
+dialog#sheet.pickup-pass[open]{display:flex;align-items:center;flex-direction:column;justify-content:space-between}
+.pickup-pass .x{position:absolute;top:calc(env(safe-area-inset-top) + 8px);inset-inline-end:14px}
+.pickup-pass .pass-face{width:min(100%,820px);text-align:center;overflow-wrap:anywhere;margin-block:auto}
+.pickup-pass .pass-face strong{display:block;margin-block:16px;font:400 min(27vw,34vh,204px)/1.19 var(--display);letter-spacing:-.025em;white-space:nowrap}
+#sheet.pickup-pass .pass-face h2{display:block;width:100%;font:850 clamp(24px,7vw,52px)/1.2 "DM Sans",sans-serif;text-transform:none;letter-spacing:-.03em;margin:0 auto 12px;text-align:center}
+.pickup-pass .pass-face p,.pickup-pass .pass-face bdi{font-size:clamp(16px,4vw,24px);line-height:1.4}
+.pickup-pass .pass-back{flex-shrink:0;background:#111c19;color:white;min-height:52px;padding:12px 24px;border-radius:40px;font-size:16px;font-weight:700;margin-block-start:18px}
+@media(max-height:510px){dialog#sheet.pickup-pass{padding-block:14px}.pickup-pass .pass-face strong{font-size:min(20vw,26vh);margin-block:3px}.pickup-pass .pass-face h2{font-size:23px;margin-bottom:4px}.pickup-pass .pass-face p,.pickup-pass .pass-face bdi{font-size:14px}.pickup-pass .pass-back{min-height:44px;margin-block-start:10px}}
 .orderpaper:has(.customer-line) .tickethead h2{font-size:clamp(17px,5.1vw,24px);font-family:inherit;line-height:1.2}
 .orderpaper:has(.customer-line) .ordersteps{margin:15px 2px;gap:6px 8px;flex-wrap:wrap}
 .orderpaper .pickup-note.test-pickup{font-size:14px;margin:0 2px 14px;color:#514b40}
@@ -255,6 +295,15 @@ body[data-view=checkout]{background:#fffaf0}
 .line-toggle{justify-content:center;gap:6px;border-radius:12px;font-size:14px;font-weight:750;min-height:44px;background:var(--ink);color:white;margin-bottom:10px;width:100%;padding:8px 12px}
 .line-toggle[aria-expanded="true"]{position:sticky;top:max(8px,env(safe-area-inset-top));z-index:1;box-shadow:0 4px 14px #241f1024}
 .line-toggle[aria-expanded="true"] svg{transform:rotate(180deg)}
+.line-pages:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) minmax(0,1fr);gap:5px;align-items:center;text-align:center;font-size:14px}
+.line-pages button{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;padding:6px 3px;color:var(--ink);background:#fff2bb;font-weight:750;line-height:1.22}
+.line-pages button:nth-child(-n+3){font-size:27px;line-height:1;background:#eeeade}
+.line-pages button:disabled{background:#f4f3ee;color:#756e60}
+.line-pages[aria-busy=true]{opacity:.65}
+[dir=rtl] .line-pages button:nth-child(-n+3){transform:scaleX(-1)}
+.orderpaper .sms-issue{padding:11px 13px;background:#fff0bf;border-radius:12px;color:#663700}
+.line-grid bdi{white-space:nowrap}
+@media(max-width:380px){.line-grid bdi{font-size:clamp(13px,4.2vw,16px)}}
 [dir=rtl] .line-head [role=status],[dir=rtl] .orderpaper .tickethead h2{letter-spacing:0;line-height:1.45;transform:none}
 [dir=rtl] .line-grid span,[dir=rtl] .customer-line h3,[dir=rtl] #line-tickets p{font-family:inherit;line-height:1.55}
 @media(max-width:352px){

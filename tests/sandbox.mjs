@@ -88,7 +88,7 @@ for(const [engine,name] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
    assert.match(await buyer.innerText('.sumline'),/288/)
    await buyer.fill('#guest input[name=name]','QA')
    await buyer.fill('#guest input[name=phone]',contact)
-   await buyer.check('#guest [name=sms]')
+   assert.equal(await buyer.getAttribute('#guest .paybtn','value'),'updates')
    await buyer.click('#guest .paybtn')
    await buyer.click('#stripeform .paybtn:enabled')
    await buyer.waitForSelector('#awaiting-payment')

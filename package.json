@@ -12,6 +12,8 @@
     "check:google": "node --test tests/owner.mjs",
     "build": "node server/build.mjs",
     "test:rush": "node tests/rush.mjs",
+    "test:capacity": "node tests/capacity.mjs",
+    "test:festival": "node tests/festival.mjs",
     "review": "node tests/mobile.mjs --walkthrough && node tests/reconnect.mjs && node tests/shift.mjs && node tests/recipe.mjs && node tests/atlas.mjs && node tests/voice.mjs && node tests/wall.mjs && node tests/review.mjs && node tests/review-layout.mjs",
     "test:browser": "node tests/qr.mjs && node tests/demo.mjs && node tests/basket.mjs && node tests/site-test.mjs && node tests/queue.mjs && node tests/sandbox.mjs && node tests/nordic.mjs && node tests/auth.mjs && node tests/flow.mjs && node tests/wall.mjs && node tests/shift.mjs && node tests/recipe.mjs && node tests/atlas.mjs && node tests/crew.mjs && node tests/voice.mjs && node tests/checkout.mjs && node tests/upgrade.mjs && node tests/reconnect.mjs && node tests/mobile.mjs && node tests/dish.mjs && node tests/notice.mjs && node tests/cinema.mjs && node tests/layout.mjs",
     "test": "node --test tests/*.test.mjs",

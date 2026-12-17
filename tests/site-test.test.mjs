@@ -32,7 +32,7 @@ test('Public D orders use only the Stripe test card, require a signed success, k
  assert.equal((await api('queue',{},null)).status,403)
  assert.equal((await api('move',{num:1,from:0,status:1},null)).status,403)
  for(const action of ['counter','demoOrder','refund'])assert.equal((await api(action,draft)).status,409)
- for(const bad of [{phone:''},{phone:'12345'},{phone:'+4790000001'},{consent:1},{name:''},{siteTest:false},{cents:1}]){
+ for(const bad of [{phone:''},{phone:'12345'},{phone:'+4722345678'},{consent:1},{name:''},{siteTest:false},{cents:1}]){
    const r=await api('checkout',{...draft,...bad},null)
    assert.ok([409,400].includes(r.status))
  }
@@ -119,11 +119,10 @@ test('Test checkout without SMS validates but never stores the number, handles c
  assert.equal(f.messages.length,0)
  assert.deepEqual(await f.db.query('select 1 from coco_site_test.orders where contact is not null'),[])
 })
-test('A paused truck cannot capture a stale test order. SMS budget is shared across workers and a web receipt survives opt-out',async t=>{
+test('A paused truck cannot capture a stale test order. A web receipt survives opt-out',async t=>{
  const {draft,f,api,rpc,pay,settle,shop,build}=await fixture(t)
  await rpc('checkout',draft,null)
  const extra=await build()
- assert.equal((await api('checkout',{...draft,token:randomUUID()},null,extra)).status,429)
  assert.equal((await rpc('checkout',draft,null,extra)).state,'pending')
  await f.db.query("update coco.store set config=jsonb_set(config,'{pause}',to_jsonb(array['taco']))")
  assert.equal((await pay(draft)).state,'rejected')
@@ -209,4 +208,49 @@ test('Customer queue uses the receipt truck, arrival order across midnight, no p
  assert.equal((await watch(first)).queue,undefined)
  assert.deepEqual((await watch(mine)).queue,[[1,0],[2,1]])
  assert.deepEqual(f.messages,[])
+})
+test('Repeat international orders can notify different phones. Delivery failure never blocks pickup',async t=>{
+ const {draft,f,api,rpc,pay,settle,signed,build,shop}=await fixture(t)
+ const noHash=await build({COCO_TEST_RECIPIENT_SHA256:''})
+ assert.equal((await rpc('catalog',{},null,noHash)).sms,true)
+ const restricted=await build({COCO_SITE_SMS:'approved'})
+ assert.equal((await api('checkout',{...draft,phone:'+4790000001'},null,restricted)).status,400)
+ const noTransport=await build({COCO_TEST_TWILIO_SECRET:''})
+ assert.equal((await rpc('catalog',{},null,noTransport)).sms,false)
+ const numbers=['+4790000001','+460701234567','+447911123456','+14155552671','+4915112345678','+358401234567','+4551234567','+4790000001']
+ for(const [i,phone] of numbers.entries()){
+   const lang=['nb','en','fa'][i%3]
+   const p={...draft,phone,token:randomUUID(),lang,name:'Guest '+i}
+   await rpc('checkout',p,null,noHash)
+   await pay(p)
+   if(i===1)f.responses.push(()=>new Response(null,{status:403}))
+   const order=await settle(p)
+   assert.equal((await signed('succeeded')).status,200)
+   await shop.work()
+   const track=()=>rpc('track',{token:p.token,withQueue:true,queuePage:-1},null)
+   assert.equal((await track()).smsIssue,i===1)
+   assert.equal(f.messages.length,2*i+1)
+   const next=from=>rpc('move',{num:order.num,from,status:from+1})
+   await next(0)
+   if(i===1)f.responses.push(()=>new Response(null,{status:403}))
+   await next(1)
+   await shop.work()
+   assert.equal((await track()).status,2)
+   assert.equal((await track()).smsIssue,i===1)
+   assert.equal(f.messages.length,2*i+2)
+   const dest=phone.replace('+460','+46')
+   for(const m of f.messages.slice(-2)){
+     assert.equal(m.To,dest)
+     assert.ok(m.Body.length<=160&&!m.Body.includes('Guest'))
+   }
+   await rpc('move',{num:order.num,from:2,status:1})
+   await next(1)
+   await shop.work()
+   assert.equal(f.messages.length,2*i+2,'Undo then ready must never trigger a second pickup text')
+   await next(2)
+   assert.equal((await track()).status,3)
+ }
+ assert.equal(f.intents.size,numbers.length)
+ assert.equal(f.messages.length,2*numbers.length)
+ assert.equal((await rpc('queue')).length,0)
 })

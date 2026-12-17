@@ -78,9 +78,9 @@ async function add(p,id,{qty=1,note='',omit=[],extras=[]}={}){
 async function contact(p){
  await p.fill('#guest [name=name]','Nora')
  await p.fill('#guest [name=phone]','90 00 00 00')
- await p.check('#guest [name=sms]')
+ assert.equal(await p.getAttribute('#guest .paybtn','value'),'updates')
 }
-const guestValues=p=>p.locator('#guest').evaluate(el=>[el.elements.name.value,el.elements.phone.value,el.elements.sms.checked])
+const guestValues=p=>p.locator('#guest').evaluate(el=>[el.elements.name.value,el.elements.phone.value,el.querySelector('.dial-button').dataset.country])
 
 const totalOf=async(p,amount)=>{
  const exact=x=>Number(x.replace(/[۰-۹]/g,d=>String(d.charCodeAt(0)-0x6f0)).replace(/[^\d]/g,''))
@@ -173,7 +173,10 @@ async function mixed({p,backend,mock,shot}){
  assert.equal(await p.locator('.restore-line').count(),0)
  await contact(p)
  await backend.op('queue',{station:'both'})
- await p.locator('#guest').evaluate(f=>{f.requestSubmit();f.requestSubmit()})
+ await p.locator('#guest').evaluate(f=>{
+   const pay=f.querySelector('.paybtn')
+   f.requestSubmit(pay);f.requestSubmit(pay)
+ })
  await p.waitForSelector('#stripeform .paybtn:enabled')
  assert.equal(mock.actions.filter(a=>a==='checkout').length,1)
  assert.equal(backend.latest().amount,58100)
@@ -331,20 +334,17 @@ async function recovery({p,backend,mock,shot}){
  await failStorage(p)
  const required=await p.locator('#guest').evaluate(f=>{
    const {name,phone,sms}=f.elements
-   return [name,phone,sms].map(el=>el.required).concat(sms.checked)
+   return [name.required,phone.required,!!sms,!!f.querySelector('.web-only')]
  })
- assert.deepEqual(required,[true,true,true,false])
+ assert.deepEqual(required,[true,true,false,true])
  await contact(p)
  const values=await guestValues(p)
  await p.fill('#guest [name=phone]','')
  await p.click('#guest .paybtn')
  assert.ok(await p.locator('#guest [name=phone]').evaluate(el=>el.validity.valueMissing))
  await p.fill('#guest [name=phone]',values[1])
- await p.uncheck('#guest [name=sms]')
- await p.click('#guest .paybtn')
- assert.ok(await p.locator('#guest [name=sms]').evaluate(el=>el.validity.valueMissing))
  assert.equal(mock.actions.includes('checkout'),false)
- await p.check('#guest [name=sms]')
+ assert.ok(await p.locator('#guest .paybtn[value=updates]').isVisible())
  await p.evaluate(()=>{
    Object.defineProperty(navigator,'onLine',{configurable:true,value:false})
    dispatchEvent(new Event('offline'))
@@ -573,8 +573,11 @@ async function doubleTouch({p,mock,backend}){
  await p.waitForSelector('#buildmeal .paybtn')
  const box=await p.locator('#buildmeal .paybtn').boundingBox()
  const x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2)
- // Both click timestamps and dispatch times can be far apart after stalled
- // rendering. Leave the physical pointer events and target selection intact.
+ // Simulate a first press that the browser only renders a second later.
+ // Exercise the paint guard even when the test machine is otherwise idle.
+ await p.evaluate(()=>window.addEventListener('pointerdown',e=>{
+   Object.defineProperty(e,'timeStamp',{value:e.timeStamp-1050})
+ },{capture:true,once:true}))
  await p.evaluate(()=>window.addEventListener('click',e=>{
    Object.defineProperty(e,'timeStamp',{value:e.timeStamp-1050})
    const now=performance.now.bind(performance)

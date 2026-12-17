@@ -62,7 +62,7 @@ try{
  assert.equal(await buyer.inputValue('#guest input[name=name]'),'Nora')
  assert.equal(await buyer.inputValue('#guest input[name=phone]'),'123')
  assert.doesNotMatch(await buyer.evaluate(()=>JSON.stringify(localStorage)),/Nora/)
- await buyer.check('#guest input[name=sms]')
+ assert.equal(await buyer.getAttribute('#guest .paybtn','value'),'updates')
  await buyer.click('#guest .paybtn')
  await buyer.getByText(/Sjekk mobilnummeret/).waitFor()
  assert.equal(n,0)

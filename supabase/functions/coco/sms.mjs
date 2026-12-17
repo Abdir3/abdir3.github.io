@@ -3,15 +3,32 @@ import {requireOK as ok,uuid} from './catalog.mjs'
 // One logical job per (paid order, notification kind). Only an explicit
 // non-acceptance can be retried without risking a duplicate handset message.
 const code=o=>'#'+String(o.pickup_num).padStart(3,'0')
+// This is the sales template. The private sandbox and public test site
+// supply their own clearly labelled messages and never use a live locale
+// template. Only trusted truck details may appear in the message.
+export function orderMessage(o,home){
+  const label=s=>s.replace(/[\r\n]+/g,' ').trim()
+  const ref=code(o),truck=label(o.snapshot.truckName)
+  const url=home+'#receipt-'+o.token
+  const location=label(o.snapshot.location||'')
+  const at=location&&location!==truck?' - '+location:''
+  const received=o.kind==='receipt'
+  if(o.locale==='en')return received
+    ?'Order '+ref+' at '+truck+' received. Track or stop texts: '+url
+    :ref+' is ready for pickup at '+truck+at
+  if(o.locale==='fa')return received
+    ?'سفارش \u2066'+ref+'\u2069 در \u2066'+truck+'\u2069 ثبت شد. پیگیری یا لغو پیامک: '+url
+    :'سفارش \u2066'+ref+'\u2069 در \u2066'+truck+'\u2069 آمادهٔ تحویل است.'+at
+  return received
+    ?'Bestilling '+ref+' hos '+truck+' er mottatt. Status / stopp SMS: '+url
+    :ref+' er klar for henting hos '+truck+at
+}
 export function messages({db,env,send=fetch,home,formatTest}){
   const {TWILIO_ACCOUNT_SID:account,TWILIO_MESSAGING_SERVICE_SID:service,TWILIO_KEY:key,TWILIO_SECRET:secret,TWILIO_AUTH_TOKEN:auth,TWILIO_CALLBACK:url,SMS_SUPPORT:support}=env
   const enabled=!!(home&&account&&service&&key&&secret&&auth&&url&&support&&env.SMS_ENABLED==='true')
   const statusURL=id=>url+'?job='+id
   async function deliver(o){
-    const truck=o.snapshot.truckName.replace(/[\r\n]+/g,' ')
-    const text=formatTest?formatTest(o.kind,code(o),o.token,o.snapshot):o.kind==='receipt'
-      ?'Takk! Bestilling '+code(o)+' hos '+truck+' er mottatt. Du får SMS når den er klar. Status: '+home+'#receipt-'+o.token
-      :code(o)+' er klar for henting hos '+truck+'! '+o.snapshot.location.replace(/[\r\n]+/g,' ')
+    const text=formatTest?formatTest(o.kind,code(o),o.token,o.snapshot,o.locale):orderMessage(o,home)
     let state='unknown',sid=null,reason='no_response',delay=0
     try{
       const r=await send('https://api.twilio.com/2010-04-01/Accounts/'+account+'/Messages.json',{
@@ -48,7 +65,7 @@ export function messages({db,env,send=fetch,home,formatTest}){
       )
       update coco.outbox b set state='sending',claimed_at=now(),attempts=attempts+1
       from coco.orders o,pending p where b.delivery_id=p.delivery_id and o.num=b.num and b.state='queued'
-      returning b.delivery_id,b.kind,b.attempts,o.token,o.pickup_num,o.snapshot,o.contact`)
+      returning b.delivery_id,b.kind,b.attempts,o.token,o.pickup_num,o.snapshot,o.contact,o.locale`)
     const results=await Promise.allSettled(jobs.map(deliver))
     if(results.some(r=>r.status==='rejected'))console.warn('COCO SMS job storage failure')
   }
