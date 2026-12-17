@@ -17,7 +17,7 @@ function toggleFull(){try{if(document.fullscreenElement)document.exitFullscreen(
 function exitFocus(){
  if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null;queueSequence++;fingers.clear();clearTimeout(undoTimer)
 }
-function enterMode(m){activeLane=0;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
+function enterMode(m){if(m!==mode){lastMove=null;clearTimeout(undoTimer)}activeLane=0;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else drawKitchen()}
 let activeLane=0,lastSynced=0,queueSequence=0,queueDirty=false,barDirty=false,undoTimer;
 const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
 
@@ -45,6 +45,7 @@ function kitchenTools(){
  const entry=(cmd,icon,label,cls='')=>button(cmd,ic(icon,22)+label,'kentry '+cls);
  modal(`<h3>${orderMode()}</h3><p dir="auto">${esc(truckName(mode))}</p>
  <div class="kentries">
+ ${visibleMessages().length?entry('pickupLog','clock',pickupTitle()):''}
  ${entry('adjust','settings',titleSet().settings+' · '+(truckBy(mode)?.eta||config.eta)+' '+t('min','min','دقیقه'))}
  ${entry('voiceType','edit',t('Skriv kommando','Type command','نوشتن دستور'))}
  ${entry('full','expand',document.fullscreenElement?t('Avslutt fullskjerm','Leave fullscreen','خروج از تمام صفحه'):t('Fullskjerm','Fullscreen','تمام صفحه'))}
@@ -66,9 +67,70 @@ function connection(){
  const markup=flags.map(s=>'<span>'+s+'</span>').join('');
  if(notices.dataset.content!==markup){notices.dataset.content=markup;notices.innerHTML=markup}
 }
+// Delivery belongs to the pickup message, never the payment confirmation.
+// Only the provider's verified 'delivered' status earns the green check.
+let recentPickup=[]
+const pickupTitle=()=>t('Hente-SMS','Pickup texts','پیامک‌های تحویل')
+function pickupBadge(state){
+ if(!state)return ''
+ let tone='pending',icon='clock',label
+ if(state==='delivered'){
+   tone='delivered';icon='check';label=t('SMS levert','SMS delivered','پیامک تحویل شد')
+ }else if(state==='failed'||state==='undelivered'){
+   tone='failed';icon='info';label=t('SMS ikke levert','SMS failed','پیامک نرسید')
+ }else if(state==='skipped'){
+   tone='skipped';icon='info';label=t('SMS ikke sendt','SMS not sent','پیامک ارسال نشد')
+ }else if(state==='queued'||state==='sending'){
+   label=t('Sender SMS','Sending SMS','در حال ارسال پیامک')
+ }else if(state==='sent'){
+   label=t('SMS sendt','SMS sent','پیامک ارسال شد')
+ }else{
+   tone='unconfirmed';icon='info';label=t('SMS ubekreftet','SMS unconfirmed','تحویل نامشخص')
+ }
+ return `<span class="pickup-badge ${tone}">${ic(icon,16)}${label}</span>`
+}
+function ticketMessage(o){
+ if(o.pickupSms)return pickupBadge(o.pickupSms)
+ return o.smsIssue?`<span class="sms-failed">${t('Sjekk hentenummeret · SMS ubekreftet','Check pickup number · SMS unconfirmed','شمارهٔ سفارش را صدا بزنید · تحویل پیامک نامشخص است')}</span>`:''
+}
+function visibleMessages(){
+ if(!role||service.demoOrders)return []
+ return active==='kitchen'?recentPickup.filter(selected):desk.stats?.pickupMessages||[]
+}
+function pickupSummary(m){
+ const latest=visibleMessages()
+ const row=m?(m.from>=2&&(queue.find(o=>o.num===m.num&&o.pickupSms)||latest.find(o=>o.num===m.num))):latest[0]
+ if(!row?.pickupSms)return ''
+ const id=`<bdi dir="ltr">${pickupCode(row)}</bdi>`
+ const label=`<span class="pickup-ref">${id} <bdi>${esc(truckName(row.truck))}</bdi></span>`
+ return button('pickupLog',(m?'':label)+pickupBadge(row.pickupSms)+ic('next',16),'pickup-summary','aria-haspopup="dialog"')
+}
+function pickupRows(){
+ return visibleMessages().map(o=>{
+   const time=new Date(o.ready).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})
+   return `<li><div><strong><bdi dir="ltr">${pickupCode(o)}</bdi> · <bdi>${esc(truckName(o.truck))}</bdi></strong>
+   <small>${statusName(o.status)} · ${time}</small></div>${pickupBadge(o.pickupSms)}</li>`
+ }).join('')
+}
+function refreshPickupRows(){
+ const list=$('#pickup-log')
+ if(!list)return
+ const html=pickupRows()
+ if(list.dataset.render!==html){list.dataset.render=html;list.innerHTML=html}
+}
+function openPickupLog(){
+ if(!role||!visibleMessages().length)return
+ modal(`<h3>${pickupTitle()}</h3>
+ <p>${t('Siste 8 fra de siste 24 timene. Klokkeslettet viser når maten var klar.','Last 8 in 24 hours. Times show when food was ready.','۸ مورد اخیر در ۲۴ ساعت گذشته. زمان آماده شدن غذا نمایش داده می‌شود.')}</p>
+ <ul id="pickup-log" aria-live="polite"></ul>
+ <p class="delivery-help">${t('«Sendt» venter på leveringsrapport. «Levert» betyr at operatøren har meldt levering. Be kunden sjekke søppelpost hvis meldingen mangler.',
+ 'Sent means delivery is still unconfirmed. Delivered is a carrier report. Ask guests to check spam if a text is missing.',
+ '«ارسال شد» یعنی هنوز تحویل تأیید نشده است. «تحویل شد» گزارش اپراتور است. اگر مشتری پیامک را ندیده، از او بخواهید هرزنامه‌ها را بررسی کند.')}</p>`,'sheetbody pickup-history')
+ refreshPickupRows()
+}
 const ticketKey=o=>o.num+'-'+o.status;
 const queueFor=s=>queue.filter(o=>o.status===s&&selected(o)).sort((a,b)=>Date.parse(a.created)-Date.parse(b.created)||(a.pickup??a.num)-(b.pickup??b.num));
-const ticketStamp=o=>JSON.stringify([o.items,o.smsIssue,o.pickup,o.note,o.created,o.name,o.ready,o.refunded,truckName(o.truck),truckPaint(o.truck)]);
+const ticketStamp=o=>JSON.stringify([o.items,o.pickup,o.note,o.created,o.name,o.ready,o.refunded,truckName(o.truck),truckPaint(o.truck)]);
 function ticketHTML(o){
  const s=o.status;
  return `<article class="ticket" data-stamp="${esc(ticketStamp(o))}" data-ticket="${ticketKey(o)}">
@@ -76,7 +138,7 @@ function ticketHTML(o){
  <span class="timer" data-time="${o.num}" dir="ltr">${tickTime(o)}</span>
  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+pickupCode(o)+'"')}</div>
  ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
- ${o.smsIssue?`<div class="sms-failed" role="status">${t('SMS ikke levert · si fra ved henting','SMS failed · call the number for pickup','پیامک نرسید · شماره را صدا بزنید')}</div>`:''}
+ <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
  <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+esc(channelName(o.channel))}</span></div><div class="ticketlines">${lines(o)}</div>
  ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
  ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
@@ -92,10 +154,20 @@ function selectStage(n){
  for(const el of $$('.lane'))el.classList.toggle('selected',+el.dataset.stage===n);
  for(const el of $$('.kjump button'))el.setAttribute('aria-pressed',String(el.dataset.do==='jump:'+n))
 }
+function refreshPickupSummary(){
+ const box=$('#pickup-feedback')
+ if(!box)return
+ const html=pickupSummary(lastMove)
+ if(box.dataset.render===html)return
+ const focused=box.contains(document.activeElement)
+ box.dataset.render=html;box.innerHTML=html
+ if(focused)box.firstElementChild?.focus({preventScroll:true})
+}
 function renderUndo(){
  const box=$('#order-undo');if(!box)return;
  const m=lastMove;
- box.innerHTML=m?`<span><bdi dir="ltr">${pickupCode(m)}</bdi> · ${statusName(m.from)}</span>${button('undo',ic('undo',18)+undoText(),'reverse-order')}`:''
+ box.innerHTML=`<div class="move-feedback">${m?`<span><bdi dir="ltr">${pickupCode(m)}</bdi> · ${statusName(m.from)}</span>`:''}<div id="pickup-feedback"></div></div>${m?button('undo',ic('undo',18)+undoText(),'reverse-order'):''}`
+ refreshPickupSummary()
 }
 function rememberMove(num,from,status,undo=false){
  clearTimeout(undoTimer);
@@ -131,7 +203,8 @@ function timers(){
    el.textContent=tickTime(o)+(late?'  +'+Math.floor(min-goal)+' min':'')
    const node=el.closest('.ticket')
    node.classList.toggle('urgent',late)
-   node.querySelector('[data-priority]').textContent=lead.has(o.num)?t('NESTE','NEXT','بعدی'):o.status===2?t('Venter','Waiting','منتظر'):goal+' min'
+   const pickupAction=o.smsIssue?t('Rop opp','Call out','صدا بزنید'):t('Venter','Waiting','منتظر')
+   node.querySelector('[data-priority]').textContent=lead.has(o.num)?t('NESTE','NEXT','بعدی'):o.status===2?pickupAction:goal+' min'
  })
 }
 // Keep existing controls and each column's scroll position during polling.
@@ -149,7 +222,12 @@ function patchTickets(){
   for(const o of list){
    const key=ticketKey(o),old=stack.querySelector('[data-ticket="'+key+'"]');
    const stamp=ticketStamp(o);
-   if(old&&old.dataset.stamp===stamp)continue;
+   if(old&&old.dataset.stamp===stamp){
+     // A delivery callback can arrive under a cook's finger. Keep the same button.
+     const target=old.querySelector('.ticket-message'),state=o.pickupSms||String(o.smsIssue)
+     if(target.dataset.sms!==state){target.dataset.sms=state;target.innerHTML=ticketMessage(o)}
+     continue
+   }
    const template=document.createElement('template');template.innerHTML=ticketHTML(o);
    const el=template.content.firstElementChild;el.dataset.stamp=stamp;
    if(old)old.replaceWith(el);else{
@@ -158,6 +236,7 @@ function patchTickets(){
    }
   }
  }
+ refreshPickupSummary()
  timers()
 }
 function flushQueue(){
@@ -175,19 +254,24 @@ window.addEventListener('blur',()=>{fingers.clear();flushQueue()});
 sheet.addEventListener('close',flushQueue);
 async function syncQueue(){
  const seq=++queueSequence;
- const data=await rpc('queue',{device,station:mode,demo:!!service.demoOrders});
+ const result=await rpc('queue',{device,station:mode,demo:!!service.demoOrders,withPickupSms:!service.demoOrders});
  if(active!=='kitchen'||seq!==queueSequence)return;
+ const data=Array.isArray(result)?result:result.tickets
+ const history=result.pickupMessages||[]
+ const historyChanged=JSON.stringify(history)!==JSON.stringify(recentPickup)
+ recentPickup=history
+ if(historyChanged)refreshPickupRows()
  const incoming=loaded&&data.some(n=>n.status===0&&selected(n)&&!queue.some(o=>o.num===n.num));
  const changed=JSON.stringify(queue)!==JSON.stringify(data);
  queue=data;lastSynced=Date.now();queueStatus='ok';
- if(!loaded||!$('.lanes'))drawKitchen();else if(changed)patchTickets();
+ if(!loaded||!$('.lanes'))drawKitchen();else if(changed||historyChanged)patchTickets();
  connection();loaded=true;if(incoming)ding()
 }
 async function kitchen(){
  if(!role)return go('manage');
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
- loaded=false;lastSynced=0;activeLane=0;await syncQueue();wake()
+ loaded=false;lastSynced=0;activeLane=0;recentPickup=[];await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false){
  if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
@@ -815,6 +899,7 @@ async function kitchenAction(k,v,x,b){
  switch(k){
  case 'jump':return selectStage(+v);
  case 'moreKitchen':return kitchenTools();
+ case 'pickupLog':return openPickupLog();
  case 'mode':return chooseMode();
  case 'focus':return enterMode(v);
  case 'full':if(sheet.open)close();focused=true;if(active==='kitchen')initAudio();toggleFull();return;

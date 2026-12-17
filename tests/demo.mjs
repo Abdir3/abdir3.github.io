@@ -104,6 +104,8 @@ for(const [engine,port] of [['chromium',47921],['webkit',47922]]){
      if(i)await tap('jump:'+i)
      await tap('move:-42:'+i)
      await buyer.waitForSelector('.orderpaper[data-key^="-42.'+(i+1)+'."]')
+     assert.equal(await p.locator('.pickup-badge,.pickup-summary').count(),0)
+     assert.equal(await buyer.locator('.sms-tip').count(),0)
      if(i===1){
        await wall.waitForSelector('.pickup section:nth-child(2) bdi')
        assert.match(await wall.innerText('.pickup section:nth-child(2)'),/D042/)

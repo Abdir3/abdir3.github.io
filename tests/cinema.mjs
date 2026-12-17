@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
+import {mkdir} from 'node:fs/promises'
 
 // Exercise the running local app. Cold contexts keep the QR checks independent
 // of video already downloaded by a previous visit to the homepage.
 const base = new URL(process.env.BASE_URL || 'http://127.0.0.1:47820/')
 assert.ok(['localhost','127.0.0.1','[::1]'].includes(base.hostname), 'Local server required')
 base.hash = ''
-const chrome = await chromium.launch({channel:'chrome', headless:true})
+await mkdir('.coco/office',{recursive:true})
+const launch = policy=>chromium.launch({channel:'chrome',headless:true,args:['--autoplay-policy='+policy]})
+const chrome = await launch('no-user-gesture-required')
 const sizes = [
   {viewport:{width:1440,height:900}, cut:'wide', rotated:'tall'},
   {viewport:{width:390,height:844}, cut:'tall', rotated:'wide'},
@@ -14,8 +17,8 @@ const sizes = [
 ]
 const asset = (cut, ext)=>new URL('assets/rhythm-'+cut+'.'+ext, base).href
 
-async function visit(viewport, hash, reducedMotion, check, failVideo=false) {
-  const page = await chrome.newPage({viewport, reducedMotion, serviceWorkers:'block'})
+async function visit(viewport, hash, reducedMotion, check, failVideo=false, browser=chrome) {
+  const page = await browser.newPage({viewport, reducedMotion, hasTouch:true, serviceWorkers:'block'})
   const media = new Set(), errors = []
   try {
     page.setDefaultTimeout(10000)
@@ -26,6 +29,9 @@ async function visit(viewport, hash, reducedMotion, check, failVideo=false) {
     await page.route('**/*', route=>{
       const url = new URL(route.request().url())
       if (url.origin!==base.origin || (failVideo && url.pathname.endsWith('.mp4'))) return route.abort()
+      if(route.request().method()==='POST'&&route.request().postDataJSON()?.action==='track'){
+        return route.fulfill({json:{num:4,pickup:42,status:1}})
+      }
       return route.continue()
     })
     if (reducedMotion==='reduce') {
@@ -46,15 +52,25 @@ async function visit(viewport, hash, reducedMotion, check, failVideo=false) {
   }
 }
 
-async function orderLink(page) {
+async function orderLink(page,resuming=false) {
   const link = page.getByRole('link',{name:/^bestill mat$/i})
   await link.waitFor({state:'visible'})
   assert.equal(await link.count(), 1)
-  assert.equal(await page.locator('#app :is(a,button,select,[role="button"]):not(.filmstage,#sound)').count(),1,
-    'A fresh homepage should have just one ordering action besides the film controls')
+  assert.equal(await page.locator('#app :is(a,button,select,[role="button"]):not(.filmstage,#sound)').count(),resuming?2:1,
+    'Only ordering and a current order link belong beside the film controls')
   assert.equal(await page.locator('#sound').count(),1)
   assert.ok(await page.locator('button#sound').isVisible(), 'Missing sound toggle')
   assert.ok(await page.locator('.signature .mark').isVisible(), 'Missing COCO logo')
+  assert.ok(await page.locator('#sound').evaluate(btn=>{
+    const r=btn.getBoundingClientRect(),icon=btn.querySelector('svg').getBoundingClientRect()
+    return r.width>=44&&r.height>=44&&icon.width<=19&&r.top>innerHeight*.60&&
+      r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&
+      btn.contains(document.elementFromPoint(r.left+2,r.top+r.height/2))&&
+      [...document.querySelectorAll('.signature a')].every(a=>{
+        const p=a.getBoundingClientRect()
+        return p.left>=r.right||p.right<=r.left||p.bottom<=r.top||p.top>=r.bottom
+      })
+  }),'Discreet control must be reachable without overlapping either order link')
   const inView = await link.evaluate(el=>{
     const r = el.getBoundingClientRect()
     const hit = document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)
@@ -99,7 +115,7 @@ async function verifySound(page, video) {
       v.addEventListener(name,()=>changes.push(name),{signal:controller.signal})
     return {v,changes,controller,start:v.currentTime}
   })
-  for (const [control,on] of [['click',true],['m',false],['m',true]]) {
+  for (const [control,on] of [['click',false],['click',true],['m',false],['m',true]]) {
     if (control==='click') await button.click()
     else await page.keyboard.press(control)
     await page.waitForFunction(on=>{
@@ -127,8 +143,9 @@ function expectedMedia(...cuts) {
 try {
   for (const {viewport, cut, rotated} of sizes) {
     await visit(viewport, cut==='wide'?'#home':'', 'no-preference', async (page, media)=>{
-      await verifyCut(page, cut, true)
+      await verifyCut(page, cut, true, true)
       await orderLink(page)
+      await page.screenshot({path:'.coco/office/sound-'+viewport.width+'.png'})
       assert.deepEqual(media, expectedMedia(cut))
       const screen = page.locator('.filmstage')
       const video = screen.locator('video')
@@ -170,6 +187,49 @@ try {
     }
   }
   const {viewport, cut} = sizes[1]
+  const restricted=await launch('document-user-activation-required')
+  try{
+    await visit(viewport,'','no-preference',async(page, media)=>{
+      await verifyCut(page,cut,true,false)
+      await orderLink(page)
+      assert.equal(await page.evaluate(()=>localStorage.getItem('coco.filmSound')),null)
+      const stage=page.locator('.filmstage')
+      const film=stage.locator('video')
+      const watch=await film.evaluateHandle(v=>{
+        const events=[]
+        for(const e of ['pause','seeking','loadstart','emptied'])v.addEventListener(e,()=>events.push(e))
+        return {v,events,start:v.currentTime}
+      })
+      await stage.tap({position:{x:25,y:100}})
+      await verifyCut(page,cut,true,true)
+      await page.waitForFunction(({v,start})=>!v.paused&&v.currentTime>start+.14,watch)
+      assert.deepEqual(await watch.evaluate(w=>w.events),[])
+      await watch.dispose()
+      await page.locator('#sound').tap()
+      await verifyCut(page,cut,true,false)
+      await page.reload()
+      await verifyCut(page,cut,true,false)
+      await stage.tap()
+      await page.waitForFunction(()=>document.querySelector('video').paused)
+      await stage.tap()
+      await verifyCut(page,cut,true,false)
+      assert.deepEqual(media, expectedMedia(cut))
+    },false,restricted)
+  }finally{await restricted.close()}
+  await visit(viewport,'','no-preference',async page=>{
+    await verifyCut(page,cut,true,true)
+    await page.locator('#sound').tap()
+    await verifyCut(page,cut,true,false)
+    // An explicit mute wins on repeat visits, even when sound autoplay is allowed.
+    await page.evaluate(()=>localStorage.setItem('coco.receipt',JSON.stringify({token:'fixture',pickup:42,num:4})))
+    await page.reload()
+    await verifyCut(page,cut,true,false)
+    for(const size of [{width:320,height:568},{width:568,height:320},{width:360,height:720},{width:844,height:390}]){
+      await page.setViewportSize(size)
+      await page.locator('.signature .progresslink').waitFor()
+      await orderLink(page,true)
+    }
+  })
   await visit(viewport, '', 'no-preference', async (page, media)=>{
     await page.waitForFunction(()=>!!document.querySelector('.filmstage video')?.error)
     await verifyCut(page, cut, false)

@@ -30,12 +30,12 @@ function home(){
    </div>
    <div class="filmstage" tabindex="0" role="button" aria-keyshortcuts="Space">
     <img alt="" fetchpriority="high">
-    <video muted playsinline webkit-playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>
+    <video playsinline webkit-playsinline loop preload="none" disablepictureinpicture aria-hidden="true"></video>
     <span aria-hidden="true" hidden>${ic('start',20)}</span>
    </div>
    <button type="button" id="sound" aria-label="${t('Lyd','Sound','صدا')}" aria-pressed="false" aria-keyshortcuts="M">
-    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round">
-     <path d="M11.4 4 5.8 8.7H2.5v6.6h3.3l5.6 4.7Z" fill="currentColor" stroke-width="1.1"/>
+    <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+     <path d="M11.4 4 5.8 8.7H2.5v6.6h3.3l5.6 4.7Z" />
      <path class="mute" d="m16.2 9.3 5.4 5.4m0-5.4-5.4 5.4"/>
      <path class="wave" d="M15.6 8.6a5 5 0 0 1 0 6.8m3.1-10a9.4 9.4 0 0 1 0 13.2"/>
     </svg>
@@ -44,24 +44,30 @@ function home(){
  const stage=$('.filmstage'),movie=stage.querySelector('video'),cover=stage.querySelector('img'),hint=stage.querySelector('span')
  const tall=matchMedia('(orientation: portrait)'),speaker=$('#sound')
  const events=new AbortController(),watch=(el,type,fn)=>el.addEventListener(type,fn,{signal:events.signal})
- let source='',position=0,paused=!!(reducedMotion.matches||saveData),audible=false,fade,loopGuard=0
+ let source='',position=0,paused=!!(reducedMotion.matches||saveData),fade,loopGuard=0
+ // Keep the visitor's choice separate from a temporary browser autoplay block.
+ let wantsSound=get('filmSound',true)===true,audible=wantsSound&&!paused,attempt=0
+ const offerSound=()=>wantsSound&&!audible&&!paused&&!movie.error
  function state(){
-   stage.setAttribute('aria-label',movie.error?t('Prøv på nytt','Retry video','تلاش دوباره'):paused?t('Spill av filmen','Play video','پخش ویدیو'):t('Sett filmen på pause','Pause video','مکث ویدیو'))
+   stage.setAttribute('aria-label',movie.error?t('Prøv på nytt','Retry video','تلاش دوباره'):offerSound()?t('Spill med lyd','Play with sound','پخش با صدا'):paused?t('Spill av filmen','Play video','پخش ویدیو'):t('Sett filmen på pause','Pause video','مکث ویدیو'))
    hint.hidden=!paused
-   speaker.setAttribute('aria-pressed',String(audible))
-   speaker.title=(audible?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','پخش صدا'))+' (M)'
+   const on=audible&&!movie.error
+   speaker.setAttribute('aria-pressed',String(on))
+   speaker.title=(on?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','پخش صدا'))+' (M)'
  }
  function play(){
+   const current=++attempt
    if(events.signal.aborted||paused||document.hidden||sheet.open||!source){movie.pause();return}
    if(!movie.getAttribute('src')){
      movie.muted=!audible
-     movie.autoplay=true
      movie.src=source
    }
    movie.play().catch(e=>{
-     if(e.name==='AbortError'||events.signal.aborted||document.hidden||sheet.open)return
+     if(current!==attempt||e.name==='AbortError'||events.signal.aborted||document.hidden||sheet.open)return
      if(e.name==='NotAllowedError'&&audible){
-       cancelAnimationFrame(fade);audible=false;movie.muted=true;state();play();return
+       cancelAnimationFrame(fade);audible=false;movie.muted=true
+       try{movie.volume=1}catch{}
+       state();play();return
      }
      paused=true;state()
    })
@@ -77,13 +83,18 @@ function home(){
    play()
  }
  function toggle(){
-   paused=!paused
-   if(movie.error){paused=false;select()}else play()
+   if(paused||movie.error){
+     paused=false;audible=wantsSound;movie.muted=!audible
+     if(movie.error)select()
+     else play()
+   }else{paused=true;play()}
    state()
  }
  // The audio is inside the same MP4. A mute change never reloads or seeks it.
  function toggleSound(){
-   audible=!audible
+   wantsSound=!audible||!!movie.error
+   put('filmSound',wantsSound)
+   audible=wantsSound
    cancelAnimationFrame(fade)
    const from=movie.muted?0:movie.volume,to=audible?1:0,start=performance.now()
    try{movie.volume=from}catch{}
@@ -107,11 +118,13 @@ function home(){
    if(loopGuard&&now-loopGuard<700)return
    loopGuard=now;play()
  }
- watch(stage,'click',toggle)
+ // Only a tap on the film can unlock its soundtrack. Ordering stays silent.
+ watch(stage,'click',()=>offerSound()?toggleSound():toggle())
  watch(speaker,'click',toggleSound)
  watch(document,'keydown',e=>{
    if(sheet.open||e.repeat||e.altKey||e.ctrlKey||e.metaKey||e.target.closest?.('input,select,textarea,[contenteditable]'))return
    if(e.key.toLowerCase()==='m')toggleSound()
+   else if(e.key==='Enter'&&e.target===stage&&offerSound())toggleSound()
    else if((e.key===' '&&!e.target.closest?.('a,button'))||(e.key==='Enter'&&e.target===stage))toggle()
    else return
    e.preventDefault()
@@ -780,6 +793,7 @@ async function readTicket(){
  ${!o.demo&&o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
  ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
+ ${!o.demo&&o.smsOptIn&&o.status<4?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
  <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${o.demo?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}

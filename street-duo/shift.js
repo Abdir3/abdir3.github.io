@@ -146,7 +146,7 @@ function shiftSummary(){
    ${button('mode',`<span>${service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
     <strong>${salesValid(count)?shiftNumber(count):'—'}</strong>
     <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(current.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
- </div>${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`
+ </div>${window.pickupSummary?.()||''}${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`
 }
 function bucketLabel(span,i,date){
  if(span==='day')return String(i).padStart(2,'0')+':00'
@@ -266,15 +266,15 @@ function redrawSales(summary=false){
  if(focus?.matches('.probe'))box.querySelector('.probe')?.focus({preventScroll:true})
 }
 async function refreshShift(){
- if(active!=='manage'||!role||!['overview','finance'].includes(section)||sheet.open||loadingShift||Date.now()-lastStats<4800)return
+ if(active!=='manage'||!role||!['overview','finance'].includes(section)||(sheet.open&&!$('#pickup-log'))||loadingShift||Date.now()-lastStats<4800)return
  loadingShift=true;lastStats=Date.now()
  const before=desk,run=viewKey,page=section
  try{
    const stats=await rpc('shift').catch(()=>null)
-   if(run!==viewKey||desk!==before||section!==page||!role||sheet.open||$('.probe:active'))return
+   if(run!==viewKey||desk!==before||section!==page||!role||(sheet.open&&!$('#pickup-log'))||$('.probe:active'))return
    if(JSON.stringify(stats)!==JSON.stringify(desk.stats)){
      if(stats?.chartDate!==desk.stats?.chartDate)saleFocus=null
-     desk.stats=stats;redrawSales(true)
+     desk.stats=stats;redrawSales(true);window.refreshPickupRows?.()
    }
  }finally{loadingShift=false}
 }

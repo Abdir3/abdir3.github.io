@@ -10,7 +10,7 @@ The approved Rhythm film, QR links, demo menus and booking enquiry form are publ
 
 | Entry | What opens |
 | --- | --- |
-| [Homepage](https://abdir3.github.io/street-duo/) | Full-screen film with muted playback. Tap the speaker for the soundtrack or **Bestill mat** for trucks. |
+| [Homepage](https://abdir3.github.io/street-duo/) | The film starts with music when allowed. If playback starts muted, tap the film or lower corner speaker to hear it. The speaker or **M** saves your choice. **Bestill mat** goes straight to the trucks. |
 | [Market QR](https://abdir3.github.io/street-duo/#market) | Direct truck selection, skipping the film. |
 | [COCO Taco](https://abdir3.github.io/street-duo/#menu-taco) · [Holy Crêpe](https://abdir3.github.io/street-duo/#menu-crepe) | Six demonstration dishes in total. Customize a dish and tap **Se bestilling** to review the full order. **Bekreft demoordre** sends it to the demo kitchen. |
 | [Holy Gyros](https://abdir3.github.io/street-duo/#menu-gyros) · [Thai Food](https://abdir3.github.io/street-duo/#menu-thai) | Closed until menus are supplied. Two additional truck slots remain drafts. |
@@ -65,7 +65,7 @@ The `coco-sandbox` function uses a separate private `coco_sandbox` schema in FOO
 - Immediately before the approved session, the operator can set `COCO_TEST_WINDOW_UNTIL` to a UTC ISO timestamp up to one hour ahead. Remove it when finished. No scheduled runs. The time limit never enables the public checkout.
 - Open the sandbox **Order Mode** first. Keep that tab active on a second screen for the kitchen heartbeat. Use the sandbox **COCO Taco** link on the customer device with the same owner login. Select two Pollo Asado, omit onion and add guacamole to both. Review the **288 kr** total. Only that selection, the approved number and explicit SMS consent are accepted. Use [Stripe’s test card](https://docs.stripe.com/testing) ending in 4242. Real cards and live credentials are outside this test.
 - A signed payment success event releases the kitchen ticket. Check one pickup number, receipt SMS and private status link. Advance through Preparing and Ready, check the pickup text and then mark the order collected. The two messages are real and may incur carrier charges. **Sent** records provider acceptance. **Delivered** means a signed Twilio callback reported delivery. A [carrier report](https://www.twilio.com/docs/messaging/api/message-resource) cannot prove that the customer saw the message. Check the phone as well.
-- For missing messages, use **Check SMS with Twilio** on the [owner page](https://abdir3.github.io/street-duo/sandbox.html). This reads the existing Twilio records even after the window closes. It compares the sender, service, recipient and body on the server and shows the provider status, error code, time and segment count. It never submits another message. Keep the phone, receipt link and provider credentials out of tickets. Record the two message references privately if a provider trace is needed.
+- If a guest cannot find a text, first check spam and blocked messages. The web receipt stays usable throughout. For missing messages, use **Check SMS with Twilio** on the [owner page](https://abdir3.github.io/street-duo/sandbox.html). This reads the existing Twilio records even after the window closes. It compares the sender, service, recipient and body on the server and shows the provider status, error code, time and segment count. It never submits another message. Keep the phone, receipt link and provider credentials out of tickets. Record the two message references privately if a provider trace is needed.
 - If interrupted, resume the same order. A database constraint blocks a second one, even after cancellation. Never delete the row to bypass that limit. If confirmation stalls, inspect the original Stripe event and its delivery before retrying. If a message is delayed, check the original Twilio job. Never resend blindly. The receipt works independently of SMS.
 
 ## Opening a shift
@@ -139,7 +139,14 @@ Keep `SMS_ENABLED=false` during setup. In [Twilio Messaging Services](https://ww
 
 Set `TWILIO_ACCOUNT_SID`, `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_KEY` (API key SID), `TWILIO_SECRET`, `TWILIO_AUTH_TOKEN` (signature verification) and `SMS_SUPPORT` privately. Set `TWILIO_CALLBACK` to `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco/twilio`. The server appends a job identifier and verifies the signed status callback. Keep any publicly displayed counter-contact value separate.
 
-Online checkout asks for explicit confirmation of the two order texts when SMS is enabled. The receipt includes a private status link. Ready includes the pickup number, truck and pickup point. A database constraint limits each notification type to one job per order. Rate limits retry with backoff. An ambiguous timeout waits for a signed delivery report to reduce duplicate sends. Check failures in the queue and with Twilio. Web status and pickup remain usable independently of delivery.
+Online checkout asks for explicit confirmation of the two order texts when SMS is enabled. The receipt includes a private status link. Ready includes the pickup number, truck and pickup point. A database constraint limits each notification type to one job per order. Rate limits retry with backoff. An ambiguous timeout waits for a signed delivery report to reduce duplicate sends. Web status and pickup remain usable independently of delivery. Guests who opted into texts see a short spam-folder tip just below the order progress.
+
+**Checking pickup texts during service**
+
+- When you mark food ready, the ticket and the bottom of Order Mode show the pickup text status. **SMS sent** is still waiting for confirmation. **SMS delivered** comes from a verified carrier report. A phone may still filter the message into spam.
+- If delivery fails or is uncertain, call out the pickup number and keep following the web receipt. Recording collection does not send another text. If the customer arrives before the pickup text is sent, the job can be cancelled and shown as **SMS not sent**.
+- Tap the status after collection or under the queue on the management overview. The most recent eight pickup texts for orders paid in the past 24 hours show the pickup number, truck, time food was marked ready and delivery status. Staff only see their permitted trucks. No delivery badges appear on the customer display or in the public demo.
+- The homepage soundtrack choice is separate from kitchen and display sounds. QR entries load the menu directly. Reduced motion and data saving keep the poster until the visitor starts playback.
 
 ### 4. Validate checkout before launch
 

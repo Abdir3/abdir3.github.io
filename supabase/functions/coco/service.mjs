@@ -50,9 +50,23 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     return row
   }
   const practice=rehearsals(db,store)
+  // Only authenticated staff see these summaries. Match the internal order id,
+  // never the daily, per-truck number printed on the customer's receipt.
+  async function pickupMessages(truck=null){
+    const rows=await db.query(`select o.num,o.pickup_num as pickup,o.truck,o.stage as status,o.ready,
+        case when o.stage=3 and (b.state is null or b.state='queued') then 'skipped'
+             else b.state end as pickup_sms
+      from coco.orders o left join coco.outbox b on b.num=o.num and b.kind='ready'
+      where o.state='paid' and o.stage in (2,3) and o.ready is not null and o.paid>=now()-interval '24 hours'
+        and ($1::text is null or o.truck=$1)
+        and (b.state is not null or (o.stage=3 and o.contact is not null and o.consent is not null))
+      order by o.ready desc,o.num desc limit 8`,[truck])
+    return rows.map(({pickup_sms,...row})=>({...row,pickupSms:pickup_sms}))
+  }
   async function dashboard(){
     const stats=await shift(db.query)
     if(demoOrders)stats.demoQueue=await practice.counts()
+    else stats.pickupMessages=await pickupMessages()
     return stats
   }
   async function connected(q,id){
@@ -190,8 +204,19 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
           for(const id of ids)await db.query(`insert into coco.presence(truck) values ($1)
             on conflict(truck) do update set seen=now() where coco.presence.seen<now()-interval '12 seconds'`,[id])
         }
-        return (await db.query(`select o.*,exists(select 1 from coco.outbox b where b.num=o.num and b.state in ('failed','undelivered','unknown')) sms_issue
-          from coco.orders o where state='paid' and stage<3 and ($1::text is null or truck=$1) order by paid,num`,[truck])).map(ticket)
+        const orders=await db.query(`select o.*,b.state as message_state
+          from coco.orders o left join coco.outbox b on b.num=o.num
+            and b.kind=case when o.stage=2 then 'ready' else 'receipt' end
+          where o.state='paid' and o.stage<3 and ($1::text is null or o.truck=$1) order by o.paid,o.num`,[truck])
+        const tickets=orders.map(o=>{
+          const row=ticket({...o,sms_issue:['failed','undelivered','unknown'].includes(o.message_state)})
+          if(o.stage===2&&o.message_state)row.pickupSms=o.message_state
+          return row
+        })
+        // Older clients and voice commands still expect the original array.
+        if(p.withPickupSms!==true)return tickets
+        const scope=truck||(p.station&&p.station!=='both'?p.station:null)
+        return {tickets,pickupMessages:await pickupMessages(scope)}
       }
       case 'counter':
         ok(!demoOrders,'closed',409)

@@ -74,6 +74,7 @@ try{
  await buyer.waitForSelector('.orderpaper')
  assert.equal(n,1)
  assert.match(await buyer.innerText('.tickethead'),/#042/)
+ assert.equal(await buyer.locator('.sms-tip').count(),0,'No consent in the receipt response')
  assert.equal(await buyer.innerText('.bagbtn span'),'0')
  stage=1;await buyer.reload()
  await buyer.waitForSelector('.orderpaper')

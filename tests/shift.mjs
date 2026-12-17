@@ -62,5 +62,45 @@ for(const engine of ['webkit','chromium'])await office(engine,48768,async({p,tap
  await p.click('#web-copy button:not([type=button])')
  await p.waitForSelector('#web-copy',{state:'hidden'})
  await customer.goto(local+'#home');await customer.getByText('Velg lunsj').waitFor({timeout:12000})
- console.log('PASS',model,'RTL, schedules, photo, pause, live undo, categories, drag ordering, sold out sync, website text')
+ // Only the local fixture sees example carrier reports. The storefront has no such rows.
+ assert.equal(await p.locator('.shift-now .pickup-summary').count(),0)
+ let delivery='sent'
+ await p.route(local+'api',async route=>{
+   const req=route.request()
+   if(req.method()!=='POST')return route.fallback()
+   const {action,p:payload}=req.postDataJSON()
+   if(action!=='desk'&&action!=='shift')return route.fallback()
+   const json=await op(action,payload)
+   const stats=action==='desk'?json.stats:json
+   if(stats)stats.pickupMessages=[
+     {num:7,truck:'taco',pickup:1,status:3,ready:'2026-12-17T10:00:00Z',pickupSms:delivery},
+     {num:6,truck:'crepe',pickup:1,status:2,ready:'2026-12-17T09:59:00Z',pickupSms:'undelivered'},
+     {num:5,truck:'taco',pickup:2,status:3,ready:'2026-12-17T09:50:00Z',pickupSms:'skipped'},
+     {num:3,truck:'taco',pickup:3,status:2,ready:'2026-12-17T09:40:00Z',pickupSms:'unknown'}
+   ]
+   return route.fulfill({json})
+ })
+ await p.goto(local+'#manage')
+ await p.reload()
+ await p.waitForSelector('.shift-now .pickup-summary .pending')
+ assert.match(await p.innerText('.shift-now .pickup-summary'),/SMS sendt/)
+ await tap('pickupLog')
+ await p.waitForSelector('#pickup-log .failed')
+ assert.equal(await p.locator('#pickup-log li').count(),4)
+ assert.equal(await p.locator('#pickup-log .unconfirmed,#pickup-log .skipped').count(),2)
+ delivery='delivered'
+ await p.waitForSelector('#pickup-log .delivered',{timeout:13000})
+ await snap('shift-sms')
+ await p.click('.pickup-history .x')
+ await p.waitForSelector('.shift-now .pickup-summary .delivered')
+ await p.evaluate(()=>scrollTo(0,0))
+ await snap('shift-sms-home')
+ await p.selectOption('[data-lang]','fa')
+ await p.waitForSelector('html[dir=rtl] .shift-now .pickup-summary .delivered')
+ await snap('shift-sms-rtl')
+ assert.ok(await p.locator('.shift-now .pickup-ref bdi').first().evaluate(el=>{
+   const range=document.createRange();range.selectNodeContents(el)
+   return el.textContent==='#001'&&range.getClientRects().length===1&&el.scrollWidth<=el.clientWidth+1
+ }),'The complete pickup number must fit on one line in RTL')
+ console.log('PASS',model,'SMS reports, RTL, schedules, photo, pause, live undo, categories, drag ordering, sold out sync, website text')
 })
