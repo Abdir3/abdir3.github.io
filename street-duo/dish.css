@@ -206,3 +206,19 @@ body[data-view=checkout]{background:#fffaf0}
 @media(prefers-reduced-motion:no-preference){
  .orderpaper .tickethead{animation:showDish .23s ease-out}
 }
+.reviewpage #guest .option{min-height:44px;align-items:flex-start;line-height:1.36}
+.reviewpage #guest .option input{flex:none;margin-block-start:2px}
+.reviewpage #sms-scope,.test-payment>small{display:block;line-height:1.45;color:#514b40;font-size:14px}
+.reviewpage #sms-scope{margin:4px 0 14px}
+.test-note{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;border-radius:14px;background:#fff1b2;color:#211e16;font-size:14px;line-height:1.45}
+.test-note svg{flex:none;margin-top:1px}
+.test-payment{margin-top:14px}
+.test-visa{position:relative;isolation:isolate;overflow:hidden;background:#171611;color:white;border-radius:20px;padding:21px 20px 18px}
+.test-visa:after{content:"";position:absolute;inset-inline-end:-28px;bottom:-98px;z-index:-1;width:132px;height:132px;border:22px solid #ffdb38;border-radius:50%;box-shadow:0 0 0 17px #ff7aa8,0 0 0 34px #39d3c4;transform:rotate(-18deg) scaleY(.53)}
+.test-visa>div{display:flex;align-items:center;gap:20px;font:700 20px/1.1 system-ui,sans-serif;letter-spacing:.5px}
+.test-visa strong{font-style:italic;letter-spacing:-1px;color:#ffdf42}
+.test-visa>span{display:inline-block;margin-top:18px;background:#171611;font-size:14px;font-weight:650}
+.test-payment p{font-weight:650;line-height:1.45;font-size:16px;margin:16px 0 5px}
+.test-payment .paybtn{gap:6px;margin-top:18px;min-height:56px;font-size:clamp(16px,4.6vw,19px);flex-wrap:wrap;scroll-margin-block:15px}
+.test-payment .paybtn:disabled{opacity:.66}
+.test-payment .addmore{min-height:46px}

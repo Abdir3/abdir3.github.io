@@ -30,7 +30,7 @@ const cachePublic=d=>{
  const c=structuredClone(d.config)
  for(const v of c.trucks||[])delete v.image
  for(const item of c.menu)if(item.image){delete item.image;item.noPhoto=true}
- put('menuCache',{at:Date.now(),config:c,open:d.open,selling:d.selling,demo:d.demo,demoOrders:d.demoOrders})
+ put('menuCache',{at:Date.now(),config:c,open:d.open,selling:d.selling,demo:d.demo,demoOrders:d.demoOrders,siteTest:!!d.siteTest})
 }
 function cachedNotice(){
  const note=app.querySelector('.offline-menu'),target=$('.dishcopy')||$('.orderwrap')
@@ -49,7 +49,7 @@ function restorePublicMenu(){
  const s=get('menuCache')
  if(!s?.config||!Array.isArray(s.config.menu)||!(s.at>Date.now()-24*3600e3))return false
  config=s.config
- service={selling:s.selling||[],open:s.open,demo:!!s.demo,demoOrders:!!(s.demo&&s.demoOrders)}
+ service={selling:s.selling||[],open:s.open,demo:!!s.demo,demoOrders:!!(s.demo&&s.demoOrders),siteTest:!!s.siteTest}
  return true
 }
 function savedReview(){
@@ -179,13 +179,14 @@ async function catalog(){
  const staff=['manage','kitchen'].includes(active),run=viewKey
  const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
  if(site.sandbox&&(!d.sandbox||d.online&&!/^pk_test_/.test(d.pk||'')))throw Error('mode')
+ if(d.siteTest&&(site.sandbox||d.pk||d.demo||d.demoOrders))throw Error('mode')
  if(run!==viewKey)return false
  // A preview copy must never open checkout for a different deployment.
  if(!loopback&&site.publicUrl&&d.online&&(d.salesSite!==site.publicUrl||siteBase()!==site.publicUrl)){
    d.selling=[];d.online=false;d.pk=null
  }
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
- const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders
+ const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders||d.siteTest!==service.siteTest||d.sms!==service.sms
  if(d.rev<rev&&!d.config)return false
  if(staff&&!d.role&&session){
    setSession(null)
@@ -219,7 +220,7 @@ const cocoScript=()=>`<svg aria-hidden="true" viewBox="0 0 139 63" width="112" h
 const findUs=()=>t('Finn oss','Find us','آدرس ما'),bookLabel=()=>t('Book en vogn','Book a truck','رزرو ماشین'),menuLabel=()=>t('Se menyen','View menu','مشاهده منو');
 const reducedMotion=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)');
 const saveData=typeof navigator!=='undefined'&&navigator.connection?.saveData;
-const pickupCode=o=>(o.demo?'D':'#')+String(o.pickup??o.num).padStart(3,'0')
+const pickupCode=o=>(o.demo||o.siteTest?'D':'#')+String(o.pickup??o.num).padStart(3,'0')
 let stopped=!!(reducedMotion?.matches||saveData);
 let shutScene=()=>{};
 const isDishImage=s=>typeof s==='string'&&s.length<105000&&/^data:image\/(?:webp|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(s);

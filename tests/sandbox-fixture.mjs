@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import {randomBytes,randomUUID,createHmac} from 'node:crypto'
 import {providers} from './provider-fixture.mjs'
 import {sandbox,digest} from '../supabase/functions/coco-sandbox/gateway.mjs'
+import {siteTest} from '../supabase/functions/coco/site-test.mjs'
 
 const random=()=>randomBytes(16).toString('hex')
 const marker='COCO_TEST_'
 const identity=async token=>token==='staff'?'staff@example.invalid':token==='boss'?'boss@example.invalid':null
 
-export async function privateFixture(){
+export async function privateFixture({site=false}={}){
  const contact='+4790000000',merchant='acct_'+random()
  const f=await providers({env:{STRIPE_ACCOUNT:merchant}})
  const values={
@@ -17,6 +18,7 @@ export async function privateFixture(){
    RECIPIENT_SHA256:await digest(contact),WINDOW_UNTIL:new Date(Date.now()+1800_000).toISOString()
  }
  const raw={...Object.fromEntries(Object.entries(values).map(([k,v])=>[marker+k,v])),
+   ...(site?{COCO_SITE_TEST:'enabled',COCO_SITE_SMS:'approved',COCO_TEST_WINDOW_UNTIL:'',SITE_ORIGIN:'https://abdir3.github.io'}:{}),
    SUPABASE_URL:'https://test.invalid',
    OWNER_EMAIL:'boss@example.invalid',GOOGLE_ENABLED:'true'}
  const base=raw.SUPABASE_URL+'/functions/v1/coco-sandbox'
@@ -54,15 +56,26 @@ export async function privateFixture(){
  }
  const make=(rawValues=raw,clock=Date.now)=>sandbox({raw:rawValues,db:f.db,makeStripe:()=>f.stripe,identity,send,read,clock})
  const instance=await make()
- const api=(action,p={},token='boss',service=instance)=>service.respond(new Request(base,{method:'POST',
+ const confirmations=new Set()
+ f.stripe.paymentIntents.confirm=async(id,data,opts)=>{
+   assert.deepEqual(data,{payment_method:'pm_card_visa'})
+   const pi=f.intents.get(id)
+   assert.equal(pi.livemode,false)
+   assert.equal(opts.idempotencyKey,'test-card-'+pi.metadata.order_id)
+   if(!confirmations.has(id))Object.assign(pi,{status:'requires_capture'})
+   confirmations.add(id)
+   return pi
+ }
+ const build=async(rawOverride={})=>siteTest({raw:{...raw,...rawOverride},db:f.db,makeStripe:()=>f.stripe,identity,send})
+ const shop=site?await build():instance
+ const api=(action,p={},token='boss',service=shop)=>service.respond(new Request(site?base.replace('-sandbox',''):base,{method:'POST',
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,p})}))
  const rpc=async(...args)=>{
    const r=await api(...args),data=await r.json()
    assert.equal(r.status,200,'Sandbox '+args[0]+': '+data.message)
    return data
  }
- const signed=(kind,{valid=true,live=false,eventId=random(),account=merchant}={})=>{
-   const pi=f.latest()
+ const signed=(kind,{valid=true,live=false,eventId=random(),account=merchant,pi=f.latest()}={})=>{
    const body=JSON.stringify({id:eventId,type:'payment_intent.'+kind,account,livemode:live,
       data:{object:{...pi,livemode:live}}})
    const stamp=Math.floor(Date.now()/1000)
@@ -75,9 +88,9 @@ export async function privateFixture(){
    const data={AccountSid:values.TWILIO_ACCOUNT_SID,MessageStatus:'delivered',MessageSid:messageId(index)}
    const signed=m.StatusCallback+Object.keys(data).sort().map(k=>k+data[k]).join('')
    const sig=createHmac('sha1',values.TWILIO_AUTH_TOKEN).update(signed).digest('base64')
-   const r=await instance.respond(new Request(m.StatusCallback,{method:'POST',body:new URLSearchParams(data),
+   const r=await shop.respond(new Request(m.StatusCallback,{method:'POST',body:new URLSearchParams(data),
      headers:{'x-twilio-signature':sig}}))
    assert.equal(r.status,200)
  }
- return {f,instance,make,rpc,api,signed,raw,contact,delivered,connectionReads,destination,sender,mockMessages}
+ return {f,instance,make,rpc,api,signed,raw,contact,delivered,connectionReads,destination,sender,mockMessages,shop,build,confirmations}
 }

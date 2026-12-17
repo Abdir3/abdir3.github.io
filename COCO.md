@@ -2,7 +2,7 @@
 
 **17 December 2026** · [Website](https://abdir3.github.io/street-duo/) · [Source](https://github.com/Abdir3/abdir3.github.io/tree/main/street-duo) · [Initial audit](https://github.com/Abdir3/abdir3.github.io/blob/main/PLAN.md)
 
-The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **Demo checkout sends tickets to the demo kitchen. Online payments and SMS are disabled.** Booking enquiries are real. The approved Owner can review them in [Management](https://abdir3.github.io/street-duo/#manage) after signing in with Google.
+The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **The public checkout uses Stripe Sandbox with D numbers. Real charges are off. Optional Twilio messages are real and restricted to the pre-approved test recipient.** Booking enquiries are real. The approved Owner can review them in [Management](https://abdir3.github.io/street-duo/#manage) after signing in with Google.
 
 **Use these QR downloads for the demo only.** [GitHub’s Pages limits](https://docs.github.com/en/pages/getting-started-with-github-pages/github-pages-limits) exclude sites primarily dedicated to commercial transactions. The server keeps online sales closed on a GitHub Pages domain. Approve a sales host and print fresh signs from that host before taking orders.
 
@@ -20,19 +20,25 @@ The approved Rhythm film, QR links, demo menus and booking enquiry form are publ
 
 Customer screens default to Norwegian. Staff screens default to Persian. Choose English with the globe. Customer and staff language preferences are independent.
 
-## Run the public demo
+## Test the normal checkout on the website
 
-1. Open **Ordremodus** in a signed-in staff browser and choose COCO Taco or all trucks. Use a separate browser for the customer's QR link.
+1. Open a normal QR link. Customers need no login. For kitchen testing open **Ordremodus** in a staff browser and select the truck or all trucks. A test ticket can wait until you open the kitchen on the same phone. A real sale still requires a kitchen heartbeat.
 2. Pick Pollo Asado, **Uten løk**, extra guacamole and quantity two. At the starting prices this is 288 kr. Save to go directly to **Bestillingen din**. Change quantities here or use **Legg til mer** to add a different dish or a second version of the same dish. Each line has its own extras, omissions and kitchen note. Use **Endre** to revise one line, the bin to remove it and **Angre** to undo the last removal, even in an empty basket.
-3. Confirm once. The status page and the kitchen show the same D-prefixed number. A lost response can be checked by reloading the order page. A retry reuses the same request identifier.
-4. Staff can start preparing, mark ready and record collection. The pickup display shows preparing and ready tickets. No food, payment, refund, phone number or SMS is involved. Customer names and contact details are unnecessary. Keep personal details out of notes.
-5. Use **Ny bestilling** for another truck. A basket belongs to one truck. Switching before confirmation asks whether to keep or clear it. After confirmation the customer can switch pickup tickets under **Andre bestillinger**. Check both the truck and the number. Separate trucks can have the same number.
+3. Enter your first name and a valid mobile number. Select the SMS checkbox only for the approved recipient. With SMS unchecked the number is validated and discarded. An unapproved recipient can still follow the order online by leaving the checkbox off. Real text requests are limited to five test orders per rolling day and one per 30 seconds.
+4. Press **Fortsett til betaling**, check the Visa ending in 4242, then press **Testbetal**. This calls Stripe Sandbox using its [test PaymentMethod](https://docs.stripe.com/testing). The page never asks for real card details. Only the signed payment success event releases a D ticket to the kitchen and schedules the optional receipt SMS. Reloading resumes the same intent.
+5. Staff can start preparing, mark ready and record collection. Marking ready schedules the second optional SMS. The receipt includes an opt-out and works independently of SMS. Test orders appear in Order Mode, the test queue count and pickup display. They add no revenue, fees, tax or food sales to the ledger. Counter sales and refunds are locked.
+6. Use **Ny bestilling** for another truck. A basket belongs to one truck. Switching before confirmation asks whether to keep or clear it. After confirmation the customer can switch pickup tickets under **Andre bestillinger**. Check both the truck and the number. Separate trucks can have the same number.
 
 The demo allows 50 separate lines and 99 of each line. A changed menu flags affected lines before checkout. A sold-out dish can be removed without losing the others. Offline edits are saved locally. After reconnecting, checkout requires the current menu again. Contact fields survive in-page edits, with the customer asked to re-enter them after a reload. The browser keeps the most recent pickup and shows up to seven additional references from the last four hours. The references contain pickup information only. The server supplies the current preparation stage.
 
-The server checks the current menu, quantities, options and total. Two independent settings, `BROWSE_DRAFT_MENU=true` and `DEMO_ORDERS_ENABLED=true`, enable this flow only when `PAYMENTS_ENABLED` is off. Keep `SMS_ENABLED=false` and leave merchant credentials unset. With demo orders off the draft menu remains browse-only. Keep the public demo separate from paid service.
+### Deployment and rollback
 
-The demo uses the private `coco_demo.tickets` table with row level security. Staff membership and truck scope apply to every kitchen update. The public board returns only the number, truck, status and demo flag. Demo tickets stay out of sales reports and the SMS outbox. Counter sales are locked during the demo. The queue accepts up to 300 concurrent tickets. Tickets expire after 24 hours and the next new demo submission removes expired records.
+The shared store and staff permissions remain authoritative. The new private `coco_site_test` schema holds separate test orders, numbers, presence, payment events, ticket audit records and SMS jobs. Only the server can use these tables. Site tests never mark a draft dish or its allergens as verified. The server reprices the selections at checkout and before capture. The legacy one-order owner sandbox remains locked and separate.
+
+- Apply the site-test migration, deploy both `coco` and `coco-sandbox`, then publish the matching static site. Keep `PAYMENTS_ENABLED=false`, `SMS_ENABLED=false` and the original owner window closed. Set `COCO_SITE_TEST=enabled` to select the sandbox-only transport. Set `COCO_SITE_SMS=approved` to permit real opt-in texts to the destination identified by the existing private recipient digest. Other values disable messaging. Only `COCO_TEST_` provider credentials are used for test orders. No production key can be substituted.
+- The existing sandbox Stripe endpoint checks signatures, account, event type and both test-mode flags before looking up the intent and dispatching to the correct order database. The public test mode does not accept Stripe events on the sales endpoint. Twilio signs the site-specific callback on `coco/twilio`. The sender, recipient and controlled test message are checked again at dispatch.
+- To pause ordering, pause the trucks. Let outstanding events and jobs settle before switching modes. To stop new SMS immediately, set `COCO_SITE_SMS=off`. To return to the legacy D-only rehearsal, leave live switches off, set `COCO_SITE_TEST=off`, `BROWSE_DRAFT_MENU=true` and `DEMO_ORDERS_ENABLED=true`. No database reset is required. Prior D-only tickets in `coco_demo.tickets` remain visible for their original 24 hours during site testing. Do not roll back while guests still need the new site-test receipts.
+- Run `node tests/hosted.mjs --site-test` for read-only hosted checks. `node --test tests/site-test.test.mjs` and `node tests/site-test.mjs` use in-memory databases and intercepted provider requests. They never send real SMS or connect to Stripe.
 
 ## Owner sandbox
 
@@ -129,7 +135,7 @@ The existing public demo remains at the approved address. The sales build can us
 
 ### 2. Prepare Stripe with the payment administrator
 
-Keep `PAYMENTS_ENABLED=false` during setup. Use the separate Norwegian Coco Food account. The server checks that the configured account matches Stripe, the key modes match, and charges, payouts and account details are enabled. It rejects sandbox checkout on the public origin.
+Keep `PAYMENTS_ENABLED=false` during setup. Use the separate Norwegian Coco Food account. The server checks that the configured account matches Stripe, the key modes match, and charges, payouts and account details are enabled. The live merchant path rejects sandbox keys. Only the explicit site-test mode above handles Stripe test intents on the public test origin.
 
 1. Finish business verification, bank details and any pending requirements. Confirm the merchant ID, POS flow and required capabilities. In [payment method domains](https://docs.stripe.com/payments/payment-methods/pmd-registration), register the approved **sales hostname** for the correct account. Enable eligible cards, Apple Pay and Google Pay. Check domain verification and wallet availability with supported real devices.
 2. In [Stripe Workbench](https://docs.stripe.com/webhooks) add a signed snapshot webhook for the account at `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco/stripe`. Subscribe to `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed`, `refund.created`, `refund.updated`, `refund.failed` and `charge.updated`.

@@ -87,7 +87,7 @@ function teamPanel(){
  const manager=t('Leder · alle vogner og salg','Manager · all trucks and sales','مدیر · همه ماشین‌ها و فروش‌ها')
  const kitchen=id=>t('Kjøkken','Kitchen','آشپزخانه')+' · '+truckName(id)
  const options=[['',t('Velg tilgang','Choose access','انتخاب دسترسی')],...fleet(true).map(v=>['truck:'+v.id,kitchen(v.id)]),['manager',manager]]
- return `<div class="notice">Stripe · ${service.online?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
+ return `<div class="notice">Stripe · ${service.siteTest&&service.online?'Sandbox':service.online?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
  ${role==='owner'?`<div class="team"><h3>${t('Tilgang','Team access','دسترسی تیم')}</h3>
  ${desk.staff.map((m,i)=>`<div class="row"><div><bdi>${esc(m.email)}</bdi><br><small>${esc(m.truck?kitchen(m.truck):manager)}</small></div>${iconBtn('revoke:'+i,'trash',t('Fjern','Revoke','لغو دسترسی'))}</div>`).join('')}
  ${field(t('Google-konto','Google account','حساب گوگل'),'staffMail','email','',true)}

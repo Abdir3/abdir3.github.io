@@ -30,11 +30,11 @@ function kbar(){
  if(site.sandbox)return `<div class="kbar"><div class="flex"><bdi>COCO Taco · TEST</bdi>
   <span class="connection" id="connection" role="status"></span></div>
   <div class="ktools">${langSelect()}${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}${iconBtn('home','close',t('Lukk','Close','بستن'),'kbutton')}</div></div>`
- return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO${service.demoOrders?' · DEMO':''}</span>
+ return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO${service.siteTest?' · TEST':service.demoOrders?' · DEMO':''}</span>
  ${role==='kitchen'?`<bdi class="kselect">${esc(truckName(mode))}</bdi>`:button('mode','<bdi>'+esc(truckName(mode))+'</bdi>'+ic('down',18),'kselect')}
  <span class="connection" id="connection" role="status"></span></div>
  <div class="ktools">
- ${service.demoOrders?'':iconBtn('walkup','plus',counterTitle(),'kbutton bright')}
+ ${service.demoOrders||service.siteTest?'':iconBtn('walkup','plus',counterTitle(),'kbutton bright')}
   ${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}
  ${iconBtn('pause',isPaused()?'start':'pause',pauseText(),'kbutton pause-toggle '+(isPaused()?'stopped':''))}
  ${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'kbutton bright')}
@@ -49,7 +49,7 @@ function kitchenTools(){
  ${entry('adjust','settings',titleSet().settings+' · '+(truckBy(mode)?.eta||config.eta)+' '+t('min','min','دقیقه'))}
  ${entry('voiceType','edit',t('Skriv kommando','Type command','نوشتن دستور'))}
  ${entry('full','expand',document.fullscreenElement?t('Avslutt fullskjerm','Leave fullscreen','خروج از تمام صفحه'):t('Fullskjerm','Fullscreen','تمام صفحه'))}
- ${service.demoOrders?'':entry('walkup','plus',counterTitle())}
+ ${service.demoOrders||service.siteTest?'':entry('walkup','plus',counterTitle())}
  ${role==='kitchen'?entry('logout','close',t('Logg ut','Sign out','خروج از حساب')):entry('quit','close',t('Avslutt ordremodus','Exit Order Mode','خروج از حالت سفارش'))}
  </div>`,'sheetbody service-tools')
 }
@@ -139,7 +139,7 @@ function ticketHTML(o){
  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+pickupCode(o)+'"')}</div>
  ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
  <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
- <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+esc(channelName(o.channel))}</span></div><div class="ticketlines">${lines(o)}</div>
+ <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+(o.siteTest?'Stripe · TEST':esc(channelName(o.channel)))}</span></div><div class="ticketlines">${lines(o)}</div>
  ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
  ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
 }
@@ -171,7 +171,7 @@ function renderUndo(){
 }
 function rememberMove(num,from,status,undo=false){
  clearTimeout(undoTimer);
- lastMove=undo?null:{num,demo:num<0,pickup:queue.find(o=>o.num===num)?.pickup,from:status,status:from};
+ lastMove=undo?null:{num,demo:num<0,siteTest:!!service.siteTest,pickup:queue.find(o=>o.num===num)?.pickup,from:status,status:from};
  if(lastMove)undoTimer=setTimeout(()=>{lastMove=null;renderUndo()},10000);
  renderUndo()
 }
@@ -306,7 +306,7 @@ function wallAudio(){
  return button('wallSound',ic(enabled?'sound':'mute'), 'kbutton',`aria-label="${name}" aria-pressed="${enabled}"`)
 }
 function mountWall(){
- app.innerHTML=`<div class="kbar wallbar">${service.demoOrders?'<span class="demo-stamp">'+demoName()+'</span>':cocoMark()}
+ app.innerHTML=`<div class="kbar wallbar">${service.demoOrders||service.siteTest?'<span class="demo-stamp">'+(service.siteTest?testLabel():demoName())+'</span>':cocoMark()}
    <div class="wall-picker"><select id="wall-filter" aria-label="${t('Vis vogn','Show truck','انتخاب ماشین')}"></select>${ic('down',16)}</div>
    ${langSelect()}<span id="wall-audio">${wallAudio()}</span>
    ${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton')}
@@ -920,7 +920,7 @@ async function kitchenAction(k,v,x,b){
    return modal(`<h3>${pickupCode(o)} · ${esc(o.truckName)}</h3>
    <bdi>${o.demo?demoName():esc(o.name)}</bdi> · ${esc(statusName(o.status))}
    <div class="ticketlines">${lines(o)}</div>
-   ${o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
+   ${o.siteTest?`<p>${testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
    <p>${t('Refusjon håndteres av eier i salgsoversikten.','The owner can refund this order in Sales.','مالک می‌تواند وجه را از بخش فروش برگرداند.')}</p>`}`,'sheetbody')
  }
  case 'voice':return voiceDialog();

@@ -1,4 +1,4 @@
-import {initial, validate, quote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
+import {initial, validate, quote, demoQuote, openTruck, requireOK as ok, uuid} from './catalog.mjs'
 import {rehearsals} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
@@ -29,6 +29,13 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
   // live keys, and the public sales-host check remains unchanged.
   if(testProfile)ok(testProfile.isolated===true&&(!stripe||/^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY)&&/^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY)),'mode')
   const address=testProfile?.home||shopAddress(env)
+  const siteTest=testProfile?.site===true
+  const finance=siteTest?testProfile.finance:db.query
+  const price=siteTest?(config,p)=>{
+    ok(Array.isArray(p.items)&&p.items.length<=50&&p.items.every(i=>i?.qty<=99)&&
+      JSON.stringify(p.items).length<=24000,'size',413)
+    return {...demoQuote(config,p),siteTest:true}
+  }:quote
   const online=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
   const demo=env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   const demoOrders=demo&&env.DEMO_ORDERS_ENABLED==='true'
@@ -61,21 +68,32 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         and ($1::text is null or o.truck=$1)
         and (b.state is not null or (o.stage=3 and o.contact is not null and o.consent is not null))
       order by o.ready desc,o.num desc limit 8`,[truck])
-    return rows.map(({pickup_sms,...row})=>({...row,pickupSms:pickup_sms}))
+    return rows.map(({pickup_sms,...row})=>({...row,pickupSms:pickup_sms,...(siteTest?{siteTest:true}:{})}))
   }
   async function dashboard(){
-    const stats=await shift(db.query)
+    const stats=await shift(finance)
+    if(siteTest){
+      const [current]=await db.query(`select count(*)::int as active,count(*) filter(where stage<2 and
+        paid+coalesce((snapshot->>'eta')::int,15)*interval '1 minute'<now())::int as late
+        from coco.orders where state='paid' and stage<3`)
+      const old=await practice.counts()
+      stats.testQueue={active:current.active+old.active,late:current.late+old.late}
+    }
     if(demoOrders)stats.demoQueue=await practice.counts()
     else stats.pickupMessages=await pickupMessages()
     return stats
   }
   async function connected(q,id){
+    // A simulated order can wait for the tester to open Order Mode on the
+    // same handset. Real food still requires the kitchen heartbeat.
+    if(siteTest)return true
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
   }
   const sms=messages({db,env,send,home:address,formatTest:testProfile?.formatMessage})
   const research=markets({db,env,store,request:marketTransport})
-  const pay=payments({db,env,stripe,online,get,store,connected,clock,windowOpen:testProfile?.open})
+  const pay=payments({db,env,stripe,online,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price})
   async function init(){
+    if(siteTest)return
     // Bind serialized JSON as text so Postgres.js does not stringify it again.
     await db.query('insert into coco.store(config) values ($1::text::jsonb) on conflict do nothing',[JSON.stringify(testProfile?.menu||initial)])
   }
@@ -89,8 +107,17 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     ok(typeof (p.name??'')==='string'&&(p.name||'').length<=40)
     const name=(p.name||'').trim()
     if(!counter)ok(name.length&&/\p{L}/u.test(name)&&!/[\u0000-\u001f]/.test(name),'name')
-    const phone=counter&&!p.phone?null:mobileNumber(p.phone)
-    if(phone&&sms.enabled)ok(p.consent===true,'consent')
+    const mobile=counter&&!p.phone?null:mobileNumber(p.phone)
+    if(siteTest){
+      ok(!counter&&p.siteTest===true&&typeof p.consent==='boolean','mode',409)
+      if(p.consent)ok(sms.enabled&&await testProfile.recipient(mobile),'sms_unavailable',400)
+    }else{
+      ok(p.siteTest!==true,'mode',409)
+      if(mobile&&sms.enabled)ok(p.consent===true,'consent')
+    }
+    // Testers who choose web-only tracking still exercise validation. Do
+    // not retain their number or send it to the payment provider.
+    const phone=siteTest&&!p.consent?null:mobile
     const row=await db.tx(async q=>{
       const {config,rev}=await store(q,true)
       const [prior]=await q('select * from coco.orders where token=$1',[p.token])
@@ -102,11 +129,12 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       }
       if(testProfile){
         ok(!counter&&testProfile.open(),'closed',409)
-        ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)
+        if(!siteTest)ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)
       }
       ok(rev===p.rev,'changed',409)
       if(!counter)ok(online&&await connected(q,p.truck),'closed',409)
-      const snapshot=quote(config,p,counter)
+      const snapshot=price(config,p)
+      if(siteTest)await testProfile.limit(q,p.consent)
       // Keep original selections for the check at authorization. Never consume the client's unit prices.
       snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
       const pickup=counter?await allocatePickup(q,p.truck):null
@@ -128,7 +156,8 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         where num=$1 and stage=$2 and state='paid' and ($4::text is null or truck=$4)
         and ($3>$2 or updated>=now()-interval '10 seconds') returning *`,[p.num,p.from,p.status,truck])
       ok(o,'stale',409)
-      await q("insert into coco.audit(actor,action,subject) values ($1,$2,$3)",[actor,'stage '+p.status,String(p.num)])
+      await q(siteTest?"insert into coco_site_test.audit(actor,action,subject) values ($1,$2,$3)":
+        "insert into coco.audit(actor,action,subject) values ($1,$2,$3)",[actor,'stage '+p.status,String(p.num)])
       if(p.status===2&&o.contact&&o.consent&&p.from===1)
         await q("insert into coco.outbox(num,kind,due) values ($1,'ready',now()) on conflict do nothing",[o.num])
       if(p.status!==2)await q("delete from coco.outbox where num=$1 and kind='ready' and state='queued' and attempts=0",[o.num])
@@ -141,17 +170,20 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(action==='client')return {publishable}
     if(action==='demoOrder'){ok(demoOrders,'closed',409);return practice.create(p)}
     if(p.demo===true){
-      ok(demoOrders,'closed',409)
+      ok(demoOrders||siteTest,'closed',409)
       if(action==='track')return practice.track(p)
       if(action==='board')return practice.board()
       ok(['queue','move'].includes(action))
     }
-    if(action==='board')return db.query("select pickup_num as num,stage as status,truck from coco.orders where state='paid' and stage<3 order by paid,num")
+    if(action==='board'){
+      const rows=await db.query("select pickup_num as num,stage as status,truck from coco.orders where state='paid' and stage<3 order by paid,num")
+      return siteTest?[...await practice.board(),...rows.map(o=>({...o,siteTest:true}))]:rows
+    }
     if(action==='quote'){
       const {config,rev}=await store()
       ok(rev===p.rev,'changed',409)
       ok(online&&await connected(db.query,p.truck),'closed',409)
-      const {cents,vatCents,netCents}=quote(config,p)
+      const {cents,vatCents,netCents}=price(config,p)
       return {cents,vatCents,netCents}
     }
     if(action==='track'){
@@ -164,6 +196,10 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       ok(uuid(p.token));await db.query('update coco.orders set contact=null where token=$1',[p.token]);return true
     }
     if(action==='checkout')return submit(p,'stripe')
+    if(action==='confirmTest'){
+      ok(siteTest&&p.siteTest===true,'denied',403)
+      return pay.confirmTest(await get(p.token))
+    }
     if(action==='cancel')return pay.cancel(await get(p.token))
     if(action==='resume')return pay.resume(await get(p.token))
     if(action==='book'){
@@ -181,7 +217,11 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(action==='catalog'){
       const {rev,config}=await store()
       const present=await db.query("select truck from coco.presence where seen>now()-interval '75 seconds'")
-      const selling=online?present.map(p=>p.truck).filter(id=>openTruck(config,id)?.location&&config.menu.some(m=>m.truck===id&&m.verified&&!m.sold&&!m.hidden)&&(!truck||truck===id)):[]
+      const candidates=siteTest?config.trucks.map(v=>v.id):present.map(p=>p.truck)
+      const selling=online?candidates.filter(id=>{
+        const vehicle=openTruck(config,id)
+        return vehicle&&(siteTest||vehicle.location)&&config.menu.some(m=>m.truck===id&&(siteTest||m.verified)&&!m.sold&&!m.hidden)&&(!truck||truck===id)
+      }):[]
       if(role==='kitchen'){
         config.trucks=config.trucks.filter(t=>t.id===truck)
         config.menu=config.menu.filter(m=>m.truck===truck&&!m.hidden)
@@ -189,18 +229,19 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         config.stops=config.stops.filter(s=>s.truck===truck)
       }else if(!role){
         config.trucks=config.trucks.filter(t=>!t.draft&&!t.archived)
-        config.menu=config.menu.filter(m=>!m.hidden&&(m.verified===true||demo)&&config.trucks.some(t=>t.id===m.truck))
+        config.menu=config.menu.filter(m=>!m.hidden&&(m.verified===true||demo||siteTest)&&config.trucks.some(t=>t.id===m.truck))
       }
       // Send images only when the menu has changed, even during busy service.
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
       return {role,truck,rev,selling,open,online,demoOrders,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
-        salesSite:address,
-        publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online?env.STRIPE_PUBLISHABLE_KEY:null,
+        salesSite:address,...(siteTest?{siteTest:true}:{}),
+        publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online&&!siteTest?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
     ok(role,'denied',403)
     if(action==='membership')return {role,truck}
+    if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
     if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
@@ -222,6 +263,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
           if(o.stage===2&&o.message_state)row.pickupSms=o.message_state
           return row
         })
+        if(siteTest)tickets.unshift(...await practice.queue(truck))
         // Older clients and voice commands still expect the original array.
         if(p.withPickupSms!==true)return tickets
         const scope=truck||(p.station&&p.station!=='both'?p.station:null)
@@ -280,7 +322,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
         const records=await db.query('select * from coco.records order by changed desc')
         const extras={leads:await research.leads(records),providers:research.capabilities}
         if(p.overview)return {...extras,records,sales:[],stats:await dashboard(),staffScopes:role==='owner',staff:[]}
-        const sales=await db.query(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
+        const sales=await finance(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
            (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)
         return {...extras,records,...(p.finance?{stats:await shift(db.query)}:{}),sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
@@ -320,7 +362,10 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       }while(repeat)
       if(clock()-lastSweep>30000){
         await pay.recover()
-        await db.query("update coco.orders set guest='',contact=null,consent=null where (guest<>'' or contact is not null) and submitted<now()-interval '24 hours' and (stage>=3 or state='rejected')")
+        if(siteTest)await db.query(`update coco.orders set guest='',contact=null,consent=null,
+          stage=case when state='paid' and stage<3 then 3 else stage end
+          where submitted<now()-interval '24 hours' and (guest<>'' or contact is not null or (state='paid' and stage<3))`)
+        else await db.query("update coco.orders set guest='',contact=null,consent=null where (guest<>'' or contact is not null) and submitted<now()-interval '24 hours' and (stage>=3 or state='rejected')")
         lastSweep=clock()
       }
     }finally{

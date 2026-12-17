@@ -2,9 +2,12 @@ import {quote,requireOK as ok,uuid} from './catalog.mjs'
 import {confirmPaid} from './pickup.mjs'
 const key=s=>({idempotencyKey:s})
 const equal=(a,b)=>JSON.stringify(a,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===JSON.stringify(b,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)
-export function payments({db,env,stripe,online,get,store,connected,clock,windowOpen=()=>true}){
+export function payments({db,env,stripe,online,get,store,connected,clock,windowOpen=()=>true,siteTest=false,price=quote}){
   const expired=o=>clock()-new Date(o.submitted).getTime()>15*60000
   const api=stripe?.paymentIntents
+  // The site rehearsal never exposes a client secret. This rules out real
+  // card entry, wallet selection and client-side payment-method overrides.
+  const paymentStep=pi=>siteTest?{state:'pending',testCard:true}:{state:'pending',secret:pi.client_secret}
   const valid=(o,pi)=>{
     ok(o&&o.channel==='stripe'&&o.intent===pi.id&&pi.metadata?.order_id===o.order_id&&pi.metadata.truck_id===o.truck&&pi.amount===o.amount&&pi.currency==='nok'&&pi.livemode===env.STRIPE_PUBLISHABLE_KEY.startsWith('pk_live_'),'mismatch',409)
   }
@@ -12,11 +15,27 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     if(o.intent||o.state!=='pending')return resume(o)
     ok(online&&windowOpen()&&!expired(o),'closed',409)
     const pi=await api.create({amount:o.amount,currency:'nok',capture_method:'manual',payment_method_types:['card'],
-      metadata:{order_id:o.order_id,truck_id:o.truck}},key('coco-'+o.order_id))
+      metadata:{order_id:o.order_id,truck_id:o.truck,...(siteTest?{coco_flow:'site_test'}:{})}},key('coco-'+o.order_id))
     const [linked]=await db.query("update coco.orders set intent=$2 where token=$1 and state='pending' and (intent is null or intent=$2) returning *",[o.token,pi.id])
     if(!linked)return resume(await get(o.token))
     valid(linked,pi)
-    return {state:'pending',secret:pi.client_secret}
+    return paymentStep(pi)
+  }
+  async function confirmTest(o){
+    ok(siteTest&&online&&windowOpen()&&/^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY)&&
+      /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY),'denied',403)
+    ok(o?.intent&&o.channel==='stripe')
+    if(o.state!=='pending'||expired(o))return resume(o)
+    let pi=await api.retrieve(o.intent)
+    valid(o,pi)
+    ok(pi.livemode===false&&pi.metadata.coco_flow==='site_test','mode',403)
+    if(['requires_payment_method','requires_confirmation'].includes(pi.status)){
+      pi=await api.confirm(o.intent,{payment_method:'pm_card_visa'},key('test-card-'+o.order_id))
+      valid(o,pi)
+    }
+    // A signed success event is still the only way to release a ticket.
+    await reconcile(pi)
+    return {state:(await get(o.token)).state}
   }
   async function reconcile(pi){
     const [o]=await db.query('select * from coco.orders where intent=$1',[pi.id])
@@ -30,7 +49,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
         if(row.state!=='pending')return row.state
         let allowed=online&&windowOpen()&&!expired(row)&&await connected(q,row.truck)
         if(allowed){
-          try{const fresh=quote(config,row.snapshot.selection)
+          try{const fresh=price(config,row.snapshot.selection)
             allowed=equal(fresh.items,row.snapshot.items)&&fresh.location===row.snapshot.location&&fresh.truckName===row.snapshot.truckName
           }catch(e){if(!e.status)throw e;allowed=false}
         }
@@ -70,7 +89,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     valid(o,pi)
     if(['requires_payment_method','requires_confirmation','requires_action'].includes(pi.status)){
       if(expired(o)||!online||!windowOpen())return cancel(o)
-      return {state:'pending',secret:pi.client_secret}
+      return paymentStep(pi)
     }
     await reconcile(pi)
     return {state:(await get(o.token)).state}
@@ -122,6 +141,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     try{event=await stripe.webhooks.constructEventAsync(raw,sig,env.STRIPE_WEBHOOK_SECRET)}
     catch{ok(false,'signature',400)}
     ok(!event.account||event.account===env.STRIPE_ACCOUNT,'account',403)
+    if(siteTest)ok(event.livemode===false&&event.data?.object?.livemode===false,'mode',403)
     if((await db.query('select id from coco.events where id=$1',[event.id])).length)return
     const x=event.data.object
     if(event.type.startsWith('payment_intent.')&&uuid(x.metadata?.order_id)){
@@ -154,5 +174,5 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     const fees=await db.query("select intent from coco.orders where state='paid' and stripe_fee is null and channel='stripe' and paid between now()-interval '1 day' and now()-interval '1 minute' order by paid desc limit 5")
     for(const o of fees)try{await recordFee(o.intent)}catch{console.warn('COCO: fee unavailable')}
   }
-  return {begin,resume,cancel,webhook,recover,refund}
+  return {begin,resume,cancel,webhook,recover,refund,confirmTest}
 }

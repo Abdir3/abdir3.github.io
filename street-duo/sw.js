@@ -1,5 +1,5 @@
 // Static GETs only. Never persist API requests, OAuth returns or Stripe data.
-const cacheName='coco-public-20261217-basket-1'
+const cacheName='coco-public-20261217-stripe-test-1'
 const root=new URL('./',self.location)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)

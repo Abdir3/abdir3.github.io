@@ -573,6 +573,11 @@ async function doubleTouch({p,mock,backend}){
  await p.waitForSelector('#buildmeal .paybtn')
  const box=await p.locator('#buildmeal .paybtn').boundingBox()
  const x=Math.round(box.x+box.width/2),y=Math.round(box.y+box.height/2)
+ // Reproduce an input queued behind a long task without actually blocking
+ // the browser. Dispatch and target selection are still real touchscreen taps.
+ await p.evaluate(()=>window.addEventListener('click',e=>{
+   Object.defineProperty(e,'timeStamp',{value:e.timeStamp-1050})
+ },{capture:true,once:true}))
  await p.touchscreen.tap(x,y)
  await p.touchscreen.tap(x,y)
  await p.waitForSelector('.reviewfooter [data-do=confirmDemo]')

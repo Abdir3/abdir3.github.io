@@ -155,7 +155,7 @@ function home(){
  }
 }
 
-const readyToSell=id=>!service.cached&&online&&navigator.onLine&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>p.verified&&!p.sold)
+const readyToSell=id=>!service.cached&&online&&navigator.onLine&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>(p.verified||service.siteTest)&&!p.sold)
 const previewMenu=id=>(!service.open||service.open.includes(id))&&(service.demo||loopback&&!service.online)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold)
 const canBrowse=id=>readyToSell(id)||previewMenu(id)||!!(service.cached&&service.selling?.includes(id)&&!config.pause.includes(id)&&dishesFor(id).some(p=>!p.sold))
 function condition(id){
@@ -166,6 +166,7 @@ function condition(id){
  if(items.every(p=>p.sold))return sold()
  if(service.cached&&canBrowse(id))return t('Lagret meny','Saved menu','منوی ذخیره‌شده')
  if(service.demoOrders&&previewMenu(id))return demoLabel()
+ if(service.siteTest&&readyToSell(id))return testLabel()
  if(!readyToSell(id))return previewMenu(id)?t('Demomeny · bestilling stengt','Demo menu · ordering closed','منوی نمایشی · سفارش بسته است'):t('Stengt','Closed','بسته')
  return t('Åpent','Open','باز')+' · '+(v.eta||config.eta)+' '+t('min','min','دقیقه')
 }
@@ -242,14 +243,14 @@ const blocked=i=>{
  return !p||p.sold||p.hidden||!listed(i.truck)||p.truck!==i.truck||lineKey(p)!==i.version||
    i.omit.some(n=>!p.omit?.[n])||i.extras.some(n=>!p.extras?.[n])||calcUnit(p,i)!==i.unit
 }
-const maxQty=()=>service.demoOrders?99:999
-const maxLines=()=>service.demoOrders?50:500
+const maxQty=()=>service.demoOrders||service.siteTest?99:999
+const maxLines=()=>service.demoOrders||service.siteTest?50:500
 const orderItems=rows=>rows.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras}))
 function basketProblem(rows){
  if(rows.length>maxLines())return t('Maks '+maxLines()+' varelinjer per bestilling. Endre antall eller fjern en rett.','Up to '+maxLines()+' separate items per order. Adjust quantities or remove a dish.','در هر سفارش تا '+maxLines()+' ردیف مجاز است. تعداد را تغییر دهید یا یک غذا را حذف کنید.')
  if(rows.some(i=>i.qty>maxQty()))return t('Velg maks '+maxQty()+' per rett.','Choose up to '+maxQty()+' per dish.','حداکثر تعداد هر غذا '+maxQty()+' است.')
  const cents=rows.reduce((sum,i)=>sum+i.qty*i.unit*100,0)
- if(cents>99999999||service.demoOrders&&JSON.stringify({truck:rows[0]?.truck,cents,items:orderItems(rows)}).length>24000)
+ if(cents>99999999||(service.demoOrders||service.siteTest)&&JSON.stringify({truck:rows[0]?.truck,cents,items:orderItems(rows)}).length>24000)
    return t('Bestillingen er for stor. Reduser antallet eller fjern en rett.','Order too large. Reduce quantities or remove a dish.','سفارش خیلی بزرگ است. تعداد را کم کنید یا یک غذا را حذف کنید.')
  return ''
 }
@@ -320,7 +321,7 @@ function choices(p,i,full=false){
  return `<div class="options">
   ${group(t('Tilpass','Customize','سفارشی‌سازی'),omitted)}
   ${group(t('Ekstra','Extras','افزودنی‌ها'),extras)}
-  <label class="dishnote">${comments()}${service.demoOrders?`<small>${t('Ikke skriv personopplysninger.','Leave out personal information.','اطلاعات شخصی ننویسید.')}</small>`:''}<textarea rows="2" maxlength="220" name="note" placeholder="${t('Valgfritt','Optional','اختیاری')}">${esc(i?.note)}</textarea></label>
+  <label class="dishnote">${comments()}${service.demoOrders||service.siteTest?`<small>${t('Ikke skriv personopplysninger.','Leave out personal information.','اطلاعات شخصی ننویسید.')}</small>`:''}<textarea rows="2" maxlength="220" name="note" placeholder="${t('Valgfritt','Optional','اختیاری')}">${esc(i?.note)}</textarea></label>
  </div>`
 }
 function readChoices(form,p,n){
@@ -522,7 +523,7 @@ function patchCounts(root){
  root.querySelector('.basket-warning').textContent=''
  return true
 }
-const canCheckout=id=>readyToSell(id)&&cart.every(i=>i.truck===id&&!blocked(i)&&itemBy(i.id)?.verified)
+const canCheckout=id=>readyToSell(id)&&cart.every(i=>i.truck===id&&!blocked(i)&&(itemBy(i.id)?.verified||service.siteTest))
 const demoLabel=()=>t('Demomeny','Demo menu','منوی نمایشی')
 function cartView(){
  if(!canEditBasket())return
@@ -604,6 +605,8 @@ function phoneData(f){
  if(f.id!=='guest'&&!f.elements.sms?.checked)return {}
  let phone=f.elements.phone.value.replace(/[۰-۹٠-٩]/g,d=>String(d.charCodeAt(0)&15))
    .replace(/[-\s().\u200e\u200f]/g,'').replace(/^00/,'+')
+ // iOS and Android may paste the complete number after the default prefix.
+ phone=phone.replace(/^\+47(?=\+47[49]\d{7}$)/,'')
  if(/^\d{8}$/.test(phone))phone='+47'+phone
  if(!/^\+[1-9]\d{6,14}$/.test(phone)||phone.startsWith('+47')&&!/^\+47[49]\d{7}$/.test(phone))throw problem(t('Sjekk mobilnummeret og landskoden.','Check your mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.'))
  return {phone,consent:!!f.elements.sms?.checked}
@@ -613,6 +616,10 @@ function phoneToggle(f){
 }
 function paymentError(e){
  if(e.friendly)return e.friendly
+ if(e.message==='sms_unavailable')return t('Test-SMS er begrenset til godkjente numre. Fjern avhukingen for å følge bestillingen på nett.','Test texts are limited to approved numbers. Uncheck SMS to track your order online.','پیامک آزمایشی فقط برای شماره‌های مجاز است. برای پیگیری آنلاین تیک پیامک را بردارید.')
+ if(e.message==='sms_limit')return t('Grensen for test-SMS er nådd. Prøv senere eller fjern avhukingen for SMS.','Test text limit reached. Try later or uncheck SMS.','به سقف پیامک آزمایشی رسیدید. بعداً امتحان کنید یا تیک پیامک را بردارید.')
+ if(e.message==='limit')return t('For mange forsøk. Vent litt og prøv igjen.','Too many attempts. Wait a little and try again.','دفعات تلاش زیاد است. کمی صبر کنید و دوباره امتحان کنید.')
+ if(e.message==='mode')return t('Kassen er endret. Last siden på nytt.','Checkout has changed. Reload this page.','صفحه پرداخت تغییر کرده است. صفحه را دوباره بارگیری کنید.')
  if(site.sandbox&&e.message==='selection')return testOrderCopy()
  if(site.sandbox&&e.message==='used')return t('Testordren er allerede registrert.','The single test order is already on record.','سفارش آزمایشی قبلاً ثبت شده است.')
  if(e.message==='phone')return t('Sjekk mobilnummeret og landskoden.','Check the mobile number and country code.','شماره همراه و کد کشور را بررسی کنید.')
@@ -633,6 +640,8 @@ function stripeSDK(){
    const script=document.createElement('script');script.src='https://js.stripe.com/v3/';script.onload=resolve;script.onerror=reject;document.head.append(script)
  })
 }
+const testLabel=()=>t('Testbestilling','Test order','سفارش آزمایشی')
+const testNotice=()=>t('Vi bruker et testkort fra Stripe. Ingen penger trekkes, og det lages ikke mat.','We use a Stripe test card. No money moves and no food will be made.','از کارت آزمایشی Stripe استفاده می‌کنیم. پولی برداشت و غذایی آماده نمی‌شود.')
 const demoName=()=>t('Demoordre','Demo order','سفارش نمایشی')
 const demoNotice=()=>t('Ingen betaling. Bestillingen vises på demokjøkkenet. Det lages ikke mat.','No payment. Your order goes to the demo kitchen. No food will be made.','پرداختی انجام نمی‌شود. سفارش به آشپزخانهٔ نمایشی می‌رود و غذایی تهیه نمی‌شود.')
 const reviewTotal=()=>t('Totalt','Total','جمع')
@@ -675,7 +684,7 @@ const recentTickets=saved=>{
      !(Date.parse(r.point.paid)>cutoff)||seen.has(r.token))return false
    seen.add(r.token)
    return true
- }).map(({token,num,demo,point})=>({token,num,demo:!!demo,point:{truck:point.truck,location:point.location,paid:point.paid}}))
+ }).map(({token,num,demo,siteTest,point})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true}:{}),point:{truck:point.truck,location:point.location,paid:point.paid}}))
 }
 function saveTicket(ticket){
  const next={...ticket}
@@ -761,8 +770,8 @@ async function checkoutView(update=''){
  }else app.innerHTML=top+`<section class="checkoutbox reviewpage">
  <h1 tabindex="-1">${pending&&!pending.demo?checkoutTitle():orderCopy()}</h1>
  <div class="cartsummary"><div class="reviewtruck">${ic('pin',22)}<div><bdi>${esc(label)}</bdi>
- ${demo?'':`<small>${esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</small>`}</div>
- ${demo?`<span class="demo-stamp">${demoName()}</span>`:''}</div>
+ ${demo||service.siteTest?'':`<small>${esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</small>`}</div>
+ ${demo||service.siteTest?`<span class="demo-stamp">${demo?demoName():testLabel()}</span>`:''}</div>
  ${pending?submittedLines(pending):`<div class="review-items">${cartRows(true)}</div>`}
  <p class="basket-warning" role="alert">${issue}</p>
  <div class="row sumline" aria-live="polite"><b>${reviewTotal()}</b><b>${money(pending?pending.cents/100:total())}</b></div></div>
@@ -815,15 +824,21 @@ async function checkoutView(update=''){
  if(!currentReview())return
  if(bag!==JSON.stringify(cart)||bag!==JSON.stringify(savedBasket()))return syncGuest()
  $('.cartsummary .sumline b:last-child').textContent=money(quote.cents/100)
- $('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
+ if(Number.isInteger(quote.vatCents))$('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
+ const smsCopy=service.siteTest?t('Send meg to ekte SMS fra Coco Food, ved bekreftelse og når ordren er klar.','Send me two real Coco Food texts, on confirmation and when ready.','دو پیامک واقعی از کوکو فود، هنگام تأیید و آماده شدن سفارش برایم بفرستید.'):
+   t('Send meg to SMS fra Coco Food om bestillingen, ved betaling og når maten er klar.','Send me two Coco Food order texts, after payment and when ready.','دو پیامک از کوکو فود پس از پرداخت و هنگام آماده شدن غذا برایم بفرستید.')
  if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
  ${field(t('Mobilnummer','Mobile number','شماره همراه'),'phone','tel','+47 ',true,'autocomplete="tel" dir="ltr" inputmode="tel" maxlength="32" placeholder="+47 123 45 678"')}
- ${service.sms?`<label class="option"><input type="checkbox" name="sms" required>${t('Send meg to SMS fra Coco Food om bestillingen, ved betaling og når maten er klar.','Send me two Coco Food order texts, after payment and when ready.','دو پیامک از کوکو فود پس از پرداخت و هنگام آماده شدن غذا برایم بفرستید.')}</label>`:''}
+ ${service.sms?`<label class="option"><input type="checkbox" name="sms" ${service.siteTest?'aria-describedby="sms-scope"':'required'}>${smsCopy}</label>`:''}
+ ${service.siteTest?`<small id="sms-scope">${service.sms?t('Kun godkjente testnumre. Du kan også følge ordren her på siden.','Approved test numbers only. You can also track your order here.','فقط برای شماره‌های مجاز آزمایشی. پیگیری آنلاین نیز امکان‌پذیر است.'):t('Følg testordren på nett. SMS er av.','Track this test online. Texts are off.','سفارش آزمایشی را آنلاین پیگیری کنید. پیامک غیرفعال است.')}</small>
+ <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>`:''}
  ${privacyNotice()}
  <div role="alert" class="err"></div>
  <button class="paybtn wide">${t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')} ${ic('arrow')}</button>
  </form>`
  const f=$('#guest')
+ f.oninput=()=>{f.querySelector('.err').textContent=''}
+ if(service.siteTest)f.elements.phone.oninput=()=>{if(f.elements.sms)f.elements.sms.checked=false}
  f.removeAttribute('aria-busy')
  f.querySelector('.paybtn').disabled=false
  if(!previousForm&&guestDraft?.id===id){
@@ -842,8 +857,8 @@ async function checkoutView(update=''){
   try{
     const name=f.elements.name.value.trim()
     if(!/\p{L}/u.test(name))throw Error('name')
-    const data={token:cart[0].attempt||uid(),...selection,...phoneData(f),name,lang}
-    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart)})){
+    const data={token:cart[0].attempt||uid(),...selection,...phoneData(f),name,lang,...(service.siteTest?{siteTest:true}:{})}
+    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),...(service.siteTest?{siteTest:true,sms:data.consent}:{})})){
       pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
     }
     guestDraft=null;removedLine=null
@@ -852,7 +867,7 @@ async function checkoutView(update=''){
     const r=await rpc('checkout',data)
     if(active==='checkout'&&pending?.token===data.token)await renderPayment(r,data.token)
   }catch(e){
-    if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used'].includes(e.message))setPending(null)
+    if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used','sms_unavailable','sms_limit','limit','mode','size'].includes(e.message))setPending(null)
     if(!box.isConnected)return
     if(pending)pendingUI()
     else{
@@ -862,7 +877,9 @@ async function checkoutView(update=''){
         say(paymentError(e))
         return route(true)
       }
+      if(e.message==='mode')catalogUpdatedAt=0
       f.querySelector('.err').textContent=paymentError(e)
+      f.querySelector('.err').scrollIntoView({block:'nearest'})
     }
   }finally{btn.disabled=false;submitting=false}
  }
@@ -937,6 +954,39 @@ async function confirmDemoOrder(){
    }else demoRecheck(d.token)
  }finally{submitting=false}
 }
+function showTestCard(box,token){
+ const amount=money(pending.cents/100)
+ const requested=pending.sms
+ box.innerHTML=`<div class="test-payment"><div class="test-visa">
+    <div><strong dir="ltr">VISA</strong><bdi dir="ltr">•••• 4242</bdi></div>
+    <span>${t('Testkort fra Stripe','Stripe test card','کارت آزمایشی Stripe')}</span></div>
+   <p>${testNotice()}</p>
+   <small>${requested?t('To ekte SMS er valgt.','Two real texts requested.','دو پیامک واقعی درخواست شده است.'):t('Du følger bestillingen på nett.','Track your order here on the web.','سفارش را اینجا آنلاین پیگیری کنید.')}</small>
+   <div role="alert" class="err"></div>
+   <button class="paybtn wide" type="button" id="test-pay" disabled>${t('Testbetal','Test payment','پرداخت آزمایشی')} · <bdi>${amount}</bdi>${ic('arrow')}</button>
+   ${button('abandon',t('Endre bestillingen','Edit order','ویرایش سفارش'),'addmore')}</div>`
+ const btn=box.querySelector('#test-pay')
+ // Keep a second tap on the previous step from authorizing an order.
+ setTimeout(()=>{if(btn.isConnected)btn.disabled=false},450)
+ btn.scrollIntoView({block:'nearest'})
+ btn.onclick=async()=>{
+   if(submitting||pending?.token!==token||!btn.isConnected)return
+   if(get('pending',null)?.token!==token){queueGuestSync();return}
+   if(!navigator.onLine){
+     box.querySelector('.err').textContent=t('Frakoblet. Prøv igjen når du er på nett.','Offline. Reconnect and try again.','آفلاین هستید. پس از اتصال دوباره تلاش کنید.')
+     return
+   }
+   submitting=true
+   btn.disabled=true
+   pendingUI()
+   try{await renderPayment(await rpc('confirmTest',{token,siteTest:true}),token)}
+   catch{
+     // Never automatically submit the payment a second time. The status
+     // screen polls the same token, including after a lost response.
+     if(active==='checkout'&&pending?.token===token)pendingUI()
+   }finally{submitting=false}
+ }
+}
 function pendingUI(){
  lockReview()
  const box=$('#paymentbody')
@@ -955,7 +1005,7 @@ async function renderPayment(r,token){
  if(get('pending',null)?.token!==token){queueGuestSync();return}
  const box=$('#paymentbody')
  if(r.state==='paid'){
-   saveConfirmed(pending,{token})
+   saveConfirmed(pending,{token,...(pending.siteTest?{siteTest:true}:{})})
    return replaceGuestView('order')
  }
  if(r.state==='rejected'){
@@ -964,6 +1014,8 @@ async function renderPayment(r,token){
    setPending(null);say(t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'));return route()
  }
  lockReview()
+ if(r.testCard===true&&pending.siteTest&&service.siteTest)return showTestCard(box,token)
+ if(pending.siteTest||service.siteTest){pendingUI();return}
  if(!r.secret||!service.pk){pendingUI();return}
  await stripeSDK()
  if(!box.isConnected||pending?.token!==token)return
@@ -1008,7 +1060,7 @@ function showSavedPickup(){
  app.innerHTML=nav()+`<section class="orderpaper" id="pickup-gap" data-key="cached">
   ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
    <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b>${saved.point.truck===saved.point.location?'':`<p>${ic('pin',18)} ${esc(saved.point.location)}</p>`}</div>`:''}
-  <p class="pickup-help" role="status">${message} ${receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  <p class="pickup-help" role="status">${message} ${receipt.siteTest?testNotice():receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
   <div class="other-tickets"></div>
   ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
  </section>`
@@ -1063,7 +1115,7 @@ async function readTicket(){
    if(optOut)optOut.disabled=false
    return
  }
- receipt={token,num:o.pickup??o.num,demo:!!o.demo}
+ receipt={token,num:o.pickup??o.num,demo:!!o.demo,...(o.siteTest?{siteTest:true}:{})}
  if(o.status<3)receipt.point={truck:o.truckName,location:o.location,paid:o.created}
  // A receipt already being watched in a different tab must not overwrite
  // a newer purchase every time the older ticket changes status.
@@ -1072,16 +1124,17 @@ async function readTicket(){
  else if(!saved||saved.token===token||linked)saveTicket(receipt)
  else if(o.status>=3)forgetTicket(token)
  const ready=o.status===2
- const pickupNote=o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
+ const pickupNote=o.siteTest?testNotice():o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
- <div class="tickethead" role="status">${site.sandbox?'<span class="demo-stamp">STRIPE TEST</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
+ <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">STRIPE TEST</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
- ${!o.demo&&o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
+ ${!o.demo&&!o.siteTest&&o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
  ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
  <div class="other-tickets"></div>
+ ${o.siteTest&&!o.smsOptIn&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('SMS er av. Du kan følge bestillingen her.','Texts are off. Track your order here.','پیامک غیرفعال است. سفارش را اینجا پیگیری کنید.')}</span></p>`:''}
  ${!o.demo&&o.smsOptIn&&o.status<4?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
- <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${o.demo?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
+ <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${o.demo||o.siteTest?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
  ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
@@ -1131,7 +1184,11 @@ document.addEventListener('click',e=>{
  // WebKit sometimes reports the synthesized touch click as a mouse.
  const touch=lastPointerType==='touch'||e.pointerType==='touch'
  const repeat=touch?previous?.touch:e.detail>1
- if(previous&&repeat&&!previous.button.isConnected&&e.timeStamp-previous.at<540&&
+ // On a busy phone either tap can wait for the main thread. Guard both
+ // closely spaced physical taps and taps dispatched just as the UI changes.
+ const now=performance.now()
+ if(previous&&repeat&&!previous.button.deref()?.isConnected&&
+    (e.timeStamp-previous.at<540||now-previous.handled<540)&&
     Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<46){
    e.preventDefault()
    e.stopImmediatePropagation()
@@ -1140,9 +1197,9 @@ document.addEventListener('click',e=>{
  orderTap=null
  const button=e.target.closest('button,a')
  if(!button||!button.matches('.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
- const tap={button,touch,x:e.clientX,y:e.clientY,at:e.timeStamp}
- orderTap=tap
- setTimeout(()=>{if(orderTap===tap)orderTap=null},600)
+ // A wall timer can expire ahead of an already queued second tap. Retain
+ // just the timestamps and a weak reference, never a detached contact form.
+ orderTap={button:new WeakRef(button),touch,x:e.clientX,y:e.clientY,at:e.timeStamp,handled:now}
 },true)
 const storeActions={
  keeptruck:()=>{close();if(cart.length)go('menu-'+cart[0].truck)},

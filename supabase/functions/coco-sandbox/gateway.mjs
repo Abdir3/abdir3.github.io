@@ -1,4 +1,7 @@
+import {settings,digest} from '../coco/test-settings.mjs'
+export {settings,digest}
 import {handler} from '../coco/http.mjs'
+import {siteTest} from '../coco/site-test.mjs'
 import {initial,uuid} from '../coco/catalog.mjs'
 import {mobileNumber} from '../coco/service.mjs'
 
@@ -10,12 +13,6 @@ const path='/coco-sandbox'
 const allowed=new Set(['catalog','checkout','quote','resume','cancel','queue','move','board','track','noSMS','membership','sandboxStatus','sandboxCheck','sandboxMessages'])
 const supported=new Set(['payment_intent.amount_capturable_updated','payment_intent.succeeded',
  'payment_intent.canceled','payment_intent.payment_failed','charge.updated'])
-const encoder=new TextEncoder()
-export async function digest(value){
- const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value)))
- return Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('')
-}
-
 // Every shared statement is server-owned and parameterized. Do not substitute
 // request values or use search_path, which cannot redirect a qualified name.
 export function sandboxDatabase(db){
@@ -53,36 +50,6 @@ function intended(p){
    i?.id==='pollo'&&i.qty===2&&i.omit?.length===1&&i.omit[0]===0&&i.extras?.length===1&&i.extras[0]===0
 }
 
-export function settings(raw,clock=Date.now){
- // Never import ordinary Stripe or Twilio settings into this function.
- const names=['STRIPE_ACCOUNT','STRIPE_PUBLISHABLE_KEY','STRIPE_SECRET_KEY','STRIPE_WEBHOOK_SECRET',
-  'TWILIO_ACCOUNT_SID','TWILIO_MESSAGING_SERVICE_SID','TWILIO_KEY','TWILIO_SECRET','TWILIO_AUTH_TOKEN']
- const env=Object.fromEntries(names.map(k=>[k,raw['COCO_TEST_'+k]||'']))
- const contact=raw.COCO_TEST_RECIPIENT_SHA256||''
- const checks={
-   STRIPE_ACCOUNT:/^acct_[a-zA-Z0-9]+$/.test(env.STRIPE_ACCOUNT),
-   STRIPE_PUBLISHABLE_KEY:/^pk_test_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY),
-   STRIPE_SECRET_KEY:/^(?:sk|rk)_test_[a-zA-Z0-9]+$/.test(env.STRIPE_SECRET_KEY),
-   STRIPE_WEBHOOK_SECRET:/^whsec_[a-zA-Z0-9]+$/.test(env.STRIPE_WEBHOOK_SECRET),
-   RECIPIENT_SHA256:/^[0-9a-f]{64}$/.test(contact),
-   TWILIO_ACCOUNT_SID:/^AC[0-9a-f]{32}$/i.test(env.TWILIO_ACCOUNT_SID),
-   TWILIO_MESSAGING_SERVICE_SID:/^MG[0-9a-f]{32}$/i.test(env.TWILIO_MESSAGING_SERVICE_SID),
-   TWILIO_KEY:/^SK[0-9a-f]{32}$/i.test(env.TWILIO_KEY),
-   TWILIO_SECRET:/^\S{12,}$/.test(env.TWILIO_SECRET),
-   TWILIO_AUTH_TOKEN:/^\S{12,}$/.test(env.TWILIO_AUTH_TOKEN)
- }
- const missing=Object.keys(checks).filter(key=>!checks[key])
- const stripeOK=!missing.some(key=>key.startsWith('STRIPE_'))
- const smsOK=!missing.some(key=>!key.startsWith('STRIPE_'))
- const project=raw.SUPABASE_URL
- const end=Date.parse(raw.COCO_TEST_WINDOW_UNTIL||'')
- const open=()=>stripeOK&&smsOK&&clock()<end&&end-clock()<=3600_000
- Object.assign(env,{SITE_ORIGIN:origin,OWNER_EMAIL:raw.OWNER_EMAIL,GOOGLE_ENABLED:raw.GOOGLE_ENABLED,
-  SUPABASE_URL:project,SUPABASE_ANON_KEY:raw.SUPABASE_ANON_KEY,COCO_PUBLISHABLE_KEY:raw.COCO_PUBLISHABLE_KEY,
-  TWILIO_CALLBACK:project+'/functions/v1/coco-sandbox/twilio',SMS_SUPPORT:'Coco Food',
-  BROWSE_DRAFT_MENU:'false',DEMO_ORDERS_ENABLED:'false',SMS_ENABLED:String(smsOK),PAYMENTS_ENABLED:String(open())})
- return {stripeOK,smsOK,env,contact,open,missing:missing.map(key=>'COCO_TEST_'+key)}
-}
 // Explicit owner action only. These are read operations, independent of
 // the checkout and SMS transports. No provider identifiers leave the server.
 async function checkConnections({stripe,env,smsOK,read}){
@@ -164,6 +131,7 @@ export async function sandbox({raw,db:source,makeStripe,send=fetch,read=fetch,id
  }
  const api=await handler({env,db,stripe,identity,defer,clock,send:sendOne,allowTestTransport:true,
     testProfile:{home,menu:fixture(),isolated:true,open,formatMessage}})
+ let shop
  const proxy=(req,action,p,bearer)=>{
    const headers=new Headers({'content-type':'application/json','origin':origin})
    if(bearer)headers.set('authorization',bearer)
@@ -183,6 +151,16 @@ export async function sandbox({raw,db:source,makeStripe,send=fetch,read=fetch,id
      if(e.livemode!==false||e.data?.object?.livemode!==false)return response('mode',403)
      if(e.account&&e.account!==env.STRIPE_ACCOUNT)return response('account',403)
      if(!supported.has(e.type))return response({ignored:true})
+     // Only dispatch a verified event by its server-linked PaymentIntent.
+     // No browser parameter or untrusted metadata chooses an order database.
+     if(raw.COCO_SITE_TEST==='enabled'){
+       const object=e.data.object
+       const intent=e.type==='charge.updated'?object.payment_intent:object.id
+       if(typeof intent==='string'&&(await source.query('select 1 from coco_site_test.orders where intent=$1',[intent])).length){
+         shop??=siteTest({raw,db:source,makeStripe,send,identity,defer,clock})
+         try{return await (await shop).respond(req)}catch(err){shop=undefined;throw err}
+       }
+     }
      return api.respond(req)
    }
    if(route===path+'/twilio'){

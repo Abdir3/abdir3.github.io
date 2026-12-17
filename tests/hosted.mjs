@@ -12,16 +12,23 @@ const project=sales?process.env.PUBLIC_SUPABASE_URL:'https://lkqjzsjpmlqiunhvhgt
 assert.match(project,/^https:\/\/[a-z0-9]+\.supabase\.co$/)
 const api=project+'/functions/v1/coco'
 const preview=process.argv.includes('--preview')
+const trial=process.argv.includes('--site-test')
 const stamp=Date.now()
 const dir='.coco/hosted/'
 await mkdir(dir,{recursive:true})
 const allowedActions=['catalog','client','board']
+if(trial)allowedActions.push('quote')
 const catalog=await fetch(api,{method:'POST',headers:{Origin:new URL(url).origin,'Content-Type':'application/json'},body:JSON.stringify({action:'catalog',p:{}})})
 assert.equal(catalog.status,200)
 assert.equal(catalog.headers.get('access-control-allow-origin'),new URL(url).origin)
 const data=await catalog.json()
 assert.equal(!!data.role,false)
 if(sales)assert.equal(data.salesSite,url)
+if(trial){
+ assert.ok(data.siteTest&&data.online&&data.sms&&!data.demo&&!data.demoOrders&&!data.pk)
+ assert.equal(data.salesSite,url)
+ assert.ok(data.selling.includes('taco')&&data.selling.includes('crepe'))
+}
 if(process.argv.includes('--demo')){
  assert.ok(data.demo&&!data.online&&!data.sms)
  assert.deepEqual(data.selling,[])
@@ -79,6 +86,29 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
   await snap('home')
   assert.ok(media.every(f=>f==='assets/rhythm-tall.mp4'))
   await p.click('.maincta');await p.waitForSelector('.markettruck')
+  if(trial){
+   for(const truck of data.selling){
+     await visit('menu-'+truck)
+     await p.waitForSelector('.buyline:enabled')
+     const count=await p.locator('.buyline:enabled').count()
+     for(let i=0;i<count;i++){
+       await p.locator('.buyline:enabled').nth(i).click()
+       await p.waitForSelector('#buildmeal')
+       await p.click('#buildmeal .paybtn')
+       await p.waitForSelector('#guest .paybtn:enabled')
+       assert.equal(await p.locator('[data-do=confirmDemo],#card,#stripeform').count(),0)
+       assert.equal(await p.inputValue('#guest [name=phone]'),'+47 ')
+       assert.ok(await p.locator('#guest [name=phone]').evaluate(el=>el.required))
+       assert.equal(await p.isChecked('#guest [name=sms]'),false)
+       assert.match(await p.innerText('.test-note'),/Stripe/)
+       if(i===0)await snap('test-'+truck)
+       await p.evaluate(()=>localStorage.removeItem('coco.cart'))
+       await visit('menu-'+truck)
+       await p.waitForSelector('.buyline:enabled')
+     }
+     console.log('PASS',name,truck,count,'live quotes, required mobile and real SMS opt-in. No checkout submitted.')
+   }
+  }
   if(process.argv.includes('--demo')){
    const choice=p.locator('.markettruck').filter({hasText:/Demomeny/}).first()
    await choice.click()

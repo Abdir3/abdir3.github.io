@@ -9,7 +9,7 @@ export function messages({db,env,send=fetch,home,formatTest}){
   const statusURL=id=>url+'?job='+id
   async function deliver(o){
     const truck=o.snapshot.truckName.replace(/[\r\n]+/g,' ')
-    const text=formatTest?formatTest(o.kind,code(o),o.token):o.kind==='receipt'
+    const text=formatTest?formatTest(o.kind,code(o),o.token,o.snapshot):o.kind==='receipt'
       ?'Takk! Bestilling '+code(o)+' hos '+truck+' er mottatt. Du får SMS når den er klar. Status: '+home+'#receipt-'+o.token
       :code(o)+' er klar for henting hos '+truck+'! '+o.snapshot.location.replace(/[\r\n]+/g,' ')
     let state='unknown',sid=null,reason='no_response',delay=0

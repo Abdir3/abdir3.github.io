@@ -64,7 +64,7 @@ async function checkOrdering(id){
  }
  const change='truckEdit:'+v.id
  const count=available.length+' / '+menu.length
- const orders=t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
+ const orders=service.siteTest?testLabel()+' · Stripe Sandbox':t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
  const closed=t('Nettbestilling er stengt','Online ordering is closed','سفارش آنلاین بسته است')
  modal(`<h3>${salesCheckLabel()}</h3>
   <div id="opening-list">
@@ -75,7 +75,7 @@ async function checkOrdering(id){
   ${check('menu',available.length>0,t('Meny','Menu','منو'),!menu.length?t('Legg til en rett','Add a dish','یک غذا اضافه کنید'):!verified.length?t('Kontroller pris, mva. og allergener','Review prices, VAT and allergens','قیمت، مالیات و مواد حساسیت‌زا را بررسی کنید'):!available.length?sold():count+' '+t('kan selges','available for sale','قابل فروش'),'checkMenu:'+v.id)}
   ${check('kitchen',connected,orderMode(),connected?t('Kjøkkenet er tilkoblet','Kitchen connected','آشپزخانه متصل است'):t('Åpne på kjøkkenskjermen','Open on the kitchen screen','روی نمایشگر آشپزخانه باز کنید'),'focus:'+v.id)}
   ${check('address',!!service.salesSite&&service.salesSite===site.publicUrl,t('Nettadresse','Shop address','نشانی فروشگاه'),service.salesSite===site.publicUrl&&service.salesSite?service.salesSite:t('Demo · velg nettadresse for betaling før du trykker skilt.','Demo · confirm the checkout address before printing signs.','نسخهٔ نمایشی · پیش از چاپ، نشانی پرداخت را تأیید کنید.'))}
- ${check('stripe',service.online,'Stripe',service.online?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
+ ${check('stripe',service.online,'Stripe',service.siteTest&&service.online?testNotice():service.online?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
   <div class="opening-foot"><small>${service.sms?t('SMS er konfigurert','SMS configured','پیامک تنظیم شده است'):t('SMS er av · kunden kan følge ordren på nett.','SMS is off · customers can track online.','پیامک خاموش است. مشتری می‌تواند سفارش را آنلاین پیگیری کند.')}</small>
    ${button('salesCheck:'+v.id,t('Oppdater','Refresh','تازه‌سازی'),'pill')}</div>
   </div>`,'sheetbody opening-sheet')
@@ -106,7 +106,7 @@ function shiftFleet(){
     const event=todaysStop(v),place=event?.location||v.location
     const enabled=!!dishesFor(v.id).some(d=>!d.sold)&&!config.pause.includes(v.id)&&(!service.open||service.open.includes(v.id))
     const accepting=enabled&&service.selling?.includes(v.id)&&online
-    const status=!enabled?t('Stengt','Closed','بسته'):accepting?t('Åpent','Open','باز'):service.demo?t('Demo','Demo','نمایشی'):t('Nett stengt','Online closed','سفارش بسته')
+    const status=!enabled?t('Stengt','Closed','بسته'):accepting&&service.siteTest?testLabel():accepting?t('Åpent','Open','باز'):service.demo?t('Demo','Demo','نمایشی'):t('Nett stengt','Online closed','سفارش بسته')
     const name=event?.title||event?.event
     return button('truckEdit:'+v.id,`<span class="where-van" style="--paint:${currentPaint(v.id)}">${miniature(v.id)}</span>
      <span class="where-place"><bdi>${esc(v.name)}</bdi><small title="${esc(place)}">${esc([name,place].filter(Boolean).join(' · ')||t('Velg hentested','Set pickup point','محل تحویل را انتخاب کنید'))}</small></span>
@@ -135,7 +135,7 @@ const statsOK=s=>Array.isArray(s?.totals)&&s.totals.every(r=>['day','week','mont
  ['net','refunded','gross','orders'].every(k=>salesValid(r[k]))&&r.net+r.refunded===r.gross)
 const salesUnavailable=()=>t('Salgstall utilgjengelige','Sales unavailable','آمار فروش در دسترس نیست')
 function shiftSummary(){
- const s=desk.stats,ready=statsOK(s),current=service.demoOrders?s?.demoQueue:s,count=current?.active,requests=s?.requests
+ const s=desk.stats,ready=statsOK(s),current=service.siteTest?s?.testQueue:service.demoOrders?s?.demoQueue:s,count=current?.active,requests=s?.requests
  const rows=ready?s.totals.filter(r=>r.span==='day'):[]
  const later=salesValid(current?.late)&&current.late>0
  const sales=ready?shiftMoney(sumSales(rows,'net')):'—'
@@ -143,7 +143,7 @@ function shiftSummary(){
    ${button('seeSales',`<span>${t('Salg i dag','Sales today','فروش امروز')}${ic('revenue',18)}</span>
     <strong class="${sales.length>12?'wide':''}"><bdi>${sales}</bdi></strong>
     <small>${ready?salesCount(sumSales(rows,'orders')):salesUnavailable()}${ic('down',14)}</small>`,'today-sales')}
-   ${button('mode',`<span>${service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
+   ${button('mode',`<span>${service.siteTest?t('Testkø','Test queue','صف آزمایشی'):service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
     <strong>${salesValid(count)?shiftNumber(count):'—'}</strong>
     <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(current.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
  </div>${window.pickupSummary?.()||''}${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`
