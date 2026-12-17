@@ -47,6 +47,7 @@ const nordic=(()=>{
       </div>
       <div class="sky-scopes" aria-label="${countryName('')}" role="group">
        ${both.map(k=>button('mapCountry:'+k,flag(k)+countryName(k),'sky-scope','aria-pressed="'+(atlasCountry===k)+'"')).join('')}
+       ${hasReports()?button('grok','<i aria-hidden="true"></i><bdi>Grok</bdi>','sky-reports','aria-label="'+reportWords().title+'" title="'+reportMode()+'"'):''}
       </div>
     </div>
     <div class="sky-switch">
@@ -62,7 +63,7 @@ const nordic=(()=>{
      <div class="sky-events"></div>
     </aside>
     <div class="sky-credits">
-      <div>${langSelect()}${command('grok','fileIn',imported,'sky-grok')}</div>
+      <div>${langSelect()}${hasReports()?'':command('grok','fileIn',imported,'sky-grok')}</div>
       <div dir="ltr">
        <a href="assets/nord-sources.txt" target="_blank" rel="noopener">NOAA · Natural Earth</a>
        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
@@ -102,6 +103,7 @@ const nordic=(()=>{
    return ''
  }
  function countryOf(d){
+   if(both.includes(d.country))return d.country
    if(!earth)return ''
    if(!countries.has(d)){
      const region=d.region?.toLowerCase()?.replace(/ län$/,'')?.trim()
@@ -161,12 +163,17 @@ const nordic=(()=>{
     </div>`
  }
  function dock(s){
+   const grok=$('.sky-reports')
+   if(grok){
+     grok.title=reportMode()
+     grok.classList.toggle('recent',reportMode()===reportWords().active)
+   }
    const list=cleanMarkets()
    s.rows=list.filter(r=>point(r.data)).sort(sortByDate)
    if(!s.rows.some(r=>r.id===s.id))s.id=''
    const r=s.rows.find(v=>v.id===s.id)
    const more=list.length-s.rows.length
-   $('.sky-count').textContent=status(s.rows.length)
+   $('.sky-count').textContent=more?shiftNumber(s.rows.length)+' / '+shiftNumber(list.length)+' '+t('på kartet','mapped','روی نقشه'):status(s.rows.length)
    $('.sky-filter').setAttribute('aria-pressed',hasFilters()?'true':'false')
    for(const b of $$('.sky-scope'))b.setAttribute('aria-pressed',String(b.dataset.do==='mapCountry:'+atlasCountry))
    const local=$('.sky-local')
@@ -178,9 +185,9 @@ const nordic=(()=>{
       scope?t('Ingen registrerte markeder i '+scope,'No saved markets in '+scope,'بازاری در '+scope+' ثبت نشده است'):
        t('Ingen markeder på kartet ennå','No mapped markets yet','هنوز بازاری روی نقشه نیست')
    const action=hasFilters()?button('clearFilter',t('Fjern filtre','Clear filters','پاک کردن فیلترها'),'sky-find'):button('grok',ic('fileIn',16)+t('Søk med Grok','Find with Grok','جست‌وجو با Grok'),'sky-find')
-   bar.innerHTML=r?selection(s,r):missing+(s.rows.length?
-    `<div class="sky-timeline">${s.rows.length>1?playButton(s):''}<div class="sky-track">${s.rows.map(card).join('')}</div></div>`:
-    `<div class="sky-empty">${!localArea||hasFilters()?'<span>'+esc(empty)+'</span>':''}${action}</div>`)
+   bar.innerHTML=r?selection(s,r):s.rows.length?
+    `<div class="sky-timeline">${s.rows.length>1?playButton(s):''}<div class="sky-track">${s.rows.map(card).join('')}${missing}</div></div>`:
+    missing||`<div class="sky-empty">${!localArea||hasFilters()?'<span>'+esc(empty)+'</span>':''}${action}</div>`
    s.root.classList.toggle('with-focus',!!r)
    s.root.classList.toggle('with-area',!!localArea&&!r)
    s.root.classList.toggle('is-playing',s.play)
@@ -635,6 +642,7 @@ const nordic=(()=>{
      s.extents['']=s.extents.NO.concat(s.extents.SE)
      dock(s)
      await connect(s,nordMaps.supportsGPU())
+     if(isCurrent(s)&&s.initialLead)visit(s,s.initialLead)
    }catch{retire(s)}
  }
  Object.assign(ops,{
@@ -652,5 +660,16 @@ const nordic=(()=>{
      m.to({center:localCenter(m.getCenter()),zoom:m.getZoom(),bearing:0,pitch:session.tilt?52:0},motion(650))
    }
  })
- return {view,active:isOpen,start,dispose,home,refresh,area,countryOf}
+ function update(){
+   if(!isOpen()||!session.extents)return
+   const track=$('.sky-track')?.scrollLeft
+   dock(session)
+   if(track&&$('.sky-track'))$('.sky-track').scrollLeft=track
+ }
+ function showLead(id){
+   if(!isOpen())return
+   if(!session.extents||!marketMap){session.initialLead=id;return}
+   dock(session);visit(session,id)
+ }
+ return {view,active:isOpen,start,dispose,home,refresh,area,countryOf,showLead,update}
 })()

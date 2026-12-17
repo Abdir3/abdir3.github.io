@@ -15,8 +15,9 @@ export const pair=()=>{
  const key=Buffer.from(publicKey.export({format:'jwk'}).x,'base64url').toString('base64')
  const post=(v,opts={})=>{
    const {timestamp=Math.floor(Date.now()/1000),raw=JSON.stringify(v),send=raw,type='application/json'}=opts
-   const signature=sign(null,Buffer.from('COCO-MARKETS-1\n'+timestamp+'\n'+raw),privateKey)
-   return new Request(origin,{method:'POST',headers:{'Content-Type':type,'X-Coco-Time':String(timestamp),'X-Coco-Signature':signature.toString('base64')},body:send})
+   const domain=opts.focus?'COCO-MARKET-REQUESTS-1':'COCO-MARKETS-1'
+   const signature=sign(null,Buffer.from(domain+'\n'+timestamp+'\n'+raw),privateKey)
+   return new Request(opts.queue?origin.replace('reports','requests'):origin,{method:'POST',headers:{'Content-Type':type,'X-Coco-Time':String(timestamp),'X-Coco-Signature':signature.toString('base64')},body:send})
  }
  return {key,post}
 }
@@ -73,7 +74,7 @@ test('Only signed, fresh research reaches staff. Replays, collisions, malformed 
  assert.equal(opened.digest,undefined)
  assert.deepEqual(await p.op('olderReports',{before:v.id}),[])
  await p.op('staff',{email:'taco@example.invalid',role:'kitchen',truck:'taco'})
- for(const action of ['marketFeed','marketReport','olderReports','desk']){
+ for(const action of ['marketFeed','marketReport','olderReports','requestResearch','cancelResearch','desk']){
    await assert.rejects(p.command(action,{id:v.id,before:v.id}),/denied/)
    await assert.rejects(p.command(action,{id:v.id,before:v.id},'taco'),/denied/)
  }
@@ -103,7 +104,7 @@ test('Matching official deadlines retain reviewed evidence and a change always n
    assert.equal(desk.leads.length,future.length)
    return desk.leads
  }
- const leads=await upload(future)
+ const leads=await upload(future.map(r=>r.name.startsWith('Tons of Rock')?{...r,name:r.name+' – Mat og handel'}:r))
  const v=future.find(l=>l.verified)
  if(v){
    const find=list=>list.find(r=>r.data.title===v.name).data
@@ -111,4 +112,38 @@ test('Matching official deadlines retain reviewed evidence and a change always n
    assert.equal(find(leads).evidence,v.evidence)
    assert.equal(find(await upload([{...v,deadline:null}])).verified,false)
  }
+})
+
+test('An operator can queue only directory areas. A separate signed read returns no staff data. Only a completed report consumes the request.',async t=>{
+ const {key,post}=pair()
+ const readPlaces=async country=>({country,version:1,places:[['Oslo','0301',59.91,10.75]],regions:{'03':'Oslo'},towns:{'0301':'Oslo'}})
+ const p=await providers({env:{COCO_MARKET_REPORT_KEY:key},readPlaces})
+ t.after(p.close)
+ const area={country:'NO',place:'Oslo',lat:59.91,lng:10.75,rank:0,radiusKm:50,profile:'never send',email:'never send',region:'ignore'}
+ for(const invalid of [{place:'different'},{country:'DK'},{rank:8},{lat:0},{radiusKm:987}])
+   await assert.rejects(p.op('requestResearch',{...area,...invalid}),/directoryChanged|marketPoint/)
+ const queued=await Promise.all([p.op('requestResearch',area),p.op('requestResearch',area)])
+ assert.deepEqual(queued[0],queued[1])
+ const [{id}]=queued[0]
+ const noAccess=await p.respond(post({},{queue:true}))
+ assert.equal(noAccess.status,401)
+ assert.equal((await p.respond(post({},{focus:true}))).status,401)
+ assert.equal((await p.respond(post({action:'desk'},{focus:true,queue:true}))).status,400)
+ const get=async()=>await (await p.respond(post({},{focus:true,queue:true}))).json()
+ assert.deepEqual(await get(),{requests:[{country:'NO',place:'Oslo',lat:59.91,lng:10.75,municipality:'Oslo',region:'Oslo',id,radiusKm:50}]})
+ assert.deepEqual((await p.op('marketFeed')).requests,queued[0])
+ assert.deepEqual(await p.op('marketFeed',{pending:id}),{unchanged:true})
+ await p.respond(post({...report([{}]),requestIds:[id]}))
+ assert.equal((await get()).requests.length,1)
+ const batch={...report([]),requestIds:[id]}
+ const receipt=await (await p.respond(post(batch))).json()
+ assert.equal(receipt.areas.length,1)
+ assert.deepEqual(await get(),{requests:[]})
+ assert.deepEqual((await p.op('marketReport',{id:batch.id})).receipt.areas,receipt.areas)
+ assert.deepEqual((await (await p.respond(post(batch))).json()).areas,receipt.areas)
+ const [removed]=await p.op('requestResearch',area)
+ await p.op('cancelResearch',{id:removed.id})
+ const old=await p.respond(post({...report([]),requestIds:[removed.id]}))
+ assert.deepEqual((await old.json()).areas,[])
+ assert.deepEqual(await get(),{requests:[]})
 })

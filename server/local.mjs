@@ -26,7 +26,9 @@ if(!google){
   await writeFile(path.join(dir,'COCO Management.url'),'[InternetShortcut]\r\nURL='+origin+'/#operator-'+local+'\r\n',{mode:0o600})
   identity=async token=>token===local?'operator@localhost.invalid':null
 }
-const {respond,work}=await handler({env:profile?.env??{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid',BROWSE_DRAFT_MENU:'true',DEMO_ORDERS_ENABLED:process.env.COCO_DEMO_ORDERS==='true'?'true':'false'},
+const {respond,work}=await handler({env:profile?.env??{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid',BROWSE_DRAFT_MENU:'true',
+  COCO_MARKET_REPORT_KEY:process.env.COCO_LOCAL_REPORT_KEY,DEMO_ORDERS_ENABLED:process.env.COCO_DEMO_ORDERS==='true'?'true':'false'},
+  readPlaces:async country=>JSON.parse(await readFile(path.join(base,'assets','places-'+country.toLowerCase()+'.json'),'utf8')),
   db:{query:wrap(db),tx:f=>db.transaction(q=>f(wrap(q)))},identity})
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.jpg':'image/jpeg','.mp4':'video/mp4'}
 const server=http.createServer(async(req,res)=>{
@@ -38,7 +40,7 @@ const server=http.createServer(async(req,res)=>{
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}).end(html)
       return
     }
-    if(u.pathname==='/api'){
+    if(u.pathname==='/api'||u.pathname==='/api/market-reports'||u.pathname==='/api/market-requests'){
       let size=0;const chunks=[]
       for await(const c of req){size+=c.length;if(size>6200000){res.writeHead(413).end();return}chunks.push(c)}
       const r=await respond(new Request(u,{method:req.method,headers:req.headers,body:req.method==='POST'?Buffer.concat(chunks):undefined}))

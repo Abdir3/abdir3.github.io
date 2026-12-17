@@ -22,6 +22,18 @@ function link(s,required=false,mail=false){
  return u.href
 }
 export const locator=d=>d.source.replace(/[#?].*$/,'').replace(/\/$/,'')+'|'+(d.date||'').slice(0,4)+'|'+d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').trim()
+const eventName=d=>d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').replace(/['’]/g,'').replace(/\s+/g,' ').trim()
+// Some organizer pages append a department to the event title, e.g.
+// "Tons of Rock 2027 – Mat og handel". Keep the date and venue in the match
+// so separate tour stops on one organizer site remain separate.
+export function sameEvent(a,b){
+ if(!a.date||a.date!==b.date||a.country&&b.country&&a.country!==b.country)return false
+ const x=eventName(a),y=eventName(b),page=d=>d.source?.replace(/[#?].*$/,'').replace(/\/$/,'')
+ const venue=a.location.toLowerCase()===b.location.toLowerCase()||a.lat!=null&&b.lat!=null&&
+   Math.abs(a.lat-b.lat)<.025&&Math.abs(a.lng-b.lng)<.04
+ const base=s=>s.split(/\s+[–—-]\s+/)[0]
+ return venue&&(x===y||page(a)&&page(a)===page(b)&&base(x)===base(y))
+}
 export function normalizeMarket(v,mode='import'){
  ok(v&&!Array.isArray(v)&&typeof v==='object','marketFields')
  const title=text(v.title??v.name,125,true),location=text(v.location??v.place,200,true)
@@ -124,12 +136,13 @@ export function markets({db,env,store,request=fetch}){
  const company=async q=>(await q("select data from coco.records where kind='profile' order by changed desc limit 1"))[0]?.data||{}
  async function leads(records){
    const saved=records.filter(r=>r.kind==='market')
-   const used=new Set(saved.filter(x=>x.data.source).map(x=>locator(x.data)))
    const today=osloDay()
    const rows=await db.query("select id,locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc,id limit 1500",[today])
    const all=new Map(initialLeads.map(row=>[locator(row.data),row]))
    for(const row of rows){
-     const key=row.locator,known=all.get(key)?.data
+     const reviewed=initialLeads.find(v=>sameEvent(v.data,row.data))
+     const key=reviewed?locator(reviewed.data):row.locator,known=all.get(key)?.data
+     if(known?.research)continue
      let data=row.data
      if(known){
        // A matching reviewed deadline keeps its evidence. A changed date must
@@ -144,10 +157,10 @@ export function markets({db,env,store,request=fetch}){
    const result=[]
    for(const [key,v] of all){
      if(v.data.end&&v.data.end<today)continue
-     const savedRow=saved.find(x=>x.id===v.id||x.data.source&&[key,locator(v.data)].includes(locator(x.data)))
+     const savedRow=saved.find(x=>x.id===v.id||x.data.source&&([key,locator(v.data)].includes(locator(x.data))||sameEvent(x.data,v.data)))
      if(savedRow){
        if(v.data.research)savedRow.research={...v.data.research,lead:v.id}
-     }else if(!used.has(key))result.push(v)
+     }else result.push(v)
    }
    return result
  }

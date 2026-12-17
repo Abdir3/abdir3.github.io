@@ -2,11 +2,11 @@ import {spawn} from 'node:child_process'
 import {mkdir,readFile} from 'node:fs/promises'
 import {chromium,webkit,devices} from 'playwright-core'
 import assert from 'node:assert/strict'
-export async function office(engineName,port,run){
+export async function office(engineName,port,run,{reportKey=''}={}){
  const engine=engineName==='webkit'?webkit:chromium
  const model=engine===webkit?'iPhone 13':'Pixel 7'
  const dir='.coco/office-'+port+'-'+Date.now(),out='.coco/office'
- const child=spawn(process.execPath,['server/local.mjs'],{env:{...process.env,COCO_DIR:dir,COCO_EPHEMERAL:'1',PORT:String(port)},stdio:['ignore','pipe','inherit']})
+ const child=spawn(process.execPath,['server/local.mjs'],{env:{...process.env,COCO_DIR:dir,COCO_LOCAL_REPORT_KEY:reportKey,COCO_EPHEMERAL:'1',PORT:String(port)},stdio:['ignore','pipe','inherit']})
  const local='http://127.0.0.1:'+port+'/'
  let b
  try{

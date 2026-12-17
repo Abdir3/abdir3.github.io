@@ -266,6 +266,7 @@ function redrawSales(summary=false){
  if(focus?.matches('.probe'))box.querySelector('.probe')?.focus({preventScroll:true})
 }
 async function refreshShift(){
+ if(section==='markets'&&typeof refreshReports==='function')return refreshReports()
  if(active!=='manage'||!role||!['overview','finance'].includes(section)||(sheet.open&&!$('#pickup-log'))||loadingShift||Date.now()-lastStats<4800)return
  loadingShift=true;lastStats=Date.now()
  const before=desk,run=viewKey,page=section

@@ -142,9 +142,9 @@ const townSearch=(()=>{
  function choose(i){
    const item=results[i]
    if(!item)return
-   const {name,lat,lng,kind,region,k,municipality}=item
+   const {name,lat,lng,kind,region,k,municipality,rank}=item
    close()
-   pickArea({name,lat,lng,kind,region,k,municipality,label:label(item),country:country(k)})
+   pickArea({name,lat,lng,kind,region,k,municipality,rank,label:label(item),country:country(k)})
  }
 
  function bind(){

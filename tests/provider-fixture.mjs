@@ -43,7 +43,7 @@ export async function providers(options={}){
   if(responses.length)return responses.shift()()
   return Response.json({sid:'SM'+messages.length})
  }
- const api=await handler({env,stripe,db,send,allowTestTransport:options.testTransport!==false,clock:options.clock,marketTransport:options.marketTransport||(()=>{throw Error('External services must be mocked')}),identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
+ const api=await handler({env,stripe,db,send,allowTestTransport:options.testTransport!==false,clock:options.clock,readPlaces:options.readPlaces,marketTransport:options.marketTransport||(()=>{throw Error('External services must be mocked')}),identity:async s=>s==='operator'?env.OWNER_EMAIL:['taco','crepe'].includes(s)?s+'@example.invalid':null})
  const call=(action,p={},staff=false,device='local')=>api.respond(new Request(origin+'/api',{method:'POST',
   headers:{'Content-Type':'application/json',Origin:origin,...(staff?{Authorization:'Bearer '+(staff===true?'operator':staff)}:{})},
   body:JSON.stringify({action,p})}),device)

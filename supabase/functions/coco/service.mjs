@@ -3,7 +3,7 @@ import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
-import {reportEnabled,recentReports,openReport} from './reports.mjs'
+import {reportEnabled,recentReports,openReport,pendingRequests,queueRequest,cancelRequest} from './reports.mjs'
 import {markets,marketActions} from './markets.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
 import {allocatePickup,receiptWithQueue,laneWindow} from './pickup.mjs'
@@ -22,7 +22,7 @@ export function ticket(o){
   return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:o.stage,...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
     created:stamp(o.paid),ready:stamp(o.ready),currency:'NOK',name:o.guest,channel:o.channel,refunded:o.refunded/100}
 }
-export function service({db,env,stripe,send,identity,marketTransport,clock=()=>Date.now(),testProfile}){
+export function service({db,env,stripe,send,identity,marketTransport,readPlaces,clock=()=>Date.now(),testProfile}){
   const one=async (sql,params=[])=>(await db.query(sql,params))[0]
   const get=async token=>{ok(uuid(token));return one('select * from coco.orders where token=$1',[token])}
   const owner=(env.OWNER_EMAIL||'').trim().toLowerCase()
@@ -250,13 +250,16 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
     if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)
     if(action==='marketReport')return openReport(db,p.id)
+    if(action==='requestResearch')return queueRequest(db,env,p,readPlaces)
+    if(action==='cancelResearch')return cancelRequest(db,p.id)
     if(action==='olderReports'){ok(uuid(p.before));return recentReports(db,p.before)}
     if(action==='marketFeed'){
       const [head]=await db.query('select id from coco.market_reports order by received desc,id desc limit 1')
-      if(!p.force&&(head?.id||null)===(p.since||null))return {unchanged:true}
+      const requests=await pendingRequests(db.query)
+      if(!p.force&&(head?.id||null)===(p.since||null)&&requests.map(r=>r.id).join(',')===(p.pending||''))return {unchanged:true}
       const reports=await recentReports(db)
       const records=await db.query("select * from coco.records where kind='market' order by changed desc")
-      return {records,leads:await research.leads(records),reports,connected:reportEnabled(env)}
+      return {records,leads:await research.leads(records),reports,requests,connected:reportEnabled(env)}
     }
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
@@ -339,7 +342,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       case 'desk':{
         const records=await db.query('select * from coco.records order by changed desc')
         const reports=await recentReports(db)
-        const extras={reports,leads:await research.leads(records),providers:{...research.capabilities,reports:reportEnabled(env)}}
+        const extras={reports,requests:await pendingRequests(db.query),leads:await research.leads(records),providers:{...research.capabilities,reports:reportEnabled(env)}}
         if(p.overview)return {...extras,records,sales:[],stats:await dashboard(),staffScopes:role==='owner',staff:[]}
         const sales=await finance(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,

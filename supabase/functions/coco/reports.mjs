@@ -1,5 +1,5 @@
 import {requireOK as ok,uuid} from './catalog.mjs'
-import {normalizeMarket,locator,initialLeads} from './markets.mjs'
+import {normalizeMarket,locator,initialLeads,sameEvent} from './markets.mjs'
 
 // Ed25519 gives the bot an upload-only identity. The Edge Function needs the
 // public half only. Never reserialize body bytes before verifying a signature.
@@ -31,14 +31,14 @@ async function readBody(req){
   for(const chunk of chunks){body.set(chunk,position);position+=chunk.length}
   return body
 }
-async function authenticate(req,env,now){
+async function authenticate(req,env,now,domain){
   const key=unbase64(env.COCO_MARKET_REPORT_KEY,32)
   ok(key,'reportOff',503)
   ok((req.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()==='application/json','json',415)
   const time=req.headers.get('x-coco-time'),signature=unbase64(req.headers.get('x-coco-signature'),64)
   ok(signature&&/^\d{10}$/.test(time)&&Math.abs(now-time*1000)<=300000,'signature',401)
   const body=await readBody(req)
-  const prefix=encode('COCO-MARKETS-1\n'+time+'\n')
+  const prefix=encode(domain+'\n'+time+'\n')
   const bytes=new Uint8Array(prefix.length+body.length)
   bytes.set(prefix);bytes.set(body,prefix.length)
   const publicKey=await crypto.subtle.importKey('raw',key,'Ed25519',false,['verify'])
@@ -48,20 +48,22 @@ async function authenticate(req,env,now){
   let report
   try{report=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(body))}
   catch{ok(false,'invalidJSON')}
+  return {report,digest}
+}
+async function decodeReport(req,env,now){
+  const {report,digest}=await authenticate(req,env,now,'COCO-MARKETS-1')
   ok(uuid(report?.id)&&typeof report.createdAt==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|\+00:00)$/.test(report.createdAt),'reportFields')
   const created=Date.parse(report.createdAt)
   ok(Number.isFinite(created)&&created<=now+300000,'reportDate')
   ok(typeof report.summary==='string'&&report.summary.trim()&&report.summary.length<=1200&&
      !/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(report.summary),'reportSummary')
   ok(Array.isArray(report.items)&&report.items.length<=100,'marketCount')
-  return {id:report.id.toLowerCase(),digest,created:new Date(created).toISOString(),summary:report.summary.trim(),items:report.items}
+  const requestIds=report.requestIds??[]
+  ok(Array.isArray(requestIds)&&requestIds.length<=5&&requestIds.every(uuid),'requestIds')
+  return {id:report.id.toLowerCase(),digest,created:new Date(created).toISOString(),summary:report.summary.trim(),items:report.items,requestIds}
 }
 const inArea=(d,k)=>k==='SE'?d.lat>=55&&d.lat<=69.2&&d.lng>=10.8&&d.lng<=24.3:
  (d.lat>=57.8&&d.lat<=71.4&&d.lng>=4&&d.lng<=31.3)||(d.lat>=74&&d.lat<=81&&d.lng>=8&&d.lng<=36)
-const keyOf=d=>d.title.toLowerCase().replace(/(?:\s+|^)20\d\d\b/g,'').replace(/['’\u2010-]/g,'').replace(/\s+/g,' ').trim()
-const sameEvent=(a,b)=>a.date&&a.date===b.date&&keyOf(a)===keyOf(b)&&
-  (a.location.toLowerCase()===b.location.toLowerCase()||a.lat!=null&&b.lat!=null&&
-    Math.abs(a.lat-b.lat)<.025&&Math.abs(a.lng-b.lng)<.04)
 function normalizeFinding(v,lastDate){
   const data=normalizeMarket(v)
   ok(['NO','SE'].includes(v.country),'country')
@@ -80,7 +82,7 @@ const byKey=(rows,d)=>rows.find(r=>r.locator===locator(d))||rows.find(r=>sameEve
 const known=initialLeads.map(r=>({...r,locator:locator(r.data)}))
 
 export async function receiveReport(req,db,env,now=Date.now()){
-  const {id,digest,created,summary,items}=await authenticate(req,env,now)
+  const {id,digest,created,summary,items,requestIds}=await decodeReport(req,env,now)
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Oslo'}).format(new Date(now))
   const skipped=[],rows=[]
   for(const [i,v] of items.entries()){
@@ -129,6 +131,14 @@ export async function receiveReport(req,db,env,now=Date.now()){
     }
     await q('insert into coco.market_reports(id,digest,created,summary,receipt,findings) values($1,$2,$3,$4,$5::text::jsonb,$6::text::jsonb)',
       [id,digest,created,summary,JSON.stringify(receipt),JSON.stringify(findings)])
+    if(requestIds.length&&!skipped.length){
+      receipt.areas=[]
+      for(const requestId of new Set(requestIds)){
+        const [linked]=await q('update coco.market_requests set report=$1 where id=$2 and report is null and cancelled is null returning area',[id,requestId])
+        if(linked)receipt.areas.push(linked.area)
+      }
+      await q('update coco.market_reports set receipt=$2::text::jsonb where id=$1',[id,JSON.stringify(receipt)])
+    }
     return {...receipt,duplicate:false}
   })
 }
@@ -142,4 +152,59 @@ export async function openReport(db,id){
   const [report]=await db.query('select id,created,received,summary,receipt,findings from coco.market_reports where id=$1',[id])
   ok(report,'marketMissing',404)
   return report
+}
+
+// Use the approved, read-only COCO directory. Never relay a search string,
+// an arbitrary URL, a staff name or an order detail to the desktop bot.
+const directory=new Map()
+async function lookup(p,readPlaces){
+ const {country,rank,radiusKm}=p
+ ok(['NO','SE'].includes(country)&&Number.isInteger(rank)&&rank>=0&&rank<100000&&[10,50,100,200].includes(radiusKm),'marketPoint')
+ const path='https://abdir3.github.io/street-duo/assets/places-'+country.toLowerCase()+'.json'
+ let index
+ try{
+   if(readPlaces)index=await readPlaces(country)
+   else{
+     const cached=directory.get(country)
+     if(cached&&Date.now()-cached.fetched<3600000)index=cached.index
+     else{
+       const r=await fetch(path,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(8500)})
+       if(!r.ok)throw Error('directory')
+       index=await r.json()
+       if(index.version===1&&index.country===country)directory.set(country,{index,fetched:Date.now()})
+     }
+   }
+ }catch{ok(false,'directory',503)}
+ ok(index?.country===country&&index.version===1&&Array.isArray(index.places),'directory',503)
+ const row=index.places[rank]
+ ok(row&&row[0]===p.place&&row[2]===p.lat&&row[3]===p.lng,'directoryChanged',409)
+ const [place,code,lat,lng]=row
+ return {place,country,lat,lng,region:index.regions[code.slice(0,2)]||'',municipality:index.towns[code]||'',radiusKm}
+}
+const activeRequests="select id,area,created from coco.market_requests where report is null and cancelled is null order by created,id"
+export const pendingRequests=async q=>q(activeRequests)
+export async function queueRequest(db,env,p,readPlaces){
+ ok(reportEnabled(env),'reportOff',409)
+ const area=await lookup(p,readPlaces)
+ return db.tx(async q=>{
+   await q('select pg_advisory_xact_lock(617714159)')
+   const rows=await pendingRequests(q)
+   if(rows.some(r=>r.area.country===area.country&&r.area.lat===area.lat&&r.area.lng===area.lng&&r.area.radiusKm===area.radiusKm))return rows
+   ok(rows.length<100,'limit',429)
+   const [saved]=await q('insert into coco.market_requests(area) values($1::text::jsonb) returning id,area,created',[JSON.stringify(area)])
+   return [...rows,saved]
+ })
+}
+export async function cancelRequest(db,id){
+ ok(uuid(id))
+ return db.tx(async q=>{
+   await q("update coco.market_requests set cancelled=clock_timestamp() where id=$1 and cancelled is null and report is null",[id])
+   return pendingRequests(q)
+ })
+}
+export async function readRequests(req,db,env,now=Date.now()){
+ const {report}=await authenticate(req,env,now,'COCO-MARKET-REQUESTS-1')
+ ok(report&&typeof report==='object'&&!Array.isArray(report)&&!Object.keys(report).length,'request')
+ const rows=await db.query(activeRequests+' limit 5')
+ return {requests:rows.map(({id,area})=>({id,...area}))}
 }

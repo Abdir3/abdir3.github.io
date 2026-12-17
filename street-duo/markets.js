@@ -54,6 +54,7 @@ function areaPanel(count){
     <small class="near-count">${shiftNumber(count)} ${t(count===1?'marked i området':'markeder i området',count===1?'market in range':'markets in range','بازار در محدوده')}</small></span>
     <select dir="ltr" name="search-range" aria-label="${t('Radius','Radius','شعاع')}">${[10,50,100,200].map(n=>`<option value="${n}" ${withinKm===n?'selected':''}>${shiftNumber(n)} km</option>`).join('')}</select>
    ${iconBtn('clearTown','close',t('Vis alle steder','Clear place','حذف مکان'),'clear-area')}</div>
+   ${areaRequest()}
   </div>`
 }
 document.addEventListener('change',e=>{
@@ -81,12 +82,240 @@ function marketRow(r,index){
  const unit=km===null?'':`<small class="result-distance">${km<1?'&lt; '+shiftNumber(1):shiftNumber(Math.round(km))} km</small>`
  return button('place:'+r.id,`<i class="atlas-number ${dueTone(d)}">${shiftNumber(index+1)}</i>
  <span><b dir="auto">${esc(d.title)}</b>
- <small class="venue-date">${when(d)}</small>
+ ${reportFor(r)?reportTag(r):''}<small class="venue-date">${when(d)}</small>
  <small><bdi>${esc(d.location)}</bdi>${unit}</small>
  <span class="market-status"><strong>${statusOf(d)}</strong><em class="due ${dueTone(d)}">${tag}</em></span>
  <small class="date-check">${marketWords().deadline} · ${d.deadline?dated(d.deadline):'—'}</small>
  </span>${ic('next',17)}`,'market-line')
 }
+// Signed reports arrive from the existing desktop bot. This view never calls
+// the paid search API. A report is an immutable snapshot, a lead is a suggestion.
+const hasReports=()=>!!(desk.providers?.reports||desk.reports?.length)
+const reportWords=()=>({
+ title:t('Grok-rapporter','Grok reports','گزارش‌های Grok'),
+ received:t('Mottatt','Received','دریافت'),
+ added:t('Nye','New','جدید'),
+ mapped:t('Med kartpunkt','With a pin','دارای موقعیت'),
+ updated:t('Oppdatert','Updated','به‌روز شده'),
+ older:t('Eldre funn','Older result','یافتهٔ قدیمی‌تر'),
+ unchanged:t('Uendret','Unchanged','بدون تغییر'),
+ missing:t('Uten kartpunkt','No pin','بدون نشان'),
+ results:t('Funn','Findings','یافته‌ها'),
+ skip:t('Utelatt','Skipped','رد شده'),
+ active:t('Automatisk fra Grok','Automatically from Grok','دریافت خودکار از Grok'),
+ waiting:t('Venter på første rapport','Waiting for the first report','در انتظار اولین گزارش'),
+ offline:t('Kun lagrede rapporter','Saved reports only','فقط گزارش‌های ذخیره‌شده'),
+ recent:t('Siste rapport','Latest report','آخرین گزارش'),
+ stale:t('Ingen ny rapport på over fire dager','No report in over four days','بیش از چهار روز بدون گزارش جدید'),
+ manual:t('Manuelt søk og import','Manual search and import','جست‌وجو و ورود دستی'),
+ pin:t('Vis på kartet','Show on map','نمایش روی نقشه'),
+ history:t('Tidligere rapporter','Previous reports','گزارش‌های پیشین'),
+ more:t('Last inn flere','Load more','نمایش بیشتر'),
+ open:t('Søknad åpen','Applications open','درخواست باز است'),
+ not_open:t('Søknad åpner senere','Applications not open yet','درخواست هنوز باز نیست'),
+ closed:t('Søknad stengt','Applications closed','مهلت درخواست تمام شده'),
+ unknown:t('Sjekk med arrangøren','Check with organizer','از برگزارکننده بپرسید')
+})
+const reportTime=instant=>new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(instant))
+function reportMode(){
+ const w=reportWords(),last=desk.reports?.[0]
+ if(!desk.providers?.reports)return w.offline
+ if(!last)return w.waiting
+ return Date.now()-Date.parse(last.received)>4*86400000?w.stale:w.active
+}
+const reportStrip=()=>{
+ const w=reportWords(),last=desk.reports?.[0]
+ return `<div class="research-bar linked-feed"><div>
+  <b>${reportMode()}</b>
+  ${last?`<small><bdi>${reportTime(last.received)}</bdi> · ${w.added} ${shiftNumber(last.receipt.added)}</small>`:''}</div>
+  ${button('grok',w.title+ic('next',16),'import-grok')}</div>`
+}
+const reportFor=r=>r?.research||r?.data?.research
+function reportTag(r){
+ const d=r.data,w=reportWords()
+ return `<small class="feed-tag"><bdi>Grok</bdi> · ${w[d.applicationState]||w.unknown}${point(d)?'':' · '+w.missing}</small>`
+}
+const reportSource=r=>reportFor(r)?button('readReport:'+reportFor(r).id,ic('fileIn',17)+
+  `<span>${r.suggested?reportTag(r):t('Sammenlign med Grok','Compare with Grok','مقایسه با Grok')}<small>${reportTime(reportFor(r).created)}</small></span>`+ic('next',16),'feed-source'):''
+let reportPoll=0,checkingFeed=false,reportRun=0
+const marketRoom=()=>active==='manage'&&section==='markets'&&['owner','manager'].includes(role)
+async function refreshReports(force=false){
+ if(!marketRoom()||checkingFeed||!force&&(!hasReports()||sheet.open||document.hidden||Date.now()-reportPoll<15000||
+  document.activeElement?.matches('input,select,textarea')||$('.atlas button:active')))return
+ const before=desk,run=viewKey
+ checkingFeed=true
+ reportPoll=Date.now()
+ try{
+   const res=await rpc('marketFeed',{since:desk.reports?.[0]?.id,pending:desk.requests?.map(r=>r.id).join(','),force})
+   if(!marketRoom()||before!==desk||run!==viewKey||res.unchanged||!force&&(sheet.open||document.activeElement?.matches('input,select,textarea')))return
+   const previous=desk.reports?.[0]?.id
+   desk.reports=res.reports
+   desk.requests=res.requests
+   desk.providers.reports=res.connected
+   desk.records=[...desk.records.filter(r=>r.kind!=='market'),...res.records]
+   desk.leads=res.leads
+   if(atlasMode==='map')nordic.update()
+   else{
+     const anchor=$('.market-line:focus')?.dataset.do
+     const box=$('.atlas .results-stack')
+     if(box){
+       const template=document.createElement('template')
+       template.innerHTML=atlas()
+       box.replaceWith(template.content.querySelector('.results-stack'))
+       if(anchor)document.querySelector('[data-do="'+CSS.escape(anchor)+'"]')?.focus({preventScroll:true})
+     }
+   }
+   if(!force&&desk.reports[0]?.id!==previous){
+     const alert=$('.sky-announcement')
+     if(alert)alert.textContent=reportWords().recent+' · '+shiftNumber(desk.reports[0]?.receipt.accepted||0)+' '+reportWords().results.toLowerCase()
+   }
+ }catch{
+   if(force)throw problem(t('Kunne ikke hente rapporter. Prøv igjen.','Could not load reports. Try again.','گزارش‌ها بارگیری نشدند. دوباره تلاش کنید.'))
+ }finally{checkingFeed=false}
+}
+const reportSize=12
+function reportSummary(r){
+ const w=reportWords(),n=r.receipt
+ const details=r.summary.length>128
+   ?`<details class="feed-summary"><summary>${t('Les sammendraget','Read summary','خواندن خلاصه')}</summary><p dir="auto">${esc(r.summary)}</p></details>`
+   :`<p dir="auto">${esc(r.summary)}</p>`
+ return `<time>${reportTime(r.received)}</time>${details}
+  <div class="feed-metrics">${['added','updated','mapped'].map(k=>`<span><b>${shiftNumber(n[k])}</b>${w[k]}</span>`).join('')}</div>
+  ${(n.areas||[]).map(area=>'<small class="feed-area">'+ic('check',15)+researchAreaLabel(area)+'</small>').join('')}
+  ${n.skipped.length?`<small class="feed-issue">${w.skip} · ${shiftNumber(n.skipped.length)}</small>`:''}`
+}
+const researchQueueLabel=()=>t('I kø hos Grok','Queued for Grok','در صف Grok')
+const researchAreaLabel=a=>`<bdi>${esc(a.place)}</bdi> · ${esc(a.country)} · <bdi dir="ltr">${shiftNumber(a.radiusKm)} km</bdi>`
+function areaRequest(){
+ if(!localArea||!desk.providers?.reports)return ''
+ const queued=desk.requests?.some(({area})=>area.country===localArea.k&&area.lat===localArea.lat&&area.lng===localArea.lng&&area.radiusKm===withinKm)
+ return button(queued?'grok':'askArea',ic(queued?'check':'search',16)+(queued?researchQueueLabel():t('Be Grok undersøke området','Ask Grok to research this area','درخواست بررسی این منطقه از Grok')),'ask-area')
+}
+function requestedAreas(){
+ const rows=desk.requests||[]
+ return rows.length?`<section class="feed-pending"><h4>${researchQueueLabel()}</h4>
+  ${rows.map(r=>`<div><strong>${researchAreaLabel(r.area)}</strong>
+   ${button('unqueueArea:'+r.id,t('Fjern','Remove','حذف'),'textlink')}</div>`).join('')}</section>`:''
+}
+let requestArea
+function askArea(){
+ if(!localArea||!desk.providers?.reports)return
+ const {name:place,k:country,rank,lat,lng}=localArea
+ requestArea={place,country,rank,lat,lng,radiusKm:withinKm}
+ modal(`<div class="ask-view"><small class="stage-label">Grok</small>
+  <h3>${researchAreaLabel(requestArea)}</h3>
+  <p>${t('Grok ser etter markeder og festivaler i området på en planlagt runde mandag, onsdag eller fredag. Bare det valgte stedet og radiusen deles.',
+     'Grok will look for local markets and festivals during a scheduled Monday, Wednesday or Friday run. Only the selected area and radius are shared.',
+     'Grok در برنامهٔ دوشنبه، چهارشنبه یا جمعه بازارها و جشنواره‌های محلی را بررسی می‌کند. فقط منطقه و شعاع انتخابی به اشتراک گذاشته می‌شود.')}</p>
+  <p>${t('Funn vises her og på kartet. Ingen søknad sendes.','Findings appear here and on the map. No application will be sent.','نتایج اینجا و روی نقشه نمایش داده می‌شوند. هیچ درخواستی برای برگزارکننده ارسال نمی‌شود.')}</p>
+  ${button('queueArea',t('Legg i kø hos Grok','Queue for Grok','افزودن به صف Grok'),'btn sun full')}</div>`,'sheetbody market-sheet')
+}
+async function changeRequest(id,x,b){
+ if(b.disabled||!marketRoom()||!id&&!requestArea)return
+ const scope=desk
+ b.disabled=true
+ try{
+   const res=await marketRpc(id?'cancelResearch':'requestResearch',id?{id}:requestArea)
+   if(scope!==desk||!marketRoom())return
+   requestArea=null
+   desk.requests=res
+   if(atlasMode==='map')nordic.update()
+   else if($('.area-selection'))$('.area-selection').outerHTML=areaPanel(cleanMarkets().length)
+   if(b.isConnected&&sheet.open)showReports()
+ }finally{b.disabled=false}
+}
+function priorReports(reports){
+ const w=reportWords()
+ return reports.map(r=>button('readReport:'+r.id,`<span><bdi>${reportTime(r.received)}</bdi><small>${w.results} ${shiftNumber(r.receipt.accepted)} · ${w.added} ${shiftNumber(r.receipt.added)}</small></span>`+ic('next',18),'feed-prior')).join('')
+}
+async function showReports(){
+ if(!hasReports())return importHelp()
+ reportRun++
+ const w=reportWords(),rows=desk.reports||[],r=rows[0]
+ modal(`<div class="report-inbox">
+   <small class="stage-label">${reportMode()}</small>
+   <h3>${w.title}</h3>
+   ${requestedAreas()}
+   ${r?`<section class="feed-feature"><strong>${w.recent}</strong>
+    ${reportSummary(r)}
+    ${button('readReport:'+r.id,t('Se alle funn','View all findings','مشاهده همه یافته‌ها')+' · '+shiftNumber(r.receipt.accepted)+ic('next',18),'btn full')}</section>`:''}
+   <div class="feed-tools">${button('reportRefresh',t('Oppdater','Refresh','تازه‌سازی'),'soft-action')}
+    ${button('grokManual',ic('search',16)+w.manual,'soft-action')}</div>
+   ${rows.length>1?`<h4>${w.history}</h4><div class="feed-archive">${priorReports(rows.slice(1))}</div>`:''}
+   ${rows.length===reportSize?button('olderReports:'+rows.at(-1).id,w.more,'addmore'):''}
+   </div>`,'sheetbody market-sheet')
+}
+async function earlierReports(id,x,b){
+ const box=$('.feed-archive')
+ if(!box||b.disabled)return
+ b.disabled=true
+ try{
+   const reports=await marketRpc('olderReports',{before:id})
+   if(!box.isConnected)return
+   box.insertAdjacentHTML('beforeend',priorReports(reports))
+   if(reports.length<reportSize)b.remove()
+   else b.dataset.do='olderReports:'+reports.at(-1).id
+ }finally{b.disabled=false}
+}
+function findingCard(item){
+ const w=reportWords(),d=item.data
+ // A saved entry can predate the first automatic delivery. Never overwrite it.
+ const live=findMarket(item.lead)||opportunities().find(r=>r.research?.lead===item.lead)
+ const status=w[d.applicationState]||w.unknown
+ const deadline=d.deadline?marketWords().deadline+' · '+dated(d.deadline)+' · '+marketWords().unknown:''
+ const location=`<bdi>${esc(d.location)}</bdi>`
+ const evidence=[d.evidence,d.requirements,d.terms].filter(Boolean)
+ return `<article class="feed-finding">
+  <div class="feed-kicker"><bdi>${esc(d.country)}</bdi> · ${w[item.change]} · ${status}</div>
+  <h4 dir="auto">${esc(d.title)}</h4><p>${location} · ${when(d)}</p>
+  ${deadline?`<small>${deadline}</small>`:''}
+  ${d.fee?`<p dir="auto">${esc(d.fee)}</p>`:''}
+  ${evidence.length?`<details><summary>${t('Krav og vilkår','Evidence and terms','مدارک و شرایط')}</summary>${evidence.map(s=>`<p dir="auto">${esc(s)}</p>`).join('')}</details>`:''}
+  <small>${dateCheck()} · ${dated(d.checked)}</small>
+  ${orgLink(d.source,marketWords().source)}
+  <div class="feed-tools">${live?button('place:'+live.id,marketWords().details,'soft-action'):''}
+   ${point(live?.data||{})?button('reportPin:'+live.id,ic('mapFold',16)+w.pin,'soft-action pin-action'):point(d)?orgLink(d.mapSource,t('Kartkilde','Map source','منبع نقشه')):`<small>${w.missing}</small>`}
+  </div></article>`
+}
+async function showReport(id){
+ const run=++reportRun,scope=desk
+ const w=reportWords()
+ modal(`<div class="reading-report" role="status"><h3>${w.title}</h3>${t('Henter rapport …','Loading report…','در حال دریافت گزارش…')}</div>`,'sheetbody market-sheet')
+ const r=await marketRpc('marketReport',{id})
+ if(!marketRoom()||scope!==desk||run!==reportRun||!sheet.open||!$('.reading-report'))return
+ modal(`<div class="report-inbox">
+  ${button('grok',ic('prev',16)+w.title,'textlink')}
+  <h3>${w.results} · ${shiftNumber(r.findings.length)}</h3>
+  <section class="feed-feature"><strong>${w.received}</strong>${reportSummary(r)}</section>
+  ${r.findings.length?`<label class="feed-query">${ic('search',18)}<input type="search" aria-label="${w.results}" placeholder="${t('Søk i rapporten','Search this report','جست‌وجو در گزارش')}"></label>`:''}
+  <div class="feed-hits">${r.findings.map(findingCard).join('')}</div>
+  <small class="no-findings" role="status" ${r.findings.length?'hidden':''}>${t('Ingen funn','No findings','بدون نتیجه')}</small>
+  </div>`,'sheetbody market-sheet')
+ const query=$('.feed-query input')
+ if(query)query.oninput=()=>{
+   const clean=s=>s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replaceAll('ø','o')
+   const term=clean(query.value.trim())
+   let count=0
+   for(const node of $$('.feed-finding')){
+     node.hidden=!clean(node.textContent).includes(term)
+     if(!node.hidden)count++
+   }
+   $('.no-findings').hidden=count!==0
+ }
+}
+function reportPin(id){
+ if(!findMarket(id))return
+ close()
+ localArea=null;atlasFilters={};atlasCountry=''
+ if(atlasMode==='map'&&nordic.active())nordic.showLead(id)
+ else{atlasMode='map';renderDesk();nordic.showLead(id)}
+}
+Object.assign(ops,{
+ readReport:showReport,grokManual:importHelp,olderReports:earlierReports,reportPin,
+ askArea,queueArea:(_,x,b)=>changeRequest(null,x,b),unqueueArea:changeRequest,
+ reportRefresh:async(_,x,b)=>{if(b.disabled)return;b.disabled=true;try{await refreshReports(true);if(b.isConnected&&sheet.open)showReports()}finally{b.disabled=false}}
+})
+
 function atlas(){
  const w=marketWords(),list=cleanMarkets()
  const filtered=!!atlasCountry||Object.values(atlasFilters).some(Boolean)
@@ -104,11 +333,11 @@ function atlas(){
   </div>
   <div class="atlas-main as-list">
   <div class="results-stack">
-  <div class="research-bar">
+  ${hasReports()?reportStrip():`<div class="research-bar">
    <div><b>${t('Manuell oppdatering','Manual update','به‌روزرسانی دستی')}</b>
    <small>${t('Siste fristsjekk','Last deadline check','آخرین بررسی مهلت')} · ${checked?dated(checked):'—'}</small></div>
    ${button('grok',ic('fileIn',18)+t('Hent fra Grok','Import from Grok','دریافت از Grok'),'import-grok')}
-  </div>
+  </div>`}
   <section class="atlas-list"><div class="atlas-count"><h3>${shiftNumber(list.length)} ${count}</h3>${filtered||localArea?button('clearFilter',t('Vis alle','Show all','نمایش همه'),'textlink'):''}</div>
    ${atlasCountry?'<small class="distance-key">'+townSearch.country(atlasCountry)+'</small>':''}
    ${proximity?'<small class="distance-key">'+proximity+'</small>':''}
@@ -138,6 +367,10 @@ function filterMarkets(){
  })
 }
 const marketErrors=()=>({
+ directory:t('Stedsregisteret er utilgjengelig. Prøv igjen.','The place directory is unavailable. Try again.','فهرست مکان‌ها در دسترس نیست. دوباره تلاش کنید.'),
+ directoryChanged:t('Oppdater siden og velg stedet på nytt.','Refresh and select the place again.','صفحه را تازه کنید و محل را دوباره انتخاب کنید.'),
+ reportOff:t('Mottaket er slått av.','Report delivery is off.','دریافت گزارش غیرفعال است.'),
+ limit:t('Køen er full. Prøv igjen senere.','The queue is full. Try later.','صف پر است. بعداً دوباره امتحان کنید.'),
  marketFields:t('Kontroller feltene, inkludert navn og sted.','Check the fields, including name and place.','نام، مکان و بقیه موارد را بررسی کنید.'),
  marketLink:t('Bruk https-lenker eller mailto: for søknad.','Use HTTPS links or a mailto: application address.','از https یا mailto: استفاده کنید.'),
  marketDate:t('Sjekk datoer og åpningstid.','Check dates and opening hours.','تاریخ‌ها و ساعات کار را بررسی کنید.'),
@@ -162,11 +395,12 @@ function marketDetails(id){
  const details=(label,value)=>`<div><dt>${label}</dt><dd dir="auto">${esc(value||w.unknown)}</dd></div>`
  const destination=point(d)?d.lat+','+d.lng:d.location
  const directions=destination?orgLink('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(destination),t('Veibeskrivelse i Google Maps','Directions in Google Maps','مسیریابی با Google Maps'),'directions-link'):''
- const dst=d.apply||d.source,canApply=!!dst&&['plan','apply'].includes(d.status)
+ const dst=d.apply||d.source,canApply=!!dst&&!['closed','not_open'].includes(d.applicationState)&&['plan','apply'].includes(d.status)
  const links=[[d.feeSource,w.fee],[d.dateSource,w.dates],[d.mapSource,t('Kartpunkt','Venue source','منبع موقعیت')]].map(([link,s])=>orgLink(link,s)).join('')
  modal(`<div class="market-view"><small class="stage-label">${statusOf(d)}${d.region?' · '+esc(d.region):''}</small>
   <h3 dir="auto">${esc(d.title)}</h3><p>${esc(d.location)}<br>${when(d)}</p>
   ${directions}
+  ${reportSource(row)}
   <div class="market-deadline ${verifiedDate(d)?'verified':'uncertain'}">${ic(verifiedDate(d)?'check':'clock',19)}
   <span>${w.deadline}<b>${d.deadline?dated(d.deadline):'—'}</b>
    ${verifiedDate(d)?'<small>'+deadlineTag(d)+'</small>':''}</span>${marketBadge(d)}</div>
@@ -419,7 +653,7 @@ Object.assign(ops,{
  clearFilter:()=>{atlasFilters={};localArea=null;atlasCountry='';close();if(atlasMode==='map')nordic.home();else renderDesk()},
  place:marketDetails,editMarket:marketEditor,profile:companyProfile,letters,prepare:prepareLetter,
  readLetter:i=>presentLetter(letterList[Number(i)]),returnLetter:()=>presentLetter(letterView),
- makeLetter:createLetter,copyAnswer,copyGrok,deliverLetter,grok:importHelp,
+ makeLetter:createLetter,copyAnswer,copyGrok,deliverLetter,grok:showReports,
  useMenu:()=>{
    const out=$('#market-profile [name=menu]')
    const menus=fleet(true).filter(v=>dishesFor(v.id).length).map(v=>v.name+' · '+dishesFor(v.id).map(nameOf).join(', ')).join('\n')
@@ -433,5 +667,5 @@ Object.assign(ops,{
 })
 function clearMarketTools(){
  disposeAtlas();if(typeof townSearch!=='undefined')townSearch.reset()
- localArea=null;withinKm=50;atlasCountry='';letterList=[];letterView=null;pendingLeads=[];marketSelection='';atlasFilters={};atlasMode='map'
+ localArea=null;withinKm=50;atlasCountry='';letterList=[];letterView=null;pendingLeads=[];marketSelection='';atlasFilters={};atlasMode='map';requestArea=null;reportRun++;reportPoll=0
 }

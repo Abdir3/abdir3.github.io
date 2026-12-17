@@ -1,4 +1,4 @@
-import {receiveReport} from './reports.mjs'
+import {receiveReport,readRequests} from './reports.mjs'
 import {service} from './service.mjs'
 import {requireOK as ok} from './catalog.mjs'
 export async function handler(options){
@@ -76,8 +76,9 @@ export async function handler(options){
       ok(req.method==='POST')
       const bearer=req.headers.get('authorization')?.replace(/^Bearer /,'')
       if(base==='work'){ok(env.WORK_TOKEN&&env.WORK_TOKEN===bearer,'denied',403);const app=await merchant();await app.work();await app.research();return reply(true)}
-      if(base==='market-reports'){
+      if(base==='market-reports'||base==='market-requests'){
         ok(!options.testProfile||options.testProfile.site,'denied',403)
+        if(base==='market-requests')return reply(await readRequests(req,db,env,now()))
         return reply(await receiveReport(req,db,env,now()))
       }
       const raw=await req.text()
