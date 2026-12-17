@@ -1,0 +1,108 @@
+# COCO Street Food · Release guide
+
+**17 December 2026** · [Website](https://abdir3.github.io/street-duo/) · [Source](https://github.com/Abdir3/abdir3.github.io/tree/main/street-duo) · [Initial audit](https://github.com/Abdir3/abdir3.github.io/blob/main/PLAN.md)
+
+The approved Rhythm film, QR links, demo menus and booking enquiry form are public on GitHub Pages. The Supabase backend is deployed. **Customers cannot pay online yet.** Booking enquiries are real. Check them in management once access is granted.
+
+## Open the right screen
+
+| Entry | What opens |
+| --- | --- |
+| [Homepage](https://abdir3.github.io/street-duo/) | Full-screen film with muted playback. Tap the speaker for the soundtrack or **Bestill mat** for trucks. |
+| [Market QR](https://abdir3.github.io/street-duo/#market) | Direct truck selection, skipping the film. |
+| [COCO Taco](https://abdir3.github.io/street-duo/#menu-taco) · [Holy Crêpe](https://abdir3.github.io/street-duo/#menu-crepe) | Six demonstration dishes in total. Browse and customize without a charge. |
+| [Holy Gyros](https://abdir3.github.io/street-duo/#menu-gyros) · [Thai Food](https://abdir3.github.io/street-duo/#menu-thai) | Closed until menus are supplied. Two additional truck slots remain drafts. |
+| [Management](https://abdir3.github.io/street-duo/#manage) | Google login. The server decides who can open the dashboard. |
+| [Order Mode](https://abdir3.github.io/street-duo/#kitchen) | Staff queue, truck filter, oldest ticket, late timers, pause, sold out and handoff. |
+| [Pickup display](https://abdir3.github.io/street-duo/#display) | Public truck, number and stage. Customer names and contact details stay private. |
+
+Customer screens default to Norwegian. Staff screens default to Persian. Choose English with the globe. Customer and staff language preferences are independent.
+
+## Opening a shift
+
+1. On the phone, use **Mer → Sjekk nettbestilling** (More → Check online ordering). Review the service status separately for each truck. A green application check still requires the supervised live checks below.
+2. Use **Rediger** to review the truck name, photo, precise pickup point, hours in Oslo time and open state. When a name changes, keep the same truck record. The QR uses its ID. Deleting and recreating a truck changes the ID.
+3. In **Meny**, verify the recipe, serving size, picture, NOK price, VAT rate, allergens, exclusions and extras for each dish. Review allergens on each extra too. Publish only verified information. The example tax settings have no accounting approval. Reorder by drag or the move controls.
+4. In **Mer → QR-koder**, choose the destination and download a PNG or the branded A4 PDF. Before a print run, use actual iPhone and Android cameras on the printed sample. Check the truck name, HTTPS address, status and menu. Keep white space around the code.
+5. Open **Ordremodus** for the correct truck, enable sound and keep the device awake and connected. A verified menu, pickup point, active service hours, payment availability and a kitchen heartbeat within 75 seconds are required to accept online orders.
+6. **Neste** marks the oldest waiting ticket for a truck. Amber warns at 80% of its estimate. Red signals an overrun. Start preparation, tap **Klar** once, check both truck and number, then record collection. The ten-second undo cannot recall a text already sent.
+7. Pause orders if service stops. Mark unavailable dishes sold out. Check unresolved payments in Stripe before asking anyone to pay again. A saved pickup number cannot establish that food is ready.
+
+The dashboard shows today's locations, bookings, application deadlines, live order counts, sales periods, truck totals and popular dishes. Sales are operational summaries. Reconcile against the POS, processor and settlement records.
+
+The microphone uses a fixed list of edit actions in Norwegian, English and Persian. A command such as “Sett prisen på Birria til hundre og femtini kroner” opens a preview. Resolve ambiguous items, check the affected trucks and confirm. Use **Endringer** for history and undo. Typing and manual editing remain available. Test speech on the actual device in a noisy kitchen.
+
+## Markets and Grok
+
+The desktop bot and COCO are separate. The desktop handoff works without an xAI API call from COCO.
+
+- In the Grok desktop bot, send **Oppdater COCO**. Use **Markeder → Hent fra Grok** to paste the returned list or select the JSON file. Review each suggestion and open its organizer source before saving. Unverified deadlines stay gray. Verified upcoming dates use red under seven days, yellow under thirty and green thereafter.
+- Save the company profile in management. Use **Søk selv** to reach the organizer or **Søk for meg** to review a draft. **Utkast med Grok Bot** copies a request beginning with **Utkast COCO** and the public organizer URL. The customer and company records remain outside the clipboard request. Paste the answer into the draft and check the fee and terms.
+- For a web form, copy the prepared answers and open the organizer's own form. The owner handles submission. For configured email applications the owner reviews the exact recipient, subject, text, fees and terms before sending. COCO stores that submission. Check provider records before retrying any uncertain send.
+- At release, scheduled discovery, paid xAI requests and application email are off. To enable the optional server path after approval, rotate any previously shared key, set `XAI_API_KEY` and an eligible `XAI_MODEL` in the host, and choose `XAI_DAILY_LIMIT`. The current ceiling is two requests a day with at most one search. The request ceiling does not limit actual cost. Set a provider spending limit separately. `XAI_ENABLED` and `MARKET_DISCOVERY_ENABLED` are independent switches. For business email, verify a sender in Resend, set `APPLICATION_FROM` and `RESEND_API_KEY` and enable `APPLICATION_EMAIL_ENABLED` only when approved.
+
+
+## Before taking a real order
+
+### 1. Confirm responsibility and access
+
+- The business must confirm the operator, customer support and [privacy contact](https://abdir3.github.io/street-duo/personvern.html), retention policy, POS/accounting workflow, VAT rules, allergens, pickup locations and hours. Confirm whether the six trucks share one merchant. This release uses a single Stripe merchant with truck-level reporting. Separate settlement accounts require additional work before sales.
+- The local owner selection has not been transferred to the hosted system. Once the business authorizes the hosted Owner, an authorized maintainer sets `OWNER_EMAIL` privately in [FOODTRUCK Edge Function secrets](https://supabase.com/dashboard/project/lkqjzsjpmlqiunhvhgtj/functions/secrets). The variable holds the exact, verified Google sign-in address. Owner access includes staff grants, all trucks and refunds. Keep the address out of client authorization logic.
+- The Google provider uses `https://lkqjzsjpmlqiunhvhgtj.supabase.co/auth/v1/callback`. The frontend return URL and Supabase Site URL are `https://abdir3.github.io/street-duo/`. The configured browser origin is `https://abdir3.github.io`. COCO checks the verified Google identity and staff membership on the server. New accounts have no staff privileges by default.
+- Sign in at **Management**. Verify Owner access, invite a separate kitchen account to one truck and confirm that only that truck is visible. Verify a signed-in uninvited account cannot enter. Remove temporary access. The Google redirect has been checked. Completing the human login and role checks is still necessary.
+
+### 2. Prepare Stripe with the payment administrator
+
+Keep `PAYMENTS_ENABLED=false` during setup. Use the separate Norwegian Coco Food account. The server checks that the configured account matches Stripe, the key modes match, and charges, payouts and account details are enabled. It rejects sandbox checkout on the public origin.
+
+1. Finish business verification, bank details and any pending requirements. Confirm the merchant ID, POS flow and required capabilities. In [payment method domains](https://docs.stripe.com/payments/payment-methods/pmd-registration), register `abdir3.github.io` for the correct account. Enable eligible cards, Apple Pay and Google Pay. Check domain verification and wallet availability with supported real devices.
+2. In [Stripe Workbench](https://docs.stripe.com/webhooks) add a signed snapshot webhook for the account at `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco/stripe`. Subscribe to `payment_intent.amount_capturable_updated`, `payment_intent.succeeded`, `payment_intent.canceled`, `payment_intent.payment_failed`, `refund.created`, `refund.updated`, `refund.failed` and `charge.updated`.
+3. In FOODTRUCK secrets set `STRIPE_ACCOUNT`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_SECRET_KEY` and the endpoint's `STRIPE_WEBHOOK_SECRET`. The Payment Element needs the publishable identifier. Private keys and the signing secret stay on the server.
+4. Check that signed events reach COCO. Reconcile any payment waiting on a success event in Stripe before taking another payment. Once the cause is fixed, use the original signed event's redelivery. Never mark an order paid manually to bypass the webhook.
+
+### 3. Prepare pickup messages with the messaging administrator
+
+Keep `SMS_ENABLED=false` during setup. In [Twilio Messaging Services](https://www.twilio.com/docs/messaging/services) confirm the **Coco Food** Norwegian sender is still assigned to **Coco Food Pickup**. Confirm destination permissions and the [rules for Norway](https://www.twilio.com/en-us/guidelines/no/sms). Verify the sender behavior for the countries you serve.
+
+Set `TWILIO_ACCOUNT_SID`, `TWILIO_MESSAGING_SERVICE_SID`, `TWILIO_KEY` (API key SID), `TWILIO_SECRET`, `TWILIO_AUTH_TOKEN` (signature verification) and `SMS_SUPPORT` privately. Set `TWILIO_CALLBACK` to `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco/twilio`. The server appends a job identifier and verifies the signed status callback. Keep any publicly displayed counter-contact value separate.
+
+Online checkout asks for explicit confirmation of the two order texts when SMS is enabled. The receipt includes a private status link. Ready includes the pickup number, truck and pickup point. A database constraint limits each notification type to one job per order. Rate limits retry with backoff. An ambiguous timeout waits for a signed delivery report to reduce duplicate sends. Check failures in the queue and with Twilio. Web status and pickup remain usable independently of delivery.
+
+### 4. Authorize and verify one supervised sale
+
+1. Obtain explicit approval from the owner to switch each provider on and to place and refund one small purchase. Keep all other trucks paused. Arrange a payer, a real phone and a staffed test window. An open truck can take real public orders.
+2. Use `BROWSE_DRAFT_MENU=false`. Verify the selected dish, extras, allergens and VAT. Confirm the approved location, kitchen connection and payment administrator checks. After approval activate `SMS_ENABLED` and `PAYMENTS_ENABLED`. Confirm readiness in **Sjekk nettbestilling**.
+3. Scan the actual sign. Confirm the truck, choose options and check the NOK total. Pay once. Verify the signed success in Stripe, one pickup number at the right kitchen, the private receipt text, the customer link, preparation status and the public number. Check that two Ready taps yield a single pickup SMS. If the network drops, reopen the existing order.
+4. Refund through the owner controls, verify Stripe's final refund state and check the ledger. Reconcile the order and fees. Leave orders paused if anything is uncertain. Wallet visibility alone does not verify an actual wallet transaction. Any additional live charges need approval.
+
+No live charge, customer text, refund, paid research call or application submission was used to verify this release.
+
+
+## Engineering notes
+
+- HTML, CSS and plain JavaScript under `street-duo/` are the deployed application. The existing Pages configuration publishes `main`. Keep the trailing slash and the permanent hash IDs. The customer homepage uses the wide or tall Rhythm MP4 with a matching still. Those cuts contain the approved soundtrack. The production site uses the public project URL in `site.js` and requests a publishable sign-in identifier only when required.
+- The Supabase project FOODTRUCK hosts `supabase/functions/coco/` and the five ordered SQL migrations under `supabase/migrations/`. The private `coco` schema has RLS enabled on all 14 tables with no browser-role grants at release. Public catalog, display and receipt actions have separate data shapes. The handler checks staff identity, membership, truck scope, signatures and the worker credential by action.
+- The server recomputes prices and included tax in øre from its menu, validates mobile numbers, checks availability and retains the submitted item snapshot. One basket belongs to one truck. Stable attempt IDs, Stripe idempotency, transaction locks and unique event and message records protect reconnects and repeats.
+- PaymentIntents use NOK, manual capture and order and truck identifiers in metadata. Availability is checked again before capture. Only a verified `payment_intent.succeeded` for a matching reserved online order issues a paid ticket. A return page only resumes the attempt. Staff-entered counter sales have their own channel.
+- Pickup numbers count separately per truck on the Oslo calendar day. Active numbers crossing midnight are skipped. Order Mode and the public board poll about once a second in the foreground. The customer's active receipt polls about every 1.5 seconds. Signal loss shows a warning. A recent confirmed pickup point and number can be displayed for four hours. Initial use still requires a network connection.
+- The service worker caches static GETs within the application path. It excludes API requests, authorization headers, query-string returns and movie files. A saved public menu can be shown for 24 hours. Checkout requires a fresh quote. Do not share a receipt URL or the contents of browser storage.
+- The Edge Function runs follow-up work after relevant callbacks and kitchen traffic. It removes guest names and phone numbers from completed or rejected orders on a cleanup pass once the order is more than 24 hours old. This does not purge order notes, bookings, sales records or provider data. Confirm a retention process before launch.
+- For unattended reconciliation, provision a private `WORK_TOKEN` and arrange an authorized server-side POST to `https://lkqjzsjpmlqiunhvhgtj.supabase.co/functions/v1/coco/work` with bearer authentication. No recurring job was installed. This path can run discovery only when enabled. Monitor failures, unresolved intents, undelivered texts, stuck application sends and stale kitchen connections. Keep payloads, addresses, tokens and signatures out of logs.
+
+### Local verification
+
+Use Node 22 or newer, the locked dependencies, Chrome and Playwright WebKit. The print checks use Poppler's `pdftoppm` and `pdfinfo` when installed.
+
+1. Run `npm ci` and `npm start`. Keep the loopback server running for the layout and dish tests. It binds to `127.0.0.1` on port `47820`. It stores local PGlite state under `.coco/`. A local operator shortcut is generated there each time the server starts. Never share, commit or deploy it.
+2. In a second terminal run `npm run check`, `npm test`, `npm run test:rush` and `npm run test:browser`. The stress test uses a local database and simulated transports. It exercises 300 orders and 75 overlapping retries, 500 signed success deliveries, six queues, repeated Ready taps and 600 accepted local message jobs. These numbers do not establish hosted capacity.
+3. For the optional private identity fixture, `npm run check:google` reads `.coco/private/google-staff.env` with `OWNER_EMAIL`, `SUPABASE_URL` and `COCO_PUBLISHABLE_KEY`. It simulates Auth responses. The separate `start:google` profile requires an approved development callback. Leave production's Site URL unchanged.
+4. `npm run review` captures the simulated order #042 and management examples into `.coco/COCO-review.html` and checks both device views offline. `node tests/qr.mjs` regenerates the canonical signs under `.coco/qr/`. No local URL should be printed.
+5. Run `node tools/history-audit.mjs` with full repository history and all intended files staged. This is a pattern check across reachable objects and the index. Review every finding before pushing. If a real credential is exposed, replace it at its source, including any shared in conversation.
+
+### Publishing and recovery
+
+- Review staged files and use a fast-forward push to the existing `main` branch. Commit only public site files, server source, tests and documentation. Leave unrelated repository paths intact. Keep `.coco/`, local state, credentials and raw media out of the release. [Environment template](https://github.com/Abdir3/abdir3.github.io/blob/main/.env.example) lists names only.
+- The optional `npm run build` export writes to `.coco/site/`. Use only `PUBLIC_SUPABASE_URL`, `PUBLIC_SUPABASE_PUBLISHABLE_KEY` and approved public contact text in `PUBLIC_SMS_SUPPORT`. GitHub Pages serves the checked-in `street-duo/` files directly. Supabase changes have their own release process.
+- For backend changes, check the target project, inspect pending migrations against the remote migration ledger and take a restorable backup before any destructive operation. Apply reviewed pending migrations once. Deploy the `coco` function with the checked-in `supabase/config.toml`. Maintain the per-action authentication checks for the shared public and signed routes. Never embed secrets in deploy commands, browser bundles or source control.
+- Check the deployed files and run `node tests/hosted.mjs --demo` while demo mode is active. The public check only reads safe data, visits truck links and checks the film, CTA and login page. Use `node tests/hosted.mjs` without the demo assertion after opening. Test actual phones, wallets, SMS delivery, voice and separate staff accounts before advertising service.
+- To stop sales, pause trucks and disable `PAYMENTS_ENABLED`. Retain keys and callbacks for any in-flight authorizations, existing paid orders and refunds. Check outstanding transactions and queue state before any rollback. Revert the affected Pages commit with a new commit, or redeploy the last compatible function. Preserve orders, accounting history and existing data. Never roll the database back by dropping live tables.
