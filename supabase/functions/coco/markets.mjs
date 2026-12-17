@@ -21,7 +21,7 @@ function link(s,required=false,mail=false){
  ok(u.protocol==='https:'&&!u.username&&!u.password&&u.hostname.includes('.')&&!/[\s\\]/.test(v),'marketLink')
  return u.href
 }
-const locator=d=>d.source.replace(/[#?].*$/,'').replace(/\/$/,'')+'|'+(d.date||'').slice(0,4)+'|'+d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').trim()
+export const locator=d=>d.source.replace(/[#?].*$/,'').replace(/\/$/,'')+'|'+(d.date||'').slice(0,4)+'|'+d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').trim()
 export function normalizeMarket(v,mode='import'){
  ok(v&&!Array.isArray(v)&&typeof v==='object','marketFields')
  const title=text(v.title??v.name,125,true),location=text(v.location??v.place,200,true)
@@ -42,6 +42,8 @@ export function normalizeMarket(v,mode='import'){
  const d={title,location,date:start,end,region:text(v.region,80),source,apply,
    lat,lng,mapSource:link(v.mapSource),feeSource:link(v.feeSource),dateSource:link(v.dateSource),
    deadline,verified,evidence,fee:text(v.fee,600),terms:text(v.terms,1600),requirements:text(v.requirements,1600),
+   country:['NO','SE'].includes(v.country)?v.country:'',
+   applicationState:['open','not_open','closed'].includes(v.applicationState)?v.applicationState:'unknown',
    checked:date(v.checked)?v.checked:null,status:'plan',truck:'both',publish:false,hours:''}
  if(mode==='manual'){
    ok(states.includes(v.status),'marketStatus')
@@ -53,7 +55,7 @@ export function normalizeMarket(v,mode='import'){
  }
  return d
 }
-const initialLeads=reviewed.map(v=>({id:v.id,kind:'market',suggested:true,data:normalizeMarket(v,'reviewed')}))
+export const initialLeads=reviewed.map(v=>({id:v.id,kind:'market',suggested:true,data:normalizeMarket(v,'reviewed')}))
 export const parseLeads=rows=>{
  ok(Array.isArray(rows)&&rows.length>0&&rows.length<=30,'marketCount')
  const markets=rows.map(v=>normalizeMarket(v))
@@ -123,18 +125,31 @@ export function markets({db,env,store,request=fetch}){
  async function leads(records){
    const saved=records.filter(r=>r.kind==='market')
    const used=new Set(saved.filter(x=>x.data.source).map(x=>locator(x.data)))
-   const rows=await db.query("select id,data from coco.market_leads order by checked desc limit 200")
+   const today=osloDay()
+   const rows=await db.query("select id,locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc,id limit 1500",[today])
    const all=new Map(initialLeads.map(row=>[locator(row.data),row]))
    for(const row of rows){
-     const key=locator(row.data),known=all.get(key)
-     if(known?.data.verified&&!row.data.verified){
-       if(row.data.deadline===known.data.deadline)continue
-       // A new source check disagrees. Never continue treating that date as certain.
-       row.data.verified=false
+     const key=row.locator,known=all.get(key)?.data
+     let data=row.data
+     if(known){
+       // A matching reviewed deadline keeps its evidence. A changed date must
+       // be checked by a person even if the report calls it verified.
+       const agreed=known.verified&&data.deadline===known.deadline&&data.source===known.source
+       data={...data,verified:!!agreed,...(agreed?{evidence:known.evidence}:{})}
+       for(const field of ['dateSource','feeSource'])if(!data[field]&&known[field])data[field]=known[field]
+       if(data.lat==null&&known.lat!=null&&known.location===data.location)Object.assign(data,{lat:known.lat,lng:known.lng,mapSource:known.mapSource})
      }
-     all.set(key,{...row,kind:'market',suggested:true})
+     all.set(key,{id:row.id,kind:'market',suggested:true,data})
    }
-   return [...all.values()].filter(v=>(!v.data.end||v.data.end>=osloDay())&&!saved.some(x=>x.id===v.id)&&!used.has(locator(v.data)))
+   const result=[]
+   for(const [key,v] of all){
+     if(v.data.end&&v.data.end<today)continue
+     const savedRow=saved.find(x=>x.id===v.id||x.data.source&&[key,locator(v.data)].includes(locator(x.data)))
+     if(savedRow){
+       if(v.data.research)savedRow.research={...v.data.research,lead:v.id}
+     }else if(!used.has(key))result.push(v)
+   }
+   return result
  }
  async function budget(search){
    ok(ai&&allowed>0,'modelOff',409)

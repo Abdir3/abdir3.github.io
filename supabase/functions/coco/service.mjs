@@ -3,6 +3,7 @@ import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
+import {reportEnabled,recentReports,openReport} from './reports.mjs'
 import {markets,marketActions} from './markets.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
 import {allocatePickup,receiptWithQueue,laneWindow} from './pickup.mjs'
@@ -248,6 +249,15 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(action==='membership')return {role,truck}
     if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
     if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)
+    if(action==='marketReport')return openReport(db,p.id)
+    if(action==='olderReports'){ok(uuid(p.before));return recentReports(db,p.before)}
+    if(action==='marketFeed'){
+      const [head]=await db.query('select id from coco.market_reports order by received desc,id desc limit 1')
+      if(!p.force&&(head?.id||null)===(p.since||null))return {unchanged:true}
+      const reports=await recentReports(db)
+      const records=await db.query("select * from coco.records where kind='market' order by changed desc")
+      return {records,leads:await research.leads(records),reports,connected:reportEnabled(env)}
+    }
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
       case 'queue':{
@@ -328,7 +338,8 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       }
       case 'desk':{
         const records=await db.query('select * from coco.records order by changed desc')
-        const extras={leads:await research.leads(records),providers:research.capabilities}
+        const reports=await recentReports(db)
+        const extras={reports,leads:await research.leads(records),providers:{...research.capabilities,reports:reportEnabled(env)}}
         if(p.overview)return {...extras,records,sales:[],stats:await dashboard(),staffScopes:role==='owner',staff:[]}
         const sales=await finance(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
            (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,

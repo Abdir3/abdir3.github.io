@@ -1,0 +1,114 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {generateKeyPairSync,sign,randomUUID} from 'node:crypto'
+import {providers} from './provider-fixture.mjs'
+import {reviewed} from '../supabase/functions/coco/sources.mjs'
+
+const origin='https://coco.invalid/api/market-reports'
+const row={name:'Mat i parken 2030',place:'Göteborg',country:'SE',region:'Västra Götaland',start:'2030-07-03',
+ end:'2030-07-04',checked:'2026-12-17',deadline:'2030-05-01',verified:true,applicationState:'open',
+ fee:'1 000 SEK',source:'https://festival.example.invalid/food',mapSource:'https://map.example.invalid/location',
+ apply:'https://festival.example.invalid/apply',lat:57.71,lng:11.96,evidence:'Ansökan öppnar snart'}
+const report=(items,createdAt=new Date().toISOString())=>({id:randomUUID(),createdAt,summary:'Markeder i Norge og Sverige',items})
+export const pair=()=>{
+ const {privateKey,publicKey}=generateKeyPairSync('ed25519')
+ const key=Buffer.from(publicKey.export({format:'jwk'}).x,'base64url').toString('base64')
+ const post=(v,opts={})=>{
+   const {timestamp=Math.floor(Date.now()/1000),raw=JSON.stringify(v),send=raw,type='application/json'}=opts
+   const signature=sign(null,Buffer.from('COCO-MARKETS-1\n'+timestamp+'\n'+raw),privateKey)
+   return new Request(origin,{method:'POST',headers:{'Content-Type':type,'X-Coco-Time':String(timestamp),'X-Coco-Signature':signature.toString('base64')},body:send})
+ }
+ return {key,post}
+}
+test('Only signed, fresh research reaches staff. Replays, collisions, malformed rows and overlapping deliveries are safe.',async t=>{
+ const {key,post}=pair()
+ const p=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(p.close)
+ const hear=async(v,expected=200,opts)=>{
+   const r=await p.respond(post(v,opts))
+   const data=await r.json()
+   assert.equal(r.status,expected,JSON.stringify(data).slice(0,150))
+   return data
+ }
+ const v=report([{...row,publish:true,archived:true,status:'confirmed',truck:'taco',kind:'staff',verified:true,notes:'Private'},
+   row,{...row,name:'Other',source:'http://insecure.invalid'},
+   {...row,name:'Town only',lat:50,lng:4,applicationState:'not_open',source:'https://other.example.invalid'},
+   {...row,name:'Private',mapSource:'https://127.0.0.1/a'},{...row,name:'Bad deadline',deadline:'2030-05-99'},
+   {...row,name:'Outside',country:'US'},{...row,name:'No pin',mapSource:null}])
+ assert.equal((await p.respond(new Request(origin,{method:'POST',body:'{}',headers:{'content-type':'application/json'}}))).status,401)
+ assert.equal((await p.respond(pair().post(v))).status,401)
+ await hear(v,401,{send:JSON.stringify(v)+' '})
+ await hear(v,401,{timestamp:Math.floor(Date.now()/1000)-401})
+ await hear(v,415,{type:'text/plain'})
+ await hear(v,413,{raw:'A'.repeat(512*1024+1)})
+ await hear(v,400,{raw:'{'})
+ await hear(report(Array(101).fill(row)),400)
+ await hear({...v,id:'not-a-uuid'},400)
+ await hear({...v,createdAt:'invalid'},400)
+ assert.equal((await p.op('desk')).reports.length,0)
+ const receipts=await Promise.all([hear(v),hear(v)])
+ assert.deepEqual(receipts.map(r=>r.duplicate).sort(),[false,true])
+ const [r]=receipts
+ assert.equal(r.accepted,3);assert.equal(r.added,3);assert.equal(r.mapped,1)
+ assert.deepEqual(r.skipped.map(x=>x.row),[2,3,5,6,7])
+ await hear({...v,summary:'changed'},409)
+ const desk=await p.op('desk')
+ assert.equal(desk.providers.reports,true)
+ assert.equal(desk.reports.length,1)
+ assert.equal(desk.reports[0].id,v.id)
+ assert.equal(desk.reports[0].findings,undefined)
+ const feed=await p.op('marketFeed')
+ assert.equal(feed.reports[0].id,v.id)
+ assert.deepEqual(await p.op('marketFeed',{since:v.id}),{unchanged:true})
+ const added=feed.leads.find(x=>x.data.title===row.name)
+ assert.equal(added.data.country,'SE');assert.equal(added.data.applicationState,'open')
+ assert.equal(added.data.verified,false);assert.equal(added.data.status,'plan')
+ assert.equal(added.data.truck,'both');assert.equal(added.data.publish,false)
+ assert.equal(added.data.notes,undefined);assert.equal(added.data.archived,undefined)
+ for(const item of feed.leads.filter(x=>['Town only','No pin'].includes(x.data.title)))assert.equal(item.data.lat,null)
+ const opened=await p.op('marketReport',{id:v.id})
+ assert.equal(opened.findings.length,3)
+ assert.equal(opened.findings[0].lead,added.id)
+ assert.equal(opened.findings[0].data.research,undefined)
+ assert.equal(opened.digest,undefined)
+ assert.deepEqual(await p.op('olderReports',{before:v.id}),[])
+ await p.op('staff',{email:'taco@example.invalid',role:'kitchen',truck:'taco'})
+ for(const action of ['marketFeed','marketReport','olderReports','desk']){
+   await assert.rejects(p.command(action,{id:v.id,before:v.id}),/denied/)
+   await assert.rejects(p.command(action,{id:v.id,before:v.id},'taco'),/denied/)
+ }
+ assert.equal((await p.command('catalog')).reports,undefined)
+ const saved=await p.op('marketSave',{id:added.id,data:{...added.data,status:'apply',terms:'Do not touch'}})
+ const updated=report([{...row,terms:'New',fee:'1 200 SEK'}])
+ assert.equal((await hear(updated)).updated,1)
+ assert.equal((await hear(report([row],new Date(Date.now()-100000).toISOString()))).older,1)
+ const refreshed=await p.op('marketFeed',{since:v.id})
+ assert.equal(refreshed.leads.some(x=>x.id===added.id),false)
+ assert.deepEqual(refreshed.records[0].data,saved.data)
+ assert.equal(refreshed.records[0].research.id,updated.id)
+ assert.equal((await p.db.query("select data from coco.market_leads where id=$1",[added.id]))[0].data.fee,'1 200 SEK')
+ assert.equal((await p.db.query("select count(*)::int n from coco.applications"))[0].n,0)
+ assert.equal((await hear(report([]))).accepted,0)
+ assert.equal(p.messages.length,0)
+})
+test('Matching official deadlines retain reviewed evidence and a change always needs review',async t=>{
+ const {key,post}=pair()
+ const p=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(p.close)
+ const future=reviewed.filter(v=>v.end>=new Date().toISOString().slice(0,10))
+ const upload=async rows=>{
+   const v=report(rows.map(r=>({...r,country:'NO',evidence:'AI claim'})))
+   const res=await p.respond(post(v));assert.equal(res.status,200)
+   const desk=await p.op('desk')
+   assert.equal(desk.leads.length,future.length)
+   return desk.leads
+ }
+ const leads=await upload(future)
+ const v=future.find(l=>l.verified)
+ if(v){
+   const find=list=>list.find(r=>r.data.title===v.name).data
+   assert.equal(find(leads).verified,true)
+   assert.equal(find(leads).evidence,v.evidence)
+   assert.equal(find(await upload([{...v,deadline:null}])).verified,false)
+ }
+})

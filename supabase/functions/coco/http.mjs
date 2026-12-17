@@ -1,3 +1,4 @@
+import {receiveReport} from './reports.mjs'
 import {service} from './service.mjs'
 import {requireOK as ok} from './catalog.mjs'
 export async function handler(options){
@@ -75,6 +76,10 @@ export async function handler(options){
       ok(req.method==='POST')
       const bearer=req.headers.get('authorization')?.replace(/^Bearer /,'')
       if(base==='work'){ok(env.WORK_TOKEN&&env.WORK_TOKEN===bearer,'denied',403);const app=await merchant();await app.work();await app.research();return reply(true)}
+      if(base==='market-reports'){
+        ok(!options.testProfile||options.testProfile.site,'denied',403)
+        return reply(await receiveReport(req,db,env,now()))
+      }
       const raw=await req.text()
       ok(raw.length<=6000000,'size',413)
       if(base==='stripe'){const app=await merchant();ok(app!==offline,'unavailable',503);await app.pay.webhook(raw,req.headers.get('stripe-signature'));schedule(true);return reply(true)}
