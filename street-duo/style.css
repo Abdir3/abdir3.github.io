@@ -307,16 +307,16 @@ html[lang=fa] .eyeline{letter-spacing:0}
 .qr .textlink{display:block;overflow-wrap:anywhere;margin-block:16px}
 .qr-actions{display:flex;flex-wrap:wrap;gap:8px}
 .qr-actions .btn{min-width:74px;min-height:48px;padding-inline:15px}
-.qr figure{margin:0;padding:18px 8px;background:white;color:#171614;text-align:center;border-radius:20px}
-.qr figure strong{display:block;font-size:1.4rem;overflow-wrap:anywhere}
-.qr canvas{display:block;max-width:100%;height:auto;margin-inline:auto}
+.qr-actions a:not([href]){opacity:.4;pointer-events:none}
+.qr figure{margin:0;text-align:center}
+.qr figure strong{display:block;font-size:1.1rem;overflow-wrap:anywhere;margin-bottom:8px}
+.qr canvas{display:block;width:min(100%,298px);height:auto;aspect-ratio:595/842;margin-inline:auto;background:white;box-shadow:0 3px 22px #19171318}
 @media print{
  body.manage:has(#qr) :is(.deskbar,.deskhead,.desknav,.qr>div,#toast,dialog){display:none!important}
  body.manage:has(#qr) :is(.qr,.workspace,#panel){display:block;margin:0 auto;width:100%;max-width:none;padding:0;border:0;box-shadow:none}
- .qr figure{break-inside:avoid;padding-top:2cm}
- .qr figure strong{font-size:28pt}
- .qr figure canvas{width:15cm}
- .qr figure figcaption{font-size:17pt}
+ .qr figure{break-inside:avoid;padding:0}
+ .qr figure strong{display:none}
+ .qr figure canvas{width:min(18cm,100%,68vh);height:auto;box-shadow:none}
 }
 @media(max-width:640px){
  .manage .desknav{gap:5px}.manage .desknav .pill{font-size:.95rem;padding:7px 10px}

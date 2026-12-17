@@ -3,12 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#ffda57">
 <title>Personvern — Coco</title>
 <meta name="description" content="Personvernerklæring for Coco. Innlogging med Google for ansatte, lagring hos Supabase, og hva nettstedet ellers lagrer.">
 <link rel="icon" href="assets/coco.svg">
 <link rel="stylesheet" href="style.css">
 <style>
+ @font-face{font-family:Vazirmatn;src:url(assets/f5.woff2);font-weight:100 900;font-display:swap}
  body.shop{background:linear-gradient(#ffdf77 0%,#ffe7a1 22%,#fff0c3 46%,#ffd8be 68%,#ffabd0 100%);min-height:100vh}
  .policy-page .mast{background:#ffdf70f2;backdrop-filter:blur(16px)}
  .policy-page .mast .tools a{font-weight:660;letter-spacing:-.02em;white-space:nowrap}
@@ -24,6 +26,13 @@
  .policy li{margin:.28em 0}
  .policy article a{color:#c4004a;font-weight:750;text-decoration:underline;text-underline-offset:3px}
  .policy article a:hover{color:#8d0034}
+ .policy [id]{scroll-margin-top:112px}
+ .policy [lang=fa]{text-align:right}
+ .policy article [lang=fa] :is(h2,p){font-family:Vazirmatn,Arial,sans-serif}
+ .policy article [lang=fa] p{font-size:1.08rem;line-height:1.85}
+ .policy-languages{display:flex;flex-wrap:wrap;gap:0 18px}
+ .policy-languages a{display:inline-flex;min-height:44px;align-items:center}
+ .policy-languages a[lang=fa]{font-family:Vazirmatn,Arial,sans-serif}
  .policy .summary{margin-top:2.2em;padding-top:1.35em;border-top:1px solid #4f261928}
  .policy .summary p{font-size:1rem}
  .policy-page footer{padding-bottom:12px}
@@ -46,15 +55,16 @@
  <article>
   <div class="eyeline"><i></i><span></span>Coco</div>
   <h1>Personvern</h1>
-  <p class="updated">Sist oppdatert: 16. desember 2026</p>
-  <p>Coco er en matvogn med tacos og crêpes. Her står det hvilke personopplysninger siden og innloggingen faktisk bruker.</p>
+  <div class="policy-languages"><a href="#bestilling">Bestilling</a><a href="#en" lang="en">English</a><a href="#fa" lang="fa" dir="rtl">فارسی</a></div>
+  <p class="updated">Sist oppdatert 17. desember 2026</p>
+  <p>Her kan du lese hvordan Coco bruker opplysninger om deg ved bestilling, booking og innlogging.</p>
 
   <h2>Hvem som er ansvarlig</h2>
   <p>Behandlingsansvarlig er Coco, drevet av Abdir Abdulle.</p>
   <p>Skriv til oss om personvern på <a href="mailto:abdir611@gmail.com">abdir611@gmail.com</a>.</p>
 
   <h2>Innlogging med Google</h2>
-  <p>Ansatte logger inn med Google for å bruke drift, kjøkken og henteskjerm. Appen hos Google heter Coco Food. Innloggingen går via Supabase.</p>
+  <p>Ansatte logger inn med Google for å bruke drift og kjøkken. Henteskjermen viser vogn, hentenummer og status. Den viser ingen navn eller telefonnumre. Appen hos Google heter Coco Food. Innloggingen går via Supabase.</p>
   <p>Når noen logger inn med Google, får vi</p>
   <ul>
    <li>navn</li>
@@ -62,7 +72,7 @@
    <li>profilbilde</li>
    <li>Google-kontoens ID</li>
   </ul>
-  <p>Vi bruker dette til innlogging og tilgangskontroll, ikke til noe annet. Navn og e-post viser hvem som er inne. Profilbildet og konto-ID-en følger med fra Google og lagres sammen med innloggingen. Innlogging alene åpner ikke verktøyene. Kontoen må være godkjent.</p>
+  <p>Vi bruker dette til innlogging og tilgangskontroll. For å kunne følge opp endringer lagrer vi også hvilken medarbeider som utførte dem. Profilbildet og konto-ID-en følger med fra Google og lagres sammen med innloggingen. Innlogging alene åpner ikke verktøyene. Kontoen må være godkjent.</p>
 
   <h2>Hvem som behandler opplysningene</h2>
   <p>Supabase behandler og lagrer innloggingen. Nettstedet ligger på GitHub Pages, som leverer sidene og ikke lagrer Google-profilen.</p>
@@ -89,7 +99,8 @@
    <li>en tilfeldig ID for denne nettleseren, så bestillinger kan skilles fra hverandre</li>
    <li>handlekurven</li>
    <li>merknad til kjøkkenet</li>
-   <li>nummer og referanse for siste bestilling, så den kan følges</li>
+   <li>en lagret kopi av den offentlige menyen, slik at du kan se den ved dårlig nett</li>
+   <li>nummer og referanse for siste bestilling, samt navn på vognen, hentested og bestillingstid for å vise hentenummeret ved dårlig nett</li>
    <li>en midlertidig nøkkel, så samme bestilling ikke sendes to ganger</li>
   </ul>
   <p>For ansatte, i tillegg:</p>
@@ -102,18 +113,28 @@
   <p>Nettleseren kan lagre en kopi av den offentlige menyen og deler av siden for å gjøre dem raskere på ustabile nettverk.</p>
   <p>Lokal lagring brukes ikke til analyse eller reklame. Du kan slette den i nettleseren.</p>
 
-  <h2>Bestilling og booking</h2>
+  <h2 id="bestilling">Bestilling og booking</h2>
   <p>Dette er ikke en del av Google-innloggingen.</p>
   <p>Du kan se demomenyen uten å oppgi personopplysninger. Når bestilling er åpen, ber vi om fornavn og mobilnummer. Vi lagrer disse sammen med vogn, varer, tilvalg, merknad, beløp, betalingsreferanse og status hos Supabase for å behandle bestillingen. Ikke skriv sensitive opplysninger i merknadsfeltet.</p>
   <p>Stripe behandler kort- og lommebokbetaling når vi tilbyr nettbetaling. COCO får betalingsstatus og en referanse, ikke hele kortnummeret. Når du ber om SMS, behandler Twilio mobilnummeret og meldingene om mottatt bestilling og henting. Vi bruker ikke nummeret til markedsføring. Du kan velge bort hentemeldingen på statussiden. Hold den personlige statuslenken privat.</p>
-  <p>Er booking skrudd på, sendes navn, e-post, telefon og det du skriver om arrangementet til Supabase, så vi kan svare. I testmodus sendes ikke skjemaet.</p>
-  <p>Vi bruker opplysningene bare til å lage maten eller svare på forespørselen. Vi sletter dem når du ber om det, eller når vi ikke trenger dem lenger.</p>
+  <p>Når du sender en bookingforespørsel, lagres navnet ditt, e-postadressen din, eventuelt telefonnummer og informasjonen om arrangementet hos Supabase. Dette skjer også når matbestilling er stengt. Forespørselen blir først en reservasjon når vi har bekreftet den.</p>
+  <p>Når en matbestilling er avsluttet eller avvist og det har gått minst 24 timer siden den ble lagt inn, fjerner neste opprydding fornavn og mobilnummer fra bestillingen. Selve ordren og betalingsreferansen kan bli stående. Bookingforespørsler behandles separat.</p>
 
-  <section class="summary" lang="en">
+  <section id="en" class="summary" lang="en">
    <h2>English summary</h2>
-   <p>Coco is a food truck run by Abdir Abdulle. Staff sign in to the internal tools with Google, through an app named Coco Food and Supabase authentication. We receive the Google account’s name, email address, profile picture and account ID, and use them only to sign the person in and decide who has access. Supabase stores the sign-in data. The site is hosted on GitHub Pages. We do not sell personal data or share it for advertising. We keep staff sign-in data while the person needs access, and delete it on request. You can ask for access, correction or deletion, and you can complain to Datatilsynet, the Norwegian Data Protection Authority.</p>
-   <p>The site does not set its own cookies. The home page uses local storage for the language, a random browser id, the cart, a kitchen note, the latest order reference and a short-lived key that stops a double submit. Staff devices also keep the sign-in session and a few display settings. This privacy page stores nothing. An order sends the items, note, total and browser id to Supabase so the kitchen can see it. Payment is at the truck. The site does not take card payments or run analytics. When the booking form is live, the name, email, phone and event details you submit are sent to Supabase so we can reply. In trial mode that form is not sent.</p>
-   <p>Contact: <a href="mailto:abdir611@gmail.com">abdir611@gmail.com</a>. Last updated: 16 December 2026.</p>
+   <p>Coco is a food truck run by Abdir Abdulle. Staff sign in to the internal tools with Google, through an app named Coco Food and Supabase authentication. We receive the Google account’s name, email address, profile picture and account ID, to sign staff in and decide who has access. We also record which staff member made operational changes. Supabase stores the sign-in data. The site is hosted on GitHub Pages. We do not sell personal data or share it for advertising. We keep staff sign-in data while the person needs access, and delete it on request. You can ask for access, correction or deletion, and you can complain to Datatilsynet, the Norwegian Data Protection Authority.</p>
+   <p>The site does not set its own cookies. The home page uses local storage for the language, a random browser id, the cart, a kitchen note, a copy of the public menu, the last order reference, pickup number, truck, pickup point, order time and a short-lived key that stops a double submit. Staff devices also keep the sign-in session and a few display settings. This privacy page stores nothing. The browser also keeps a copy of the public site and menu for weak connections.</p>
+   <p>Ordering requires a first name and mobile number. Supabase stores them with the order, including the truck, items, notes, amount, payment reference and status. Avoid sensitive information in notes. When online payment is available, Stripe handles the card or wallet. COCO receives a payment reference and status. With your confirmation Twilio processes your number for an order receipt and a ready message. The status link is private. You can stop the ready message on that page.</p>
+   <p>The public pickup screen shows truck names, numbers and stages. After a completed or rejected order is at least 24 hours old, the next cleanup removes the name and mobile number from the order. Order and payment records can remain.</p>
+   <p>Submitting a booking enquiry saves your name, email, optional phone number and event details in Supabase even when food ordering is closed. The reservation requires confirmation.</p>
+   <p>Contact: <a href="mailto:abdir611@gmail.com">abdir611@gmail.com</a>. Last updated 17 December 2026.</p>
+  </section>
+  <section id="fa" class="summary" lang="fa" dir="rtl">
+   <h2>اطلاعات سفارش و رزرو</h2>
+   <p>برای دیدن منو به حساب کاربری نیاز ندارید. برای ثبت سفارش، نام کوچک و شماره همراه شما همراه با جزئیات سفارش و وضعیت پرداخت در Supabase ذخیره می‌شود. در بخش توضیحات، اطلاعات حساس ننویسید. مرورگر سبد خرید، منو و مشخصات تحویل آخرین سفارش را برای زمان قطعی اینترنت نگه می‌دارد.</p>
+   <p>پرداخت اینترنتی از طریق Stripe انجام می‌شود. با تأیید شما، Twilio پیامک ثبت سفارش و آماده شدن غذا را ارسال می‌کند. پیوند پیگیری را خصوصی نگه دارید. می‌توانید پیامک دوم را در همان صفحه لغو کنید. صفحه عمومی تحویل فقط نام ماشین، شماره سفارش و وضعیت آن را نشان می‌دهد.</p>
+   <p>وقتی سفارش پایان یافته یا رد شده باشد و حداقل ۲۴ ساعت از ثبت آن گذشته باشد، در پاک‌سازی بعدی نام و شماره همراه از سفارش حذف می‌شود. اطلاعات سفارش و پرداخت ممکن است باقی بماند.</p>
+   <p>حتی وقتی سفارش غذا بسته است، با ارسال درخواست رزرو، نام، ایمیل، تلفن اختیاری و اطلاعات رویداد برای پاسخ‌گویی در Supabase ثبت می‌شود. رزرو پس از تأیید ما قطعی است. برای دسترسی، اصلاح یا حذف اطلاعات، به نشانی ایمیل بالا پیام بدهید.</p>
   </section>
  </article>
 <p lang="en">You can browse the demo menu without placing an order. When online ordering is open we use your first name, mobile number and order details to prepare your food and show pickup status. Supabase stores the order. Stripe processes payments and Twilio delivers requested order notifications. Keep your status link private.</p>

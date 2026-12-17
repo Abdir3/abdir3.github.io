@@ -154,6 +154,28 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    assert.equal(await second.innerText('.bagbtn span'),'0')
    assert.equal(backend.intents.size,2)
    await shot(p,'receipt');await shot(a,'new')
+   const offlineReceipt=await p.evaluate(()=>JSON.parse(localStorage.getItem('coco.receipt')))
+   assert.equal(offlineReceipt.point.truck,'COCO Taco')
+   assert.doesNotMatch(JSON.stringify(offlineReceipt),/Nora|lime|Guacamole|Pollo|\+4790000000/)
+   const dropStatus=r=>r.request().postDataJSON()?.action==='track'?r.abort():r.fallback()
+   await p.route('**/api',dropStatus)
+   await p.reload()
+   await p.waitForSelector('#pickup-gap .tickethead')
+   assert.match(await p.innerText('#pickup-gap'),/Lagret hentenummer/i)
+   assert.ok((await p.innerText('#pickup-gap')).includes(expectedTicket))
+   assert.doesNotMatch(await p.innerText('#pickup-gap'),/Maten er klar|Betalt|Nora|lime/i)
+   await shot(p,'saved-number')
+   // Test the manual retry while the link is still down, then restore it.
+   // A successful background poll legitimately removes the retry button.
+   const retry=p.waitForRequest(r=>r.url().endsWith('/api')&&r.postDataJSON()?.action==='track')
+   await tap(p,'refreshTicket')
+   await retry
+   await p.waitForSelector('#pickup-gap [data-do=refreshTicket]:enabled')
+   await p.unroute('**/api',dropStatus)
+   await p.evaluate(()=>window.dispatchEvent(new Event('online')))
+   await p.waitForSelector('.ordersteps')
+   assert.equal(await p.locator('#pickup-gap').count(),0)
+   assert.equal(backend.intents.size,2)
    if(walkthrough){
      // Show the kitchen overrun style with an isolated, short-lived ticket timestamp.
      await a.evaluate(()=>{
@@ -213,7 +235,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    assert.equal(await p.innerText('.bagbtn span'),'0')
    for(const screen of [p,a,b,other])assert.equal(await screen.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
    assert.deepEqual(errors,[])
-   console.log('PASS',model,walkthrough?'#042 two tacos + wall + collection':'multi-item','+ two tabs + cancel + decline + retry + reload + signed event + kitchen separation + private link + ready SMS')
+   console.log('PASS',model,walkthrough?'#042 two tacos + wall + collection':'multi-item','+ two tabs + cancel + decline + retry + reload + offline pickup + signed event + kitchen separation + private link + ready SMS')
  }catch(e){console.error(model,errors,requests.slice(-7));throw e}
  finally{await browser.close();await backend.close()}
 }

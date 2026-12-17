@@ -91,3 +91,7 @@
  .market-deadline{gap:8px;padding:11px}.market-deadline .due{font-size:11px}
 }
 @media(max-width:360px){.market-actions{gap:6px}.market-actions .soft-action{padding:10px 11px;font-size:12px}.atlas-mode{padding:6px 11px}.apply-actions>*{padding:9px}}
+.desktop-draft{margin:8px 0 14px;border-radius:14px;background:#effbf8;padding:0 14px 4px}
+.desktop-draft summary{min-height:48px;cursor:pointer;padding-block:14px;font-weight:720}
+.desktop-draft[open]{padding-bottom:14px}
+#desktop-prompt{white-space:pre-line;overflow-wrap:anywhere;font-size:14px;line-height:1.5;margin-block:10px;color:#153535;text-align:left}

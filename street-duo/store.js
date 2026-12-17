@@ -487,6 +487,7 @@ async function checkoutView(){
  box.innerHTML=`<form id="guest">${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
  ${field(t('Mobilnummer','Mobile number','شماره همراه'),'phone','tel','+47 ',true,'autocomplete="tel" dir="ltr" inputmode="tel" maxlength="32" placeholder="+47 123 45 678"')}
  ${service.sms?`<label class="option"><input type="checkbox" name="sms" required>${t('Send meg to SMS fra Coco Food om bestillingen, ved betaling og når maten er klar.','Send me two Coco Food order texts, after payment and when ready.','دو پیامک از کوکو فود پس از پرداخت و هنگام آماده شدن غذا برایم بفرستید.')}</label>`:''}
+ ${privacyNotice()}
  <div role="alert" class="err"></div>
  <button class="paybtn wide">${t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')} ${ic('arrow')}</button>
  ${button('cart',t('Endre kurven','Edit basket','ویرایش سبد خرید'),'addmore')}</form>`
@@ -567,14 +568,49 @@ async function renderPayment(r,token){
    }catch{pendingUI()}finally{submitting=false;btn.disabled=false}
  }
 }
-async function track(){
+// Only confirmed tickets have a pickup snapshot. It cannot be used to issue
+// food, authorize another payment or infer a live preparation stage.
+function showSavedPickup(){
+ if(active!=='order'||!receipt?.token||$('#expired-ticket')||$('#pickup-gap'))return
+ const saved=get('receipt',null)
+ const recent=saved?.token===receipt.token&&Number.isInteger(saved.num)&&saved.point&&
+   Date.parse(saved.point.paid)>Date.now()-4*3600e3
+ const message=t('Ingen kontakt med kjøkkenet. Vi prøver igjen.','Can’t reach the kitchen. Reconnecting.','ارتباط با آشپزخانه قطع است. دوباره تلاش می‌کنیم.')
+ const card=$('.orderpaper')
+ if(card){
+   card.insertAdjacentHTML('afterbegin',`<p class="offline-menu" id="pickup-gap" role="status">${message} ${t('Viser siste kjente status.','Showing last known status.','آخرین وضعیت دریافت‌شده نمایش داده می‌شود.')}</p>`)
+   const optOut=card.querySelector('[data-do=noSMS]')
+   if(optOut)optOut.disabled=true
+   return
+ }
+ app.innerHTML=nav()+`<section class="orderpaper" id="pickup-gap" data-key="cached">
+  ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
+   <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b><p>${ic('pin',18)} ${esc(saved.point.location)}</p></div>`:''}
+  <p class="pickup-help" role="status">${message} ${t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
+ </section>`
+}
+// A tap, a foreground event and the regular poll can coincide. Share one
+// request within this view so an older response cannot undo a newer stage.
+let ticketRequest
+function track(){
+ if(ticketRequest?.view===viewKey&&ticketRequest?.token===receipt?.token)return ticketRequest.promise
+ const job={view:viewKey,token:receipt?.token}
+ ticketRequest=job
+ job.promise=readTicket().finally(()=>{if(ticketRequest===job)ticketRequest=null})
+ return job.promise
+}
+async function readTicket(){
  if($('#expired-ticket'))return
  if(!receipt)return go('market')
  const token=receipt.token,screen=viewKey
  let o
  try{o=await rpc('track',{token})}
  catch(e){
-   if(!['missing','invalid'].includes(e.message))throw e
+   if(!['missing','invalid'].includes(e.message)){
+     if(screen===viewKey&&active==='order'&&receipt?.token===token){online=false;showSavedPickup()}
+     return
+   }
    o={state:'missing'}
  }
  if(screen!==viewKey||active!=='order'||receipt?.token!==token)return
@@ -595,10 +631,21 @@ async function track(){
    if(JSON.stringify(cart)===pending.bag){cart=[];updateBasket()}
    setPending(null)
  }
- if(location.hash==='#receipt-'+token)history.replaceState(null,'',location.pathname+'#order')
+ const linked=location.hash==='#receipt-'+token
+ if(linked)history.replaceState(null,'',location.pathname+'#order')
  const key=[o.num,o.status,o.refunded,lang,o.smsOptIn].join('.')
- if($('.orderpaper')?.dataset.key===key)return
- receipt.num=o.pickup??o.num;put('receipt',receipt)
+ if($('.orderpaper')?.dataset.key===key){
+   $('#pickup-gap')?.remove()
+   const optOut=$('.orderpaper [data-do=noSMS]')
+   if(optOut)optOut.disabled=false
+   return
+ }
+ receipt={token,num:o.pickup??o.num}
+ if(o.status<3)receipt.point={truck:o.truckName,location:o.location,paid:o.created}
+ // A receipt already being watched in a different tab must not overwrite
+ // a newer purchase every time the older ticket changes status.
+ const saved=get('receipt',null)
+ if(!saved||saved.token===token||linked)put('receipt',receipt)
  const ready=o.status===2
  const pickupNote=o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
@@ -640,6 +687,11 @@ const storeActions={
  },
  less:v=>changeCount(v,-1),more:v=>changeCount(v,1),pay:()=>{close();go('checkout')},
  resume:settle,abandon:async()=>{if(!pending||submitting)return;const token=pending.token;await renderPayment(await rpc('cancel',{token}),token)},
- finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){receipt=null;put('receipt',null)}go('home')},
+ refreshTicket:async(v,x,b)=>{b.disabled=true;try{await track()}finally{b.disabled=false}},
+ finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){
+   if(get('receipt',null)?.token===receipt?.token)put('receipt',null)
+   receipt=null
+ }else receipt=get('receipt',receipt)
+ go('home')},
  noSMS:async(v,x,b)=>{await rpc('noSMS',{token:receipt.token});b.remove()}
 }

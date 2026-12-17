@@ -137,6 +137,9 @@ label.option b{margin-inline-start:auto}
 .taxline{display:block;font-size:.9rem;text-align:end;margin-block:-8px 12px;color:#504e44}
 #guest input:not([type=checkbox]){min-height:54px;font-size:18px}
 #guest input[type=tel]{text-align:start;font-variant-numeric:tabular-nums}
+.privacy-note,.booking-notice{display:block;font-size:.9rem;line-height:1.45;color:#4c493f}
+.privacy-note{display:inline-flex;align-items:center;gap:.38em;min-height:44px;width:fit-content;text-decoration:underline;text-underline-offset:3px}
+.privacy-note svg{flex-shrink:0}
 .sms-failed{display:inline-block;margin:4px 0 10px;padding:4px 9px;font-size:.85rem;font-weight:800;border-radius:9px;background:#ffcf5b;color:#251d0e}
 .pickup section b small{display:block;line-height:1.2;font-size:clamp(12px,1.8vw,28px);letter-spacing:0}
 .closed-truck{padding-block:10svh;display:grid;gap:20px;justify-items:start}
@@ -223,6 +226,8 @@ label.option b{margin-inline-start:auto}
 @media(max-width:460px){.topline .mark svg{width:80px}.toptools{gap:9px}}
 @media(max-width:365px){.toptools{gap:6px}}
 
+.orderpaper .pickup-help{font-size:17px;line-height:1.5;margin:22px 6px}
+.orderpaper #pickup-gap{position:sticky;top:8px;z-index:2}
 .offline-menu{margin-bottom:14px;font-size:15px;border-radius:14px;line-height:1.4;background:#fee19a;color:#3f2d0d;padding:12px;text-align:center;font-weight:700}
 @media(prefers-reduced-motion:no-preference){
  .orderwrap,.cartsummary{animation:reveal .42s cubic-bezier(.18,.76,.22,1) both}

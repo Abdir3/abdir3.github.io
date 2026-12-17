@@ -306,45 +306,20 @@ function qrPanel(){
  return `<div class="qr"><div>${select(t('Velg vogn eller side','Choose a truck or page','انتخاب ماشین یا صفحه'),'destination',options,options[0][0])}
  <a class="textlink" id="target" dir="ltr" target="_blank" rel="noopener"></a>
  <div class="qr-actions"><a class="btn dark" id="download" download>PNG</a><a class="btn dark" id="download-pdf" download>PDF</a>
- ${button('printQR',t('Skriv ut','Print','چاپ'),'btn')}</div></div>
- <figure><strong id="qr-title" dir="auto"></strong><canvas id="qr" aria-label="QR"></canvas><figcaption>Skann for å bestille · Scan to order</figcaption></figure></div>`
+ ${button('printQR',t('Skriv ut','Print','چاپ'),'btn','disabled')}</div></div>
+ <figure><strong id="qr-title" dir="auto"></strong><canvas id="qr" aria-label="QR"></canvas></figure></div>`
 }
-// A4 vector code. Hex text keeps punctuation in truck names out of the PDF syntax.
-function qrPdf(qr,url){
- const n=qr.getModuleCount(),unit=Math.floor(460/(n+8)),x=(595-n*unit)/2,y=(842-n*unit)/2
- const name=$('#qr-title').textContent
- const title=/^[\x20-\xff]+$/.test(name)?name:'COCO Street Food'
- const hex=[...title].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('')
- let commands='1 0.85 0.16 rg 0 812 595 30 re f\n0 g\nBT /F 18 Tf 70 760 Td (COCO   /   STREET FOOD) Tj ET\n'
- commands+='BT /F '+Math.min(42,Math.floor(620/title.length))+' Tf 70 707 Td <'+hex+'> Tj ET\nBT /F 22 Tf 70 660 Td (Skann for \\345 bestille) Tj ET\n'
- for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(qr.isDark(i,j))commands+=[x+j*unit,y+(n-i-1)*unit,unit,unit,'re f\n'].join(' ')
- commands+='BT /F 22 Tf 70 140 Td (Scan to order) Tj ET\nBT /F '+Math.min(11,Math.floor(780/url.length))+' Tf 70 110 Td ('+url+') Tj ET\n'
- const objects=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count 1 /Kids [3 0 R] >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F 4 0 R >> >> /Contents 5 0 R >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>','<< /Length '+commands.length+' >>\nstream\n'+commands+'endstream']
- let pdf='%PDF-1.4\n',index='xref\n0 6\n0000000000 65535 f \n'
- objects.forEach((object,i)=>{index+=String(pdf.length).padStart(10,'0')+' 00000 n \n';pdf+=(i+1)+' 0 obj\n'+object+'\nendobj\n'})
- return new Blob([pdf+index+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+pdf.length+'\n%%EOF\n'],{type:'application/pdf'})
-}
-let qrBlob
-function makeQR(){
+async function makeQR(){
  const s=$('[name=destination]');if(!s)return
- const draw=()=>{
-   if(!s.isConnected||!window.qrcode||!/^[a-z0-9_-]+$/i.test(s.value))return
-   const url='https://abdir3.github.io/street-duo/#'+s.value
-   $('#target').href=url;$('#target').textContent=url
-   $('#qr-title').textContent=s.selectedOptions[0].text
-   const qr=qrcode(0,'M');qr.addData(url);qr.make()
-   const n=qr.getModuleCount(),cv=$('#qr'),ctx=cv.getContext('2d')
-   cv.width=cv.height=(n+8)*28;ctx.fillStyle='white';ctx.fillRect(0,0,cv.width,cv.height);ctx.fillStyle='black'
-   for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(qr.isDark(i,j))ctx.fillRect((j+4)*28,(i+4)*28,28,28)
-   const file='COCO-'+s.value
-   $('#download').href=cv.toDataURL();$('#download').download=file+'.png'
-   if(qrBlob)URL.revokeObjectURL(qrBlob)
-   qrBlob=URL.createObjectURL(qrPdf(qr,url))
-   $('#download-pdf').href=qrBlob;$('#download-pdf').download=file+'.pdf'
+ try{
+  await Promise.all([staffModule('assets/qr.js'),staffModule('qr-print.js'),
+   ...['64px Anton','800 15px "DM Sans"','700 64px Vazirmatn'].map(v=>document.fonts.load(v).catch(()=>{}))])
+  if(!s.isConnected)return
+  s.onchange=()=>drawTruckSign(s)
+  s.onchange()
+ }catch{
+  if(s.isConnected)say(errorMsg())
  }
- s.onchange=draw
- if(window.qrcode)return draw()
- const lib=document.createElement('script');lib.src='assets/qr.js';lib.onload=draw;lib.onerror=()=>say(errorMsg());document.head.append(lib)
 }
 function managementChange(e){
  if(active!=='manage')return;

@@ -307,6 +307,7 @@ const field=(label,k,type='text',val='',req=true,more='')=>`<label>${label}<inpu
 const select=(label,k,items,v)=>`<label>${label}<select name="${k}">${items.map(([id,n])=>`<option value="${esc(id)}" ${v===id?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
 const submitButton=s=>`<div class="err" role="alert"></div><button class="btn dark full">${s}</button>`;
 const notesField=(value='')=>`<label>${t('Merknad','Notes','یادداشت')}<textarea name="notes" maxlength="500" rows="3">${esc(value)}</textarea></label>`;
+const privacyNotice=()=>`<a class="privacy-note" rel="noopener" target="_blank" href="personvern.html#${lang==='nb'?'bestilling':lang}">${t('Slik bruker vi opplysningene dine','How we use your details','نحوه استفاده از اطلاعات شما')} ${ic('upRight',15)}</a>`
 function booking(){
  modal(`<h3>${t('Book en vogn','Book a truck','رزرو ماشین')}</h3>
  <form id="booking">${select(t('Matvogn','Truck','ماشین'),'truck',truckOptions(true),truck)}
@@ -314,6 +315,8 @@ function booking(){
  <div class="twocol">${field(t('Dato','Date','تاریخ'),'date','date','',true,'min="'+today()+'"')+field(t('Start','Start','شروع'),'start','time')}</div>
  <div class="twocol">${field(t('Timer','Hours','ساعت'),'duration','number',3,true,'min="1" max="72"')+field(t('Gjester','Guests','مهمان'),'guests','number',40,true,'min="1" max="100000"')}</div>
  ${field(t('Sted','Location','آدرس'),'location')+field(t('Navn','Name','نام'),'name')+field(t('E-post','Email','ایمیل'),'email','email')+field(t('Telefon','Phone','تلفن'),'phone','tel','',false)+notesField()}
+ <small class="booking-notice">${t('Dette er en ekte forespørsel. Vognen er først booket når du får en bekreftelse.','This sends a real enquiry. Your truck is reserved once we confirm it.','این درخواست واقعی است. رزرو پس از تأیید ما قطعی می‌شود.')}</small>
+ ${privacyNotice()}
  ${submitButton(t('Send forespørsel','Send request','ارسال درخواست'))}</form>`,'sheetbody')
  const id=uid()
  formHandler('#booking',async d=>{
@@ -336,7 +339,8 @@ async function route(stay=false){
    setSession({access_token:hash.slice(9)});hash='manage';history.replaceState(null,'','#manage')
  }
  if(hash.startsWith('receipt-')&&/^[0-9a-f-]{36}$/.test(hash.slice(8))){
-   receipt={token:hash.slice(8)};hash='order'
+   if(receipt?.token!==hash.slice(8))receipt={token:hash.slice(8)}
+   hash='order'
  }
  if(hash==='menu'||hash==='trucks-menu')hash='market'
  if(['booking','book'].includes(hash)){history.replaceState(null,'','#home');hash='home';stay='book'}
@@ -376,7 +380,10 @@ async function route(stay=false){
    }finally{clearTimeout(fallback)}
   }
   if(run!==viewKey)return
-  if(hash==='order')return await track()
+  if(hash==='order'){
+    const fallback=receipt?.point?setTimeout(()=>{if(run===viewKey)showSavedPickup()},navigator.onLine?1500:0):null
+    try{return await track()}finally{clearTimeout(fallback)}
+  }
   if(hash==='checkout')return await checkoutView()
   if(hash==='manage')return await manage()
   if(hash==='kitchen')return await kitchen()

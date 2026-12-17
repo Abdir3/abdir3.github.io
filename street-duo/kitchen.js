@@ -887,11 +887,11 @@ async function poll(){
    if(changed&&active==='shop')refreshPublic()
    if(changed&&active==='kitchen'){if(!role)return go('manage');drawKitchen()}
  }
- online=!service.cached;queueStatus='ok';connection()
- }catch{online=false;queueStatus='offline';connection();if(active==='shop'&&rev)viewSavedMenu();if(active==='display')wallStatus(true);if(active==='order')say(t('Frakoblet · prøver igjen','Offline · reconnecting','اتصال قطع شده است'))}finally{polling=false}
+ online=!service.cached&&!$('#pickup-gap');queueStatus='ok';connection()
+ }catch{online=false;queueStatus='offline';connection();if(active==='shop'&&rev)viewSavedMenu();if(active==='display')wallStatus(true);if(active==='order')showSavedPickup()}finally{polling=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();wake()}});
-window.addEventListener('offline',()=>{if(active==='shop'&&rev)viewSavedMenu()})
+window.addEventListener('offline',()=>{if(active==='shop'&&rev)viewSavedMenu();if(active==='order')showSavedPickup()})
 window.addEventListener('online',()=>{lastFetch=0;poll()});
 async function start(){
  chooseLanguage(location.hash.slice(1));await signInCheck();
@@ -901,7 +901,7 @@ async function start(){
  let nextSync=0
  setInterval(()=>{
    if(document.hidden||Date.now()<nextSync)return
-   nextSync=Date.now()+(!online?4000:['kitchen','checkout','display'].includes(active)?1000:active==='order'?1500:2400)
+   nextSync=Date.now()+(!online?4000:['kitchen','checkout','display'].includes(active)?1000:active==='order'?($('.orderpaper')?.dataset.key.split('.')[1]>=3?30000:1500):2400)
    poll()
  },500)
  setInterval(timers,1000)
