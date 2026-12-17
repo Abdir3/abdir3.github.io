@@ -1,9 +1,12 @@
 // Static GETs only. Never persist API requests, OAuth returns or Stripe data.
-const cacheName='coco-public-20261217-summary'
+const cacheName='coco-public-20261217-refresh'
 const root=new URL('./',self.location)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
- await cache.addAll(['./','./site.js','./app.js','./store.js','./operations.js','./management.js','./kitchen.js','./style.css','./cinema.css','./dish.css'])
+ // A new worker must not seed its offline copy from the previous release's
+ // still-fresh browser cache. Keep the current worker if any file is missing.
+ const files=['./','./site.js','./app.js','./store.js','./operations.js','./management.js','./kitchen.js','./style.css','./cinema.css','./dish.css']
+ await cache.addAll(files.map(path=>new Request(new URL(path,root),{cache:'reload'})))
  await self.skipWaiting()
 })()))
 self.addEventListener('activate',event=>event.waitUntil((async()=>{
