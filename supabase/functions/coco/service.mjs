@@ -5,7 +5,7 @@ import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
 import {markets,marketActions} from './markets.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
-import {allocatePickup} from './pickup.mjs'
+import {allocatePickup,receiptWithQueue} from './pickup.mjs'
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
 
 export function mobileNumber(raw){
@@ -171,7 +171,7 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
     if(action==='demoOrder'){ok(demoOrders,'closed',409);return practice.create(p)}
     if(p.demo===true){
       ok(demoOrders||siteTest,'closed',409)
-      if(action==='track')return practice.track(p)
+      if(action==='track')return practice.track(p,siteTest)
       if(action==='board')return practice.board()
       ok(['queue','move'].includes(action))
     }
@@ -187,9 +187,10 @@ export function service({db,env,stripe,send,identity,marketTransport,clock=()=>D
       return {cents,vatCents,netCents}
     }
     if(action==='track'){
-      let o=await get(p.token)
+      ok(uuid(p.token))
+      const o=p.withQueue===true?await receiptWithQueue(db.query,p.token,{siteTest}):await get(p.token)
       ok(o,'missing',404)
-      if(o.state==='paid')return {...ticket(o),smsOptIn:!!(o.contact&&o.consent)}
+      if(o.state==='paid')return {...ticket(o),smsOptIn:!!(o.contact&&o.consent),...(o.public_queue?{queue:o.public_queue}:{})}
       return {state:o.state}
     }
     if(action==='noSMS'){

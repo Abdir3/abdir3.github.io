@@ -1,4 +1,5 @@
 import {requireOK as ok, uuid, demoQuote} from './catalog.mjs'
+import {receiptWithQueue} from './pickup.mjs'
 
 // Demo tickets are deliberately outside the payment lifecycle. A negative
 // internal ID makes an accidental call to a paid ticket action fail closed.
@@ -55,11 +56,11 @@ export function rehearsals(db,store){
      return ticket(o)
    })
  }
- async function track(p){
+ async function track(p,siteTest=false){
    ok(uuid(p.token))
-   const [row]=await db.query(recent,[p.token])
+   const row=p.withQueue===true?await receiptWithQueue(db.query,p.token,{demo:true,siteTest}):(await db.query(recent,[p.token]))[0]
    ok(row,'missing',404)
-   return ticket(row)
+   return {...ticket(row),...(row.public_queue?{queue:row.public_queue}:{})}
  }
  async function queue(truck){
    return (await db.query(`select * ${waiting} and ($1::text is null or truck=$1) order by created,number`,[truck])).map(ticket)

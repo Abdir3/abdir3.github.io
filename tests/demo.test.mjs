@@ -52,6 +52,7 @@ test('Isolated demo tickets are quoted on the server, retried once, truck-scoped
  assert.ok(!('token' in a)&&!('vatCents' in a))
  const view={demo:true},tracking={...view,token:data.token}
  assert.deepEqual(await command('track',tracking),a)
+ assert.deepEqual((await command('track',{...tracking,withQueue:true})).queue,[[42,0]])
  await assert.rejects(command('track',{token:data.token}),/missing/)
  await assert.rejects(command('track',{...view,token:randomUUID()}),/missing/)
  await assert.rejects(command('demoOrder',{...data,items:[{...data.items[0],note:'different'}]}),/changed/)

@@ -102,7 +102,10 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
        assert.equal(await p.isChecked('#guest [name=sms]'),false)
        assert.match(await p.innerText('.test-note'),/Stripe/)
        if(i===0)await snap('test-'+truck)
-       await p.evaluate(()=>localStorage.removeItem('coco.cart'))
+       // A same-page QR transition keeps the in-memory basket. Removing via
+       // the UI keeps both copies consistent and also exercises that action.
+       await p.click('[data-do="removeitem:0"]')
+       await p.waitForSelector('.restore-line')
        await visit('menu-'+truck)
        await p.waitForSelector('.buyline:enabled')
      }

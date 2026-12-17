@@ -1042,6 +1042,73 @@ async function renderPayment(r,token){
    }catch{pendingUI()}finally{submitting=false;btn.disabled=false}
  }
 }
+// Only the active receipt gets a line. Never save other customers' pickup
+// numbers to the device. Arrival order comes from the same read as our stage.
+function customerLine(){
+ return `<section class="customer-line" hidden aria-label="${t('Køen ved vognen','Truck queue','صف این ماشین')}">
+   <div class="line-head"><div role="status" aria-atomic="true"></div><b class="line-position"></b></div>
+   <button type="button" class="line-toggle" hidden aria-expanded="false" aria-controls="line-tickets"></button>
+   <div id="line-tickets"></div>
+ </section>`
+}
+function showLine(o,expanded){
+ const box=$('.customer-line')
+ if(!box)return
+ const list=o.queue,mine=o.pickup??o.num
+ const valid=Array.isArray(list)&&list.every(r=>Array.isArray(r)&&Number.isSafeInteger(r[0])&&r[0]>0&&[0,1,2].includes(r[1]))
+ if(!navigator.onLine||!valid||!list.some(([n,s])=>n===mine&&s===o.status)||new Set(list.map(r=>r[0])).size!==list.length){
+   box.hidden=true
+   return
+ }
+ const toggle=box.querySelector('.line-toggle')
+ const long=list.length>6,open=long&&(expanded??(toggle.getAttribute('aria-expanded')==='true'))
+ const stamp=JSON.stringify([mine,lang,open,list])
+ box.hidden=false
+ if(box.lineStamp===stamp)return
+ box.lineStamp=stamp
+ const waiting=list.filter(r=>r[1]<2),ready=list.filter(r=>r[1]===2)
+ const ahead=waiting.findIndex(r=>r[0]===mine),done=o.status===2
+ const digits=n=>n.toLocaleString(locale())
+ const count=digits(ahead),position=digits(ahead+1),total=digits(waiting.length)
+ const main=done?t('Klar til henting','Ready for pickup','آمادهٔ تحویل'):
+   ahead===0?t('Ingen foran deg','No orders ahead','سفارش شما اول صف است'):
+   t(count+' foran deg',count+(ahead===1?' order ahead':' orders ahead'),count+' سفارش جلوتر از شماست')
+ const rank=done?'':t('Nr. '+position+' av '+total,position+' of '+total,position+' از '+total)
+ const heading=box.querySelector('[role=status]')
+ if(heading.textContent!==main)heading.textContent=main
+ box.querySelector('.line-position').textContent=rank
+ toggle.hidden=!long
+ toggle.setAttribute('aria-expanded',String(open))
+ toggle.innerHTML=(open?t('Vis mindre','Show less','نمایش کمتر'):t('Vis hele køen','Show full queue','نمایش کل صف'))+ic('down',17)
+ toggle.onclick=()=>{
+   const bringBack=open&&box.getBoundingClientRect().top<0
+   showLine(o,!open)
+   if(bringBack)box.scrollIntoView({block:'start',behavior:'instant'})
+ }
+ const render=(group,isReady)=>{
+   if(!group.length)return ''
+   const title=isReady?t('Klar til henting','Ready for pickup','آمادهٔ تحویل'):t('I kø','In line','در صف')
+   const secondary=done!==isReady
+   const short=long&&!open
+   if(short&&secondary)return ''
+   const at=group.findIndex(r=>r[0]===mine)
+   const start=short?Math.max(0,Math.min(at-1,group.length-3)):0
+   const shown=short?group.slice(start,start+3):group
+   return (secondary?'<h3>'+title+' · '+digits(group.length)+'</h3>':'')+
+     `<ol class="line-grid" aria-label="${title}" start="${start+1}">`+shown.map(([n,s])=>{
+       const own=n===mine
+       const status=s?statusName(s):t('Venter','Waiting','منتظر')
+       const label=own?t('Din ordre','Yours','سفارش شما'):status
+       const code=pickupCode({num:n,siteTest:o.siteTest,demo:o.demo})
+       return `<li data-stage="${s}"${own?' aria-current="true"':''}>
+         <bdi dir="ltr">${code}</bdi><span>${own?ic('user',13):s===2?ic('check',13):''}${label}</span>
+       </li>`
+     }).join('')+'</ol>'
+ }
+ const current=render(waiting,false),finished=render(ready,true)
+ box.querySelector('#line-tickets').innerHTML=(done?finished+current:current+finished)+
+   (!done&&waiting.length>1?`<p>${t('Retter kan bli klare i ulik rekkefølge.','Dishes may be ready out of order.','ممکن است غذاها به ترتیب سفارش آماده نشوند.')}</p>`:'')
+}
 // Only confirmed tickets have a pickup snapshot. It cannot be used to issue
 // food, authorize another payment or infer a live preparation stage.
 function showSavedPickup(){
@@ -1052,6 +1119,8 @@ function showSavedPickup(){
  const message=t('Ingen kontakt med kjøkkenet. Vi prøver igjen.','Can’t reach the kitchen. Reconnecting.','ارتباط با آشپزخانه قطع است. دوباره تلاش می‌کنیم.')
  const card=$('.orderpaper')
  if(card){
+   const line=card.querySelector('.customer-line')
+   if(line)line.hidden=true
    card.insertAdjacentHTML('afterbegin',`<p class="offline-menu" id="pickup-gap" role="status">${message} ${t('Viser siste kjente status.','Showing last known status.','آخرین وضعیت دریافت‌شده نمایش داده می‌شود.')}</p>`)
    const optOut=card.querySelector('[data-do=noSMS]')
    if(optOut)optOut.disabled=true
@@ -1082,7 +1151,7 @@ async function readTicket(){
  const token=receipt.token,screen=viewKey
  let o
  const isDemo=!!receipt.demo
- try{o=await rpc('track',{token,demo:isDemo})}
+ try{o=await rpc('track',{token,demo:isDemo,withQueue:true})}
  catch(e){
    if(!['missing','invalid'].includes(e.message)){
      if(screen===viewKey&&active==='order'&&receipt?.token===token){online=false;showSavedPickup()}
@@ -1110,6 +1179,7 @@ async function readTicket(){
  const key=[o.num,o.status,o.refunded,lang,o.smsOptIn].join('.')
  if($('.orderpaper')?.dataset.key===key){
    $('#pickup-gap')?.remove()
+   showLine(o)
    showOtherTickets()
    const optOut=$('.orderpaper [data-do=noSMS]')
    if(optOut)optOut.disabled=false
@@ -1124,13 +1194,17 @@ async function readTicket(){
  else if(!saved||saved.token===token||linked)saveTicket(receipt)
  else if(o.status>=3)forgetTicket(token)
  const ready=o.status===2
+ const justReady=ready&&!!$('.orderpaper:not(.done) .customer-line')
+ const expanded=!justReady&&$('.line-toggle')?.getAttribute('aria-expanded')==='true'
  const pickupNote=o.siteTest?testNotice():o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}">
  <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">STRIPE TEST</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
  ${!o.demo&&!o.siteTest&&o.status<2?`<p>${t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')} · ${new Date(Date.parse(o.created)+o.eta*60000).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})}</p>`:''}</div>
- ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
+ ${pickupNote&&!o.siteTest&&!o.demo?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status===4?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}">${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
+ ${o.status<3&&!site.sandbox?customerLine():''}
+ ${pickupNote&&(o.siteTest||o.demo)?'<p class="pickup-note test-pickup">'+esc(pickupNote)+'</p>':''}
  <div class="other-tickets"></div>
  ${o.siteTest&&!o.smsOptIn&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('SMS er av. Du kan følge bestillingen her.','Texts are off. Track your order here.','پیامک غیرفعال است. سفارش را اینجا پیگیری کنید.')}</span></p>`:''}
  ${!o.demo&&o.smsOptIn&&o.status<4?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
@@ -1140,7 +1214,9 @@ async function readTicket(){
  ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
  ${site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
  ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></section>`
+ showLine(o,expanded)
  showOtherTickets()
+ if(justReady)scrollTo({top:0,behavior:'instant'})
  if(ready)navigator.vibrate?.([120,90,120])
 }
 function repaintBasket(kind){
@@ -1174,21 +1250,23 @@ function restoreLine(){
 // A second tap can hit a different action that just appeared under the
 // customer's thumb (Review → Confirm, or Confirm → Home). Intercept that
 // click before default form submission. Keep rapid taps on a stable control.
-let orderTap,lastPointerType
-document.addEventListener('pointerdown',e=>{lastPointerType=e.pointerType},true)
-document.addEventListener('pointercancel',()=>{orderTap=null},true)
+let orderTap,lastPress
+document.addEventListener('pointerdown',e=>{lastPress={type:e.pointerType,at:e.timeStamp}},true)
+document.addEventListener('pointercancel',()=>{orderTap=null;lastPress=null},true)
 document.addEventListener('wheel',()=>{orderTap=null},{passive:true})
 document.addEventListener('click',e=>{
  if(!e.isTrusted||!e.detail||!['shop','checkout','order'].includes(active))return
- const previous=orderTap
+ const previous=orderTap,press=lastPress
+ lastPress=null
  // WebKit sometimes reports the synthesized touch click as a mouse.
- const touch=lastPointerType==='touch'||e.pointerType==='touch'
+ const touch=press?.type==='touch'||e.pointerType==='touch'
  const repeat=touch?previous?.touch:e.detail>1
- // On a busy phone either tap can wait for the main thread. Guard both
- // closely spaced physical taps and taps dispatched just as the UI changes.
+ // Rendering can delay both the first synthesized click and handling of the
+ // second one. Compare physical presses as well as click and dispatch times.
+ const rapidPress=press&&previous?.press!=null&&Math.abs(press.at-previous.press)<540
  const now=performance.now()
  if(previous&&repeat&&!previous.button.deref()?.isConnected&&
-    (e.timeStamp-previous.at<540||now-previous.handled<540)&&
+    (rapidPress||e.timeStamp-previous.at<540||now-previous.handled<540)&&
     Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<46){
    e.preventDefault()
    e.stopImmediatePropagation()
@@ -1199,7 +1277,7 @@ document.addEventListener('click',e=>{
  if(!button||!button.matches('.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
  // A wall timer can expire ahead of an already queued second tap. Retain
  // just the timestamps and a weak reference, never a detached contact form.
- orderTap={button:new WeakRef(button),touch,x:e.clientX,y:e.clientY,at:e.timeStamp,handled:now}
+ orderTap={button:new WeakRef(button),touch,x:e.clientX,y:e.clientY,press:press?.at,at:e.timeStamp,handled:now}
 },true)
 const storeActions={
  keeptruck:()=>{close();if(cart.length)go('menu-'+cart[0].truck)},

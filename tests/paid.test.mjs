@@ -28,6 +28,8 @@ test('Customers with the same pickup number receive only their own texts, even a
  await backend.work()
  const q=await backend.op('queue')
  assert.equal(q.length,3)
+ assert.deepEqual((await backend.command('track',{token:people[0].token,truck:'crepe',withQueue:true})).queue,[[1,0],[2,0]])
+ assert.deepEqual((await backend.command('track',{token:people[1].token,truck:'taco',withQueue:true})).queue,[[1,0]])
  assert.equal(q.find(o=>o.num===people[0].num).pickup,q.find(o=>o.num===people[1].num).pickup)
  assert.equal(backend.messages.length,3)
  for(const p of people){

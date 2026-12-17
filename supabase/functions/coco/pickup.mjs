@@ -1,3 +1,24 @@
+// Read the receipt and its truck's line from ONE database snapshot. The token
+// chooses the truck, never a caller-supplied truck or a guessable pickup number.
+// Only two integers per neighbour leave the database: pickup number and stage.
+export async function receiptWithQueue(query,token,{demo=false,siteTest=false}={}){
+  const orders=`select pickup_num as pickup,stage,paid as placed from coco.orders
+      where truck=mine.truck and state='paid' and stage<3`
+  const rehearsals=`select number as pickup,stage,created as placed from coco_demo.tickets
+      where truck=mine.truck and stage<3 and created>now()-interval '24 hours'`
+  // During the switch to the public Stripe test, the kitchen can still finish
+  // pre-existing demo tickets. Never mix those into live food or sales.
+  const line=siteTest?orders+' union all '+rehearsals:demo?rehearsals:orders
+  const source=demo?'coco_demo.tickets':'coco.orders'
+  const [row]=await query(`select mine.*,
+    case when mine.stage<3 ${demo?'':"and mine.state='paid'"} then (
+      select jsonb_agg(jsonb_build_array(pickup,stage) order by placed,pickup)
+      from (${line}) as active
+    ) end as public_queue
+    from ${source} mine where mine.token=$1 ${demo?"and mine.created>now()-interval '24 hours'":''}`,[token])
+  return row
+}
+
 // Caller holds the order lock (or inserts the counter order) in this transaction.
 export async function allocatePickup(q,truck,siteTest=false){
   const [row]=await q(`insert into coco.pickup_counters(truck,day,last_num)
