@@ -19,7 +19,7 @@ function controlRoom(){
  const day=new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',calendar:'gregory',weekday:'long',day:'numeric',month:'long'}).format(new Date())
  const tabs=Object.keys(shiftNav).map(k=>shiftButton(k,titles[k])).join('')
  return `<div class="workspace shift">
-  <header class="shift-bar">${cocoMark()}<span class="shift-date">${esc(day)}</span>
+  <header class="shift-bar">${cocoMark()}<span class="shift-date" data-day="${today()}">${esc(day)}</span>
    <div class="shift-person">${langSelect()}${button('logout',ic('exit',19),'shift-signout','aria-label="'+t('Logg ut','Sign out','خروج')+'"')}</div>
   </header>
   <nav class="desknav shift-nav" aria-label="${management()}">${tabs}${button('moreTools',ic('more')+'<span>'+w.more+'</span>','shift-tab more-tools'+(!Object.keys(shiftNav).slice(0,4).includes(section)?' chosen':''))}</nav>
@@ -35,9 +35,14 @@ function controlRoom(){
 function shiftTools(edit=false){
  const titles=titleSet(),w=shiftWords()
  const list=edit?['trucks','menu','markets']:['trucks','bookings','qr','settings']
- const tool=(key,icon,name)=>button(key,ic(icon)+'<b>'+name+'</b>'+ic('next',16),'shift-tool')
- modal(`<h3>${edit?w.edit:w.more}</h3><div class="shift-tools">${list.map(k=>tool('section:'+k,shiftNav[k],titles[k])).join('')}
- ${tool('salesCheck','check',salesCheckLabel())}${tool('webCopy','edittext',w.text)}${tool('history','undo',w.history)}${tool('voiceType','mic',t('Skriv kommando','Type command','نوشتن دستور'))}</div>`,'sheetbody')
+ const tool=(key,icon,name)=>button(key,ic(icon,19)+'<b>'+name+'</b>'+ic('next',16),'shift-tool')
+ const sections=list.map(k=>button('section:'+k,`<i>${ic(shiftNav[k],21)}</i><b>${titles[k]}</b>`,
+   'shift-shortcut',section===k?'aria-current="page"':'')).join('')
+ const other=edit?tool('webCopy','edittext',w.text):tool('history','undo',w.history)+
+   tool('voiceType','mic',t('Skriv kommando','Type command','نوشتن دستور'))
+ modal(`<h3>${edit?w.edit:w.more}</h3>
+   <div class="shift-shortcuts${edit?' editing':''}">${sections}</div>
+   <div class="shift-tools">${tool('salesCheck','check',salesCheckLabel())}${other}</div>`,'sheetbody shift-drawer')
 }
 const salesCheckLabel=()=>t('Sjekk nettbestilling','Check online ordering','بررسی سفارش آنلاین')
 function googlePayStatus(){
@@ -179,7 +184,7 @@ async function checkOrdering(id){
 Object.assign(ops,{
  salesCheck:checkOrdering,
  googlePaySetup,googlePayRegister,walletDevice,
- checkMenu:id=>{close();menuTruck=id;section='menu';scrollTo(0,0);return manage()}
+ checkMenu:id=>openDesk('menu',id)
 })
 const asDay=x=>new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',calendar:'gregory',timeZone:'Europe/Oslo'}).format(new Date(x+'T12:00:00Z'))
 const validDay=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))
@@ -188,11 +193,13 @@ const deadlineColor=n=>n<0?'past':n<7?'urgent':n<30?'soon':'later'
 function daysLabel(n){
  return n===0?shiftWords().today:n===1?t('I morgen','Tomorrow','فردا'):n<0?t('Frist ute','Closed','گذشته'):String(n)+' '+t('dager','days','روز')
 }
-function plannedMarkets(){
- return [...records('market'),...records('booking')].map(r=>r.data).filter(d=>d.status==='confirmed'&&validDay(d.date)&&(d.end||d.date)>=today()).sort((a,b)=>a.date.localeCompare(b.date))
+function plannedEvents(){
+ const now=today()
+ return [...records('market'),...records('booking')].filter(({data:d})=>d.status==='confirmed'&&validDay(d.date)&&(d.end||d.date)>=now)
+   .sort((a,b)=>a.data.date.localeCompare(b.data.date))
 }
 function todaysStop(v){
- return plannedMarkets().find(d=>d.date<=today()&&(!d.truck||d.truck===v.id||d.truck==='both'))
+ return plannedEvents().find(({data:d})=>d.date<=today()&&(!d.truck||d.truck===v.id||d.truck==='both'))?.data
 }
 function shiftFleet(){
  const rows=fleet(true),words=shiftWords()
@@ -200,23 +207,33 @@ function shiftFleet(){
   ${button('quickEdit',ic('edit',17)+words.edit,'edit-shift')}</div>
   <div class="where-list">${rows.map(v=>{
     const event=todaysStop(v),place=event?.location||v.location
-    const enabled=!!dishesFor(v.id).some(d=>!d.sold)&&!config.pause.includes(v.id)&&(!service.open||service.open.includes(v.id))
+    const dishes=dishesFor(v.id),pausedHere=config.pause.includes(v.id),available=dishes.some(d=>!d.sold)
+    const enabled=available&&!pausedHere&&(!service.open||service.open.includes(v.id))
     const accepting=enabled&&service.selling?.includes(v.id)&&online
-    const status=!enabled?t('Stengt','Closed','بسته'):accepting&&service.siteTest?testLabel():accepting?t('Åpent','Open','باز'):service.demo?t('Demo','Demo','نمایشی'):t('Nett stengt','Online closed','سفارش بسته')
+    const status=pausedHere?t('På pause','Paused','متوقف'):!dishes.length?t('Tom meny','No dishes','بدون غذا'):!available?sold():
+      !enabled?t('Stengt','Closed','بسته'):accepting&&service.siteTest?t('Test','Test','آزمایشی'):
+      accepting?t('Åpent','Open','باز'):service.demo?t('Demo','Demo','نمایشی'):t('Nett stengt','Online closed','سفارش بسته')
     const name=event?.title||event?.event
     return button('truckEdit:'+v.id,`<span class="where-van" style="--paint:${currentPaint(v.id)}">${miniature(v.id)}</span>
      <span class="where-place"><bdi>${esc(v.name)}</bdi><small title="${esc(place)}">${esc([name,place].filter(Boolean).join(' · ')||t('Velg hentested','Set pickup point','محل تحویل را انتخاب کنید'))}</small></span>
-     <span class="shift-state ${accepting?'live':enabled?'waiting':''}">${status}</span>`,'where-truck')
+     <span class="shift-state ${pausedHere?'paused':enabled&&(service.siteTest||!accepting)?'waiting':accepting?'live':''}">${status}</span>`,'where-truck')
   }).join('')||button('truckEdit:new',addTruckLabel(),'pill')}</div>
  </section>`
 }
 function comingUp(){
- const events=plannedMarkets().filter(d=>d.date>today()).slice(0,2)
- const deadlines=opportunities().map(r=>r.data).filter(d=>validDay(d.deadline)&&d.verified===true&&d.deadline>=today()&&['plan','apply'].includes(d.status)).sort((a,b)=>a.deadline.localeCompare(b.deadline))
- const first=deadlines[0],left=first?timeLeft(first.deadline):0
+ const now=today(),events=plannedEvents().filter(r=>r.data.date>now).slice(0,2)
+ const due=opportunities().filter(({data:d})=>validDay(d.deadline)&&d.verified===true&&d.deadline>=now&&['plan','apply'].includes(d.status))
+   .sort((a,b)=>a.data.deadline.localeCompare(b.data.deadline))[0]
+ const first=due?.data,left=first?timeLeft(first.deadline):0
+ const line=({kind,id,data:d})=>{
+   const booking=kind==='booking'
+   const label=booking?t('Booking','Booking','رزرو'):t('Marked','Market','بازار')
+   return button((booking?'record:booking:':'plannedMarket:')+esc(id),ic('calendar',19)+
+     `<span><small>${label} · ${asDay(d.date)}</small><bdi>${esc(d.title||d.event)}</bdi></span>`+ic('next',16),'upcoming')
+ }
  return `<div class="coming">
- ${button('section:markets',ic('calendar',19)+`<span><small>${t('Neste marked','Next market','بازار بعدی')}</small><b>${events.length?events.map(d=>esc(d.title||d.event)+' · '+asDay(d.date)).join('<br>'):t('Ingen bookinger ennå','No upcoming bookings','هنوز رزروی ندارید')}</b></span>`,'upcoming')}
- ${button('section:markets',ic('clock',19)+`<span><small>${t('Neste søknadsfrist','Next deadline','مهلت بعدی')}</small><b>${first?esc(first.title)+' · '+asDay(first.deadline):t('Ingen bekreftet frist','No confirmed deadline','مهلتی تأیید نشده')}</b></span>${first?'<em class="due '+deadlineColor(left)+'">'+daysLabel(left)+'</em>':''}`,'upcoming')}
+ ${events.map(line).join('')||button('section:bookings',ic('calendar',19)+`<span><small>${titleSet().bookings}</small><b>${t('Ingen kommende arrangementer','No upcoming events','رویدادی در پیش نیست')}</b></span>`,'upcoming')}
+ ${button(first?'plannedMarket:'+esc(due.id):'section:markets',ic('clock',19)+`<span><small>${t('Neste søknadsfrist','Next deadline','مهلت بعدی')}</small><b>${first?esc(first.title)+' · '+asDay(first.deadline):t('Ingen bekreftet frist','No confirmed deadline','مهلتی تأیید نشده')}</b></span>${first?'<em class="due '+deadlineColor(left)+'">'+daysLabel(left)+'</em>':''}`,'upcoming')}
  </div>`
 }
 // The API returns only paid, NOK order aggregates. Missing stats must never look
@@ -389,6 +406,9 @@ async function refreshShift(){
  loadingShift=true;lastStats=Date.now()
  const before=desk,run=viewKey,page=section
  try{
+   // An overnight service can cross midnight without a menu revision.
+   // Refresh the date, bookings and deadlines together on the next idle read.
+   if(page==='overview'&&!sheet.open&&!deskTransition&&$('.shift-date')?.dataset.day!==today())return await manage()
    const stats=await rpc('shift',{overview:page==='overview'}).catch(()=>null)
    if(run!==viewKey||desk!==before||section!==page||!role||(sheet.open&&!$('#pickup-log'))||$('.probe:active'))return
    if(JSON.stringify(stats)!==JSON.stringify(desk.stats)){
@@ -398,10 +418,13 @@ async function refreshShift(){
  }finally{loadingShift=false}
 }
 Object.assign(ops,{
+ plannedMarket:async id=>{
+   if(!await openDesk('markets')||!marketRoom())return
+   if(findMarket(id))return marketDetails(id)
+   say(t('Markedet finnes ikke lenger.','This event is no longer listed.','این رویداد دیگر در فهرست نیست.'))
+ },
  shiftReports:async()=>{
-   section='markets'
-   scrollTo({top:0,behavior:'instant'})
-   await manage()
+   await openDesk('markets')
    if(marketRoom()&&$('.atlas'))return showReports()
  },
  quickEdit:()=>shiftTools(true),moreTools:()=>shiftTools(false),

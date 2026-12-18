@@ -239,9 +239,23 @@ async function renewStaffSession(generation){
  if(needed())throw Error('network')
 }
 let catalogUpdatedAt=0
+// A guest can press Order before the first film frame has loaded. Share
+// that one in-flight public read across the route change. Never pool staff,
+// payment or receipt traffic and never reuse a completed response.
+let publicRead=null
+function readMenu(params){
+ if(active!=='shop'||params.staff||params.role||site.sandbox)return rpc('catalog',params)
+ const key=JSON.stringify(params),now=performance.now()
+ if(publicRead?.key===key&&now-publicRead.at<1500)return publicRead.request
+ const entry={key,at:now}
+ entry.request=rpc('catalog',params).finally(()=>{if(publicRead===entry)publicRead=null})
+ publicRead=entry
+ return entry.request
+}
 async function catalog(){
  const staff=['manage','kitchen'].includes(active),run=viewKey
- const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
+ const requestedRev=rev
+ const d=await readMenu({rev,role,truck:service.truck,staff})
  if(site.testOnly&&!d.siteTest)throw Error('mode')
  if(site.sandbox&&(!d.sandbox||d.online&&!/^pk_test_/.test(d.pk||'')))throw Error('mode')
  if(d.siteTest&&(site.sandbox||d.pk||d.demo||d.demoOrders))throw Error('mode')
@@ -254,7 +268,9 @@ async function catalog(){
  const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders||d.siteTest!==service.siteTest||d.sms!==service.sms||
    d.cash!==service.cash||JSON.stringify(d.paymentMethods)!==JSON.stringify(service.paymentMethods)||d.vippsTest!==service.vippsTest||
    d.googlePay!==service.googlePay||d.googlePayDomain!==service.googlePayDomain
- if(d.rev<rev&&!d.config)return false
+ // A reply started before an operator saved a newer menu cannot roll the
+ // menu back. Still process a change of permissions, even on a stale read.
+ if(d.rev<rev&&!scopeChanged&&(!d.config||rev!==requestedRev))return false
  if(staff&&!d.role&&session){
    setSession(null)
    say(t('Ingen tilgang','Staff access required','دسترسی ندارید'))
@@ -264,8 +280,10 @@ async function catalog(){
  // without changing the menu revision. Save the latest public status, too.
  if(!staff&&!d.role&&(changed||d.config))cachePublic({...d,config})
  catalogUpdatedAt=Date.now()
+ if(active==='shop')lastFetch=catalogUpdatedAt
  if(staff&&d.publishable)apikey=d.publishable
  role=d.role||null;service=d;online=true;googleReady=!!(d.google&&endpoint&&apikey)
+ if(!staff&&d.config&&$('#booking'))updateBookingTrucks()
  if(role==='kitchen')mode=d.truck
  const cta=$('.cinema .maincta span')
  if(cta)cta.textContent=orderLabel()
@@ -403,6 +421,18 @@ const select=(label,k,items,v)=>`<label>${label}<select name="${k}">${items.map(
 const submitButton=s=>`<div class="err" role="alert"></div><button class="btn dark full">${s}</button>`;
 const notesField=(value='')=>`<label>${t('Merknad','Notes','یادداشت')}<textarea name="notes" maxlength="500" rows="3">${esc(value)}</textarea></label>`;
 const privacyNotice=()=>`<a class="privacy-note" rel="noopener" target="_blank" href="personvern.html#${lang==='nb'?'bestilling':lang}">${t('Slik bruker vi opplysningene dine','How we use your details','نحوه استفاده از اطلاعات شما')} ${ic('upRight',15)}</a>`
+// A direct booking link can open before its first menu response. Refresh the
+// chooser without resetting any customer input or substituting a different truck.
+function updateBookingTrucks(){
+ const choice=$('#booking [name="truck"]')
+ if(!choice)return
+ const current=choice.value,options=truckOptions(true)
+ const found=options.some(([id])=>id===current)
+ if(!found)options.unshift(['',t('Velg matvogn','Choose a truck','ماشین را انتخاب کنید')])
+ choice.replaceChildren(...options.map(([id,name])=>new Option(name,id)))
+ choice.value=found?current:''
+ choice.required=true
+}
 function booking(){
  modal(`<h3>${t('Book en vogn','Book a truck','رزرو ماشین')}</h3>
  <form id="booking">${select(t('Matvogn','Truck','ماشین'),'truck',truckOptions(true),truck)}
@@ -427,6 +457,7 @@ function setLang(){document.documentElement.lang=lang;document.documentElement.d
 function replaceLang(l){put(['manage','kitchen'].includes(active)?'staffLang':'lang',l);close();route(true)}
 async function route(stay=false){
  const run=++viewKey
+ window.stopContactShortcut?.()
  rememberGuest()
  if(typeof disposeAtlas==='function')disposeAtlas()
  close();shutScene();shutScene=()=>{}
@@ -455,7 +486,7 @@ async function route(stay=false){
  if(!staff&&hash==='vipps-return')return walletDifferentDevice()
  if(!staff&&hash==='home'){
    shop();if(stay==='book')booking()
-   catalog().catch(()=>{online=false})
+   catalog().catch(()=>{if(run===viewKey)online=false})
    return
  }
  // A fresh in-memory menu keeps the customer path free of loading screens.

@@ -15,7 +15,7 @@ function initAudio(){try{audioCtx??=new AudioContext();audioCtx.resume().catch((
 function ding(){if(!sound||!audioCtx)return;try{for(let i=0;i<2;i++){let osc=audioCtx.createOscillator(),vol=audioCtx.createGain();osc.frequency.value=[720,995][i];let at=audioCtx.currentTime+i*.14;vol.gain.setValueAtTime(.0001,at);vol.gain.exponentialRampToValueAtTime(.12,at+.015);vol.gain.exponentialRampToValueAtTime(.0001,at+.4);osc.connect(vol).connect(audioCtx.destination);osc.start(at);osc.stop(at+.43)}}catch{}}
 function toggleFull(){try{if(document.fullscreenElement)document.exitFullscreen()?.catch(()=>{});else document.documentElement.requestFullscreen?.()?.catch(()=>{})}catch{}}
 function exitFocus(){
- if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null;queueSequence++;fingers.clear();clearTimeout(undoTimer)
+ if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;queueTag='';lastMove=null;queueSequence++;fingers.clear();clearTimeout(undoTimer)
 }
 const allStages=-1
 function enterMode(m){if(m!==mode){lastMove=null;clearTimeout(undoTimer);kitchenPages=[0,0,0];laneInfo=[];queueSequence++}activeLane=allStages;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else{drawKitchen();selectStage(allStages);return syncQueue()}}
@@ -25,6 +25,8 @@ const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
 const undoText=()=>t('Angre','Undo','بازگردانی');
 const toolsText=()=>t('Flere valg','More options','گزینه‌های بیشتر');
 const soundText=()=>sound?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','فعال کردن صدا');
+icons.pickupSearch='M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15.5 15.5 21 21'
+const findLabel=()=>t('Finn ordre','Find order','یافتن سفارش')
 const pauseText=()=>isPaused()?t('Åpne for ordrer','Resume orders','پذیرش سفارش‌ها'):t('Sett på pause','Pause orders','توقف سفارش‌ها');
 const affected=()=>mode==='both'?fleet().map(v=>v.id):[mode],isPaused=()=>affected().length>0&&affected().every(m=>config.pause.includes(m));
 function kbar(){
@@ -36,6 +38,7 @@ function kbar(){
  <span class="connection" id="connection" role="status"></span></div>
  <div class="ktools">
  ${service.demoOrders||service.siteTest?'':iconBtn('walkup','plus',counterTitle(),'kbutton bright')}
+ ${iconBtn('findTicket','pickupSearch',findLabel(),'kbutton find-ticket')}
   ${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}
  ${iconBtn('pause',isPaused()?'start':'pause',pauseText(),'kbutton pause-toggle '+(isPaused()?'stopped':''))}
  ${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'kbutton bright')}
@@ -46,6 +49,7 @@ function kitchenTools(){
  const entry=(cmd,icon,label,cls='')=>button(cmd,ic(icon,22)+label,'kentry '+cls);
  modal(`<h3>${orderMode()}</h3><p dir="auto">${esc(truckName(mode))}</p>
  <div class="kentries">
+ ${entry('findTicket','pickupSearch',findLabel(),'find-in-menu')}
  ${visibleMessages().length?entry('pickupLog','clock',pickupTitle()):''}
  ${entry('adjust','settings',titleSet().settings+' · '+(truckBy(mode)?.eta||config.eta)+' '+t('min','min','دقیقه'))}
  ${entry('voiceType','edit',t('Skriv kommando','Type command','نوشتن دستور'))}
@@ -156,6 +160,7 @@ async function confirmCash(btn){
    await rpc('confirmCash',{id:o.id,truck:o.truck,pickup:o.pickup,cents:Math.round(o.amount*100)})
    if(active!=='kitchen')return
    cashWaiting=cashWaiting.filter(row=>row.id!==o.id)
+   queueTag=''
    if(box.isConnected)close()
    patchTickets()
    say(pickupCode(o)+' · '+t('Betalt og lagt i køen','Paid and added to queue','پرداخت شد و به صف اضافه شد'))
@@ -262,7 +267,7 @@ function ticketHTML(o){
 const emptyLane=s=>`<div class="vacant">${ic(s===0?'clock':s===1?'fork':'check',26)}<p>${s===0?t('Venter på ordrer','Waiting for orders','منتظر سفارش'):t('Ingen ordrer','No orders','سفارشی نیست')}</p></div>`;
 // Keep a separate page for incoming, preparing and ready tickets. The full
 // counts come from the same database snapshot as the visible tickets.
-let kitchenPages=[0,0,0],laneInfo=[],laneFilter=null,loadingPages=null
+let kitchenPages=[0,0,0],laneInfo=[],laneFilter=null,loadingPages=null,queueTag=''
 const laneCount=s=>laneFilter===mode&&laneInfo[s]?laneInfo[s].count:queueFor(s).length
 const stageTotal=()=>laneCount(0)+laneCount(1)+laneCount(2)
 function stageFilters(){
@@ -296,6 +301,86 @@ function arrangeService(){
  }
 }
 const chooseQueueRange=()=>t('Velg plass i køen','Jump to queue position','انتخاب جایگاه در صف')
+// A guest knows a pickup number, not its current page or stage. Keep exact
+// searches out of polling. They can reveal a ticket, never advance it.
+function findTicket(){
+ if(active!=='kitchen'||!role||site.sandbox||editingMove||loadingPages)return
+ const station=mode
+ const label=t('Hentenummer','Pickup number','شمارهٔ سفارش')
+ modal(`<h3>${findLabel()}</h3><p>${esc(truckName(station))}</p>
+   <form id="find-ticket">
+    <label for="find-code">${label}</label>
+    <div class="find-line"><input type="text" id="find-code" dir="ltr" inputmode="numeric" enterkeyhint="search" autocomplete="off" maxlength="14" placeholder="${service.siteTest||service.demoOrders?'D':'#'}042" required>
+    <button type="submit" class="btn dark">${ic('pickupSearch')}${t('Finn','Find','جستجو')}</button></div>
+    <div class="find-note" role="status"></div><div class="find-results"></div>
+   </form>`,'sheetbody ticket-search')
+ const form=$('#find-ticket'),input=$('#find-code'),submit=form.querySelector('button')
+ const note=form.querySelector('.find-note'),results=form.querySelector('.find-results')
+ const here=()=>sheet.open&&form.isConnected&&active==='kitchen'&&station===mode&&role
+ input.focus()
+ input.oninput=()=>{note.textContent='';results.replaceChildren()}
+ form.onsubmit=async event=>{
+   event.preventDefault()
+   if(!here()||submit.disabled)return
+   input.oninput()
+   const value=numerals(input.value).replace(/^[d#]\s*/,'')
+   if(!/^\d{1,10}$/.test(value)||+value<1||+value>2147483647){
+     note.textContent=t('Skriv inn hentenummeret.','Enter the pickup number.','شمارهٔ سفارش را وارد کنید.')
+     input.select()
+     return
+   }
+   input.readOnly=true;submit.disabled=true
+   note.textContent=t('Søker …','Searching…','در حال جستجو…')
+   try{
+     const pickup=+value
+     const {matches}=await rpc('queue',{station,demo:!!service.demoOrders,findPickup:pickup,pages:[0,0,0]})
+     if(!here())return
+     if(!Array.isArray(matches))throw Error('unavailable')
+     const unpaid=cashWaiting.filter(row=>selected(row)&&row.pickup===pickup)
+     const all=matches.concat(unpaid)
+     const reveal=match=>{
+       if(!here())return
+       if(match.id)return cashDialog(match.id)
+       return revealTicket(match,pickup)
+     }
+     if(all.length===1)return await reveal(all[0])
+     if(!all.length){
+       note.textContent=t('Ingen aktiv ordre med dette nummeret.','No active order with this number.','سفارش فعالی با این شماره پیدا نشد.')
+       input.select()
+       return
+     }
+     // Each truck starts its own numbering every day. Never guess a truck.
+     note.textContent=t('Velg riktig vogn','Choose the truck','ماشین را انتخاب کنید')
+     for(const match of all){
+       const row=document.createElement('button')
+       row.type='button';row.className='kentry'
+       row.innerHTML=`<bdi>${esc(truckName(match.truck))}</bdi><span>${match.id?cashLabel():statusName(match.stage)}</span>${ic('next',16)}`
+       row.onclick=()=>Promise.resolve(reveal(match)).catch(()=>say(errorMsg()))
+       results.append(row)
+     }
+   }catch{
+     if(here())note.textContent=t('Søk feilet. Prøv igjen.','Search failed. Try again.','جستجو انجام نشد. دوباره تلاش کنید.')
+     else if(active==='kitchen')say(errorMsg())
+   }finally{input.readOnly=false;submit.disabled=false}
+ }
+}
+async function revealTicket(match,pickup){
+ const {num,truck,stage,page}=match,board=$('.lanes')
+ const pages=kitchenPages.slice()
+ pages[stage]=page
+ close()
+ flushQueue()
+ await loadPages(stage,pages)
+ if(!board.isConnected||activeLane!==stage||sheet.open||loadingPages)return
+ const row=queue.find(o=>o.num===num&&o.truck===truck&&o.status===stage&&(o.pickup??o.num)===pickup)
+ const card=row&&board.querySelector('[data-ticket="'+ticketKey(row)+'"]')
+ if(!card)return say(t('Køen ble endret. Søk igjen.','The queue changed. Search again.','صف تغییر کرد. دوباره جستجو کنید.'))
+ for(const item of board.querySelectorAll('.located'))item.classList.remove('located')
+ card.classList.add('located')
+ card.tabIndex=-1
+ card.focus({preventScroll:true})
+ card.scrollIntoView({block:card.clientHeight>board.clientHeight?'start':'center',behavior:'instant'})
+}
 function laneNav(s){
  const info=laneFilter===mode&&laneInfo[s]
  if(!info||info.count<=info.size)return ''
@@ -359,6 +444,7 @@ function selectStage(n){
  activeLane=n;
  const board=$('.lanes')
  if(!board)return
+ board.querySelector('.located')?.classList.remove('located')
  board.classList.toggle('all-stages',n===allStages)
  board.scrollTop=0
  for(const el of $$('.lane'))el.classList.toggle('selected',+el.dataset.stage===n);
@@ -488,8 +574,17 @@ sheet.addEventListener('close',flushQueue);
 async function syncQueue(pages=kitchenPages){
  const seq=++queueSequence;
  const station=mode
- const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages});
- if(active!=='kitchen'||seq!==queueSequence||mode!==station)return;
+ const knownTag=loaded&&station===laneFilter&&pages===kitchenPages&&!editingMove&&!voiceBusy?queueTag:''
+ const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages,...(site.sandbox?{}:{queueTag:knownTag})});
+ if(active!=='kitchen'||seq!==queueSequence||mode!==station||!role)return;
+ if(result.unchanged){
+   // Restore the connection indicator and cash confirmation guard even
+   // when the previous screen is still current.
+   if(!knownTag||knownTag!==queueTag){queueTag='';return}
+   lastSynced=Date.now();queueStatus='ok';connection()
+   return true
+ }
+ queueTag=result.queueTag||''
  const data=Array.isArray(result)?result:result.tickets
  const waiting=result.cashWaiting||[]
  const cashChanged=waiting.length!==cashWaiting.length||waiting.some((o,i)=>o.id!==cashWaiting[i].id)
@@ -1174,6 +1269,7 @@ sheet.addEventListener('close',()=>{if(!sheet.open){stopSpeech();voicePending=[]
 async function kitchenAction(k,v,x,b){
  switch(k){
  case 'allCash':return allCash();
+ case 'findTicket':return findTicket()
  case 'cashTicket':return cashDialog(v);
  case 'confirmCash':return confirmCash(b);
  case 'jump':return openStage(+v);
@@ -1235,13 +1331,13 @@ async function poll(){
    lastFetch=Date.now()
    if(await catalog())paintWall()
  }
- if(active==='manage'&&role&&typeof refreshShift==='function')await refreshShift()
+ if(active==='manage'&&role&&!deskTransition&&typeof refreshShift==='function')await refreshShift()
  if(active==='manage'&&role&&Date.now()-lastFetch>12000){
    lastFetch=Date.now()
    const access=await rpc('membership')
-   if(active==='manage'&&access.role===role&&section==='overview'&&!sheet.open){
+   if(active==='manage'&&access.role===role&&section==='overview'&&!deskTransition&&!sheet.open){
      const changed=await catalog()
-     if(changed&&role&&active==='manage'&&!sheet.open)await manage()
+     if(changed&&role&&active==='manage'&&section==='overview'&&!deskTransition&&!sheet.open)await manage()
    }
    if(active==='manage'&&access.role!==role){clearStaffView();return await route()}
  }
@@ -1270,7 +1366,10 @@ async function poll(){
      if(link)link.outerHTML=resumeLink()
    }
  }
- if(Date.now()-lastFetch>(active==='shop'?(document.body.dataset.view==='home'?6000:3500):12000)&&(!sheet.open||service.cached)&&['shop','kitchen'].includes(active)&&!fingers.size){
+ // Idle cinema visitors need only the button caption. Opening an order
+ // still refreshes a menu older than 12 s and always checks the final price.
+ const menuAge=active!=='shop'?12000:document.body.dataset.view==='home'&&online?60000:3500
+ if(Date.now()-lastFetch>menuAge&&(!sheet.open||service.cached)&&['shop','kitchen'].includes(active)&&!fingers.size){
    lastFetch=Date.now()
    const changed=await catalog()
    if(changed&&active==='shop')refreshPublic()

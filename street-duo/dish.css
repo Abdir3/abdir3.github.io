@@ -136,6 +136,21 @@ body[data-view=checkout]{background:#fffaf0}
 .reviewpage .cartline .stepper{margin-inline-start:auto}
 .reviewpage .cartline .modify{gap:5px;font-weight:750}
 .reviewpage .addmore{display:inline-flex;align-items:center;min-height:48px;margin:2px 0;gap:6px;font-size:15px;font-weight:800}
+.reviewpage .reviewtruck:has(.addmore){padding-block:9px}
+.reviewtruck>div{min-width:0}
+.reviewpage .reviewtruck .addmore{margin:0;margin-inline-start:auto;flex-shrink:0;gap:4px;max-width:51%;padding:8px 12px;min-height:44px;font-size:14px;border-radius:14px;background:#fff2b0}
+.reviewpage .jump-contact:not([hidden]){position:fixed;z-index:5;bottom:max(12px,env(safe-area-inset-bottom));inset-inline:0;margin:auto;width:min(92%,584px);min-height:54px;display:flex;align-items:center;justify-content:space-between;gap:9px;padding:12px 16px;background:#1b1915;color:white;border-radius:18px;box-shadow:0 5px 26px #17151130;font-size:16px;font-weight:800;text-align:start}
+.jump-contact span{display:inline-flex;align-items:center;gap:6px;color:#ffdc34}
+.reviewpage:has(.jump-contact:not([hidden])):not(:has(.offline-menu,.closednote,.choosing-method))::after{content:"";position:fixed;z-index:4;inset-inline:0;bottom:0;height:calc(96px + env(safe-area-inset-bottom));background:linear-gradient(transparent,#fff9ed 22px)}
+.reviewpage:has(.jump-contact:not([hidden])) .cartline :is(button,a){scroll-margin-block-end:calc(96px + env(safe-area-inset-bottom))}
+.jump-contact bdi{white-space:nowrap}
+.reviewpage:has(.offline-menu,.closednote,.choosing-method) .jump-contact:not([hidden]){display:none}
+#guest :is(input[name=name],input[name=phone])[aria-invalid=true]{border-color:#a22715;box-shadow:0 0 0 1px #a22715}
+#guest #contact-error:not(:empty){margin:0 0 12px;padding:0;color:#9c2414;font-weight:700;font-size:14px}
+@media(max-width:350px){
+ .reviewpage .reviewtruck .addmore{font-size:13px;padding:6px 8px}
+ .reviewpage .jump-contact:not([hidden]){padding:10px 13px;font-size:14px}
+}
 .reviewpage .sumline{margin:0;border-top:1px dashed #0003;padding-block:14px 4px}
 .reviewpage .taxline{margin:6px 0}
 .other-tickets:not(:empty){display:grid;gap:7px;margin-block:16px}

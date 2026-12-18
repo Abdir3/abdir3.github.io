@@ -1047,7 +1047,61 @@ function saveConfirmed(d,ticket){
  updateBasket(false)
  if(saveTicket(ticket))setPending(null)
 }
+// The same basket can run from one line to a festival group order. Keep the
+// original menu link and only offer a shortcut when the contact form is below
+// the viewport. It scrolls within review and cannot submit or select payment.
+let contactObserver
+function stopContactShortcut(){
+ contactObserver?.disconnect()
+ contactObserver=null
+ $('.jump-contact')?.remove()
+}
+function reviewContactShortcut(f,amount){
+ const page=f.closest('.reviewpage')
+ if(!page||cart.length<2||!window.IntersectionObserver||page.classList.contains('choosing-method'))return
+ const link=document.createElement('button')
+ link.type='button'
+ link.className='jump-contact'
+ link.hidden=true
+ link.innerHTML=`<span>${t('Til kontaktinfo','Contact details','اطلاعات تماس')}${ic('down',18)}</span><bdi>${money(amount)}</bdi>`
+ // Put the shortcut before the long list in the keyboard reading order.
+ page.querySelector('h1').after(link)
+ link.onclick=()=>{
+   link.hidden=true
+   f.scrollIntoView({block:'start',behavior:'instant'})
+   const target=!f.elements.name.value.trim()?f.elements.name:!f.elements.phone.value.trim()?f.elements.phone:f.querySelector('[type=submit]')
+   target?.focus({preventScroll:true})
+ }
+ contactObserver=new IntersectionObserver(([entry])=>{
+   link.hidden=!entry.rootBounds||entry.boundingClientRect.top<=entry.rootBounds.bottom||!f.isConnected
+ },{rootMargin:'0px 0px 85px'})
+ contactObserver.observe(f)
+}
+function guestFieldError(f,field,message){
+ const err=f.querySelector('.err')
+ const target=f.elements[field]
+ err.id='contact-error'
+ const row=target.closest('label,.international-number')
+ if(row)row.after(err)
+ target.setAttribute('aria-invalid','true')
+ target.setAttribute('aria-describedby',err.id)
+ err.textContent=message
+ target.focus({preventScroll:true})
+ target.scrollIntoView({block:'center',behavior:'instant'})
+}
+function clearGuestError(f){
+ const err=f.querySelector('.err')
+ err.textContent=''
+ if(!err.id)return
+ for(const input of f.querySelectorAll('[aria-describedby="contact-error"]')){
+   input.removeAttribute('aria-invalid')
+   input.removeAttribute('aria-describedby')
+ }
+ err.removeAttribute('id')
+ f.append(err)
+}
 async function checkoutView(update=''){
+ stopContactShortcut()
  const request=++reviewRequest
  rememberGuest()
  pending=get('pending',null)
@@ -1092,6 +1146,9 @@ async function checkoutView(update=''){
  <div id="paymentbody"></div></section>`
  const box=$('#paymentbody')
  if(pending)return pending.demo?checkDemoOrder():settle()
+ const head=$('.reviewtruck'),more=$('.review-items .addmore')
+ if(more||cart.length>=maxLines())head.querySelector('.addmore')?.remove()
+ if(more)head.append(more)
  if(issue){box.replaceChildren();return}
  if(!eligible){
   const changed=cart.some(blocked)
@@ -1139,7 +1196,7 @@ async function checkoutView(update=''){
  if(bag!==JSON.stringify(cart)||bag!==JSON.stringify(savedBasket()))return syncGuest()
  $('.cartsummary .sumline b:last-child').textContent=money(quote.cents/100)
  if(Number.isInteger(quote.vatCents))$('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
- if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}"><div class="guest-contact">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
+ if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}"><div class="guest-contact">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name" enterkeyhint="next"')}
  <label for="guest-mobile">${t('Mobilnummer','Mobile number','شماره همراه')}</label>
  <div class="international-number" dir="ltr">
    <button type="button" class="dial-button" aria-haspopup="dialog"></button>
@@ -1151,7 +1208,8 @@ async function checkoutView(update=''){
  <div role="alert" class="err"></div>
  </form>`
  const f=$('#guest')
- f.oninput=()=>{f.querySelector('.err').textContent=''}
+ f.oninput=()=>clearGuestError(f)
+ clearGuestError(f)
  if(!previousForm)configurePhone(f,guestDraft?.id===id?guestDraft.country:null)
  f.removeAttribute('aria-busy')
  lockGuest(f,false)
@@ -1160,6 +1218,7 @@ async function checkoutView(update=''){
    f.elements.phone.value=guestDraft.phone
  }
  if(location.hash==='#checkout-pay'&&paymentDraft)methodScreen(f,v,quote.cents/100,guestDraft?.payment)
+ else reviewContactShortcut(f,quote.cents/100)
  f.onsubmit=async e=>{
   e.preventDefault()
   if(submitting||!currentReview())return
@@ -1169,13 +1228,19 @@ async function checkoutView(update=''){
   }
   try{
     const name=f.elements.name.value.trim()
-    if(!/\p{L}/u.test(name))throw Error('name')
+    if(!/\p{L}/u.test(name))return guestFieldError(f,'name',paymentError(Error('name')))
     const choosing=!f.querySelector('.payment-step').hidden
-    const contact=phoneData(f,choosing?{value:paymentDraft?.updates?'updates':'web'}:e.submitter)
+    let contact
+    try{contact=phoneData(f,choosing?{value:paymentDraft?.updates?'updates':'web'}:e.submitter)}
+    catch(e){
+      if(choosing)throw Error('phone')
+      return guestFieldError(f,'phone',paymentError(e))
+    }
     if(!site.sandbox&&!choosing){
       const preferred=guestDraft?.payment
       rememberGuest()
       paymentDraft={bag,rev,updates:contact.consent}
+      stopContactShortcut()
       history.pushState({reviewTruck:id,cocoPay:true},'','#checkout-pay')
       methodScreen(f,v,quote.cents/100,preferred)
       return
@@ -1976,7 +2041,8 @@ document.addEventListener('click',e=>{
  const earlyOnNext=press&&previous?.frame!=null&&
    (Math.abs(press.at-previous.frame)<540||Math.abs(press.received-previous.frame)<540)
  const now=performance.now()
- if(previous&&previous.kitchen===kitchen&&repeat&&!previous.button.deref()?.isConnected&&
+ const replaced=previous&&(!previous.button.deref()?.isConnected||previous.button.deref()?.matches('.jump-contact[hidden]'))
+ if(replaced&&previous.kitchen===kitchen&&repeat&&
     (rapidPress||earlyOnNext||previous.frame==null||now-previous.frame<540||e.timeStamp-previous.at<540||now-previous.handled<540)&&
     Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<46){
    e.preventDefault()
@@ -1985,7 +2051,7 @@ document.addEventListener('click',e=>{
  }
  orderTap=null
  const button=e.target.closest('button,a')
- if(!button||!button.matches('.nextstage,.web-only,.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
+ if(!button||!button.matches('.nextstage,#find-ticket button,.jump-contact,.web-only,.paybtn:not([data-do="finish"]),.addmore,.new-order,[data-do="pay"],[data-do^="removeitem:"],[data-do^="less:"],[data-do^="editline:"],[data-do^="dish:"],[data-do="restoreLine"]'))return
  // A wall timer can expire ahead of an already queued second tap. Retain
  // just the timestamps and a weak reference, never a detached contact form.
  const tap=orderTap={button:new WeakRef(button),touch,kitchen,x:e.clientX,y:e.clientY,press:press?.at,at:e.timeStamp,handled:now}

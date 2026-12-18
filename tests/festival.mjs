@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {providers} from './provider-fixture.mjs'
 
-const size=40000,group=400
+const size=40000,group=process.argv.includes('--large-queue')?800:400
 const fleet=['taco','gyros','crepe','thai','truck5','truck6']
 const api=await providers()
 const start=Date.now()
@@ -60,7 +60,25 @@ try{
    const list=await api.op('queue')
    assert.equal(list.length,group)
    assert.equal(new Set(list.map(t=>t.num)).size,group)
-   assert.equal((await kitchen()).lanes[0].count,group)
+   const head=await kitchen()
+   assert.equal(head.lanes[0].count,group)
+   assert.equal(head.tickets.length,head.lanes[0].size)
+   if(group>500){
+     const poll=queueTag=>api.op('queue',{station:'both',pages:[0,0,0],queueTag,withCash:true,withPickupSms:true})
+     const view=await poll('')
+     assert.deepEqual(view.tickets,head.tickets)
+     assert.deepEqual(await poll(view.queueTag),{unchanged:true})
+     const pages=Math.ceil(group/head.lanes[0].size)
+     const tail=await api.op('queue',{station:'both',pages:[pages-1,0,0]})
+     assert.equal(tail.lanes[0].page,pages-1)
+     assert.equal(tail.tickets.length,group-(pages-1)*head.lanes[0].size)
+     const visible=new Set(head.tickets.map(t=>t.num))
+     assert.ok(tail.tickets.every(t=>!visible.has(t.num)))
+     const last=tail.tickets.at(-1)
+     const {matches}=await api.op('queue',{station:'both',findPickup:last.pickup})
+     assert.equal(matches.length,list.filter(t=>t.pickup===last.pickup).length)
+     assert.deepEqual(matches.find(m=>m.num===last.num),{num:last.num,truck:last.truck,stage:0,page:pages-1})
+   }
    const receipt=await api.command('track',{token:orders[0].token,withQueue:true,queuePage:-1})
    assert.ok(receipt.queue.some(r=>r[0]===receipt.pickup))
    assert.equal(receipt.truck,orders[0].truck)
@@ -78,6 +96,7 @@ try{
    assert.equal(board.lanes[2].count,group)
    assert.equal(board.tickets.length,96)
    await each(list,async t=>assert.ok((await move(t,2)).ok))
+   if(group>500)assert.deepEqual(await api.op('queue',{station:'both',findPickup:list[0].pickup}),{matches:[]})
    assert.equal((await api.command('track',{token:orders[0].token})).status,3)
    if(total===group||total%2000===0)report(total)
  }

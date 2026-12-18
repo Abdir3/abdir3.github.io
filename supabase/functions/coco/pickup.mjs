@@ -54,17 +54,34 @@ export async function receiptWithQueue(query,token,{demo=false,siteTest=false,pa
   return row
 }
 
-// Page each lane independently. Only IDs and ranks are sorted, then full
-// kitchen details are loaded for the selected tickets. The public display
-// never selects a name, phone, token, order contents or internal order ID.
-export async function laneWindow(query,{truck,siteTest=false,demo=false,board=false,pages}){
-  const take=board?96:24
-  const requested=Array.from({length:3},(_,i)=>Number.isSafeInteger(pages?.[i])&&pages[i]>=0&&pages[i]<=1000000?pages[i]:0)
+// Ranking and lookup must agree even when trucks share a pickup number.
+const laneSize=24
+function activeTickets({demo,siteTest}){
   const live=`select num,truck,pickup_num,stage,paid from coco.orders
     where state='paid' and stage<3 and ($1::text is null or truck=$1)`
   const rehearsal=`select -number as num,truck,number as pickup_num,stage,created as paid from coco_demo.tickets
     where stage<3 and created>now()-interval '24 hours' and ($1::text is null or truck=$1)`
-  const source=demo?rehearsal:siteTest?live+' union all '+rehearsal:live
+  return demo?rehearsal:siteTest?live+' union all '+rehearsal:live
+}
+// Staff only. Return a position, never a guest name, order or receipt.
+export function locatePickup(query,{truck,siteTest,demo,pickup}){
+  const source=activeTickets({demo,siteTest})
+  return query(`with active as (${source}), ranked as (
+      select num,truck,stage,pickup_num,
+        row_number() over (partition by stage order by paid,pickup_num,num) as pos
+      from active
+    )
+    select num,truck,stage,((pos-1)/$3::int)::int as page
+    from ranked where pickup_num=$2::int order by truck,stage,num`,[truck??null,pickup,laneSize])
+}
+
+// Page each lane independently. Only IDs and ranks are sorted, then full
+// kitchen details are loaded for the selected tickets. The public display
+// never selects a name, phone, token, order contents or internal order ID.
+export async function laneWindow(query,{truck,siteTest=false,demo=false,board=false,pages}){
+  const take=board?96:laneSize
+  const requested=Array.from({length:3},(_,i)=>Number.isSafeInteger(pages?.[i])&&pages[i]>=0&&pages[i]<=1000000?pages[i]:0)
+  const source=activeTickets({demo,siteTest})
   const bucket=board?'case when stage=2 then 2 else 0 end':'stage'
   const details=board?'':`, p.num,p.paid,p.newest
     ${demo?'':',o.guest,o.channel,o.amount,o.refunded,b.state as message_state'}

@@ -57,6 +57,9 @@ try{
  assert.ok(lanes.tickets.every(t=>t.truck==='taco'&&t.name==='Private'))
  const kitchenLast=await op('queue',{station:'taco',pages:[99999,0,0]})
  assert.equal(kitchenLast.tickets.at(-1).pickup,40000)
+ const find=station=>op('queue',{station,findPickup:40000})
+ assert.deepEqual((await find('taco')).matches,[{num:order.num,truck:'taco',stage:0,page:kitchenLast.lanes[0].page}])
+ assert.deepEqual((await find('crepe')).matches,[])
  const display=await command('board',{station:'taco',pages:[0,0,0]})
  assert.deepEqual(display.lanes.map(l=>l.count),[39996,0,4])
  assert.equal(display.tickets.length,100)
@@ -82,6 +85,7 @@ try{
    if(from===2)assert.equal(receipt.queue,undefined)
  }
  await assert.rejects(op('move',{num:order.num,from:2,status:3}),/stale/)
+ assert.deepEqual((await find('both')).matches,[])
  assert.equal(service.intents.size+service.messages.length,0)
  console.log('PASS 40,000 active same-truck sales fixtures, five-digit pickup, private paged rank, ready and collected once')
 }finally{await service.close()}

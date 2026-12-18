@@ -85,19 +85,37 @@ function dailyReport(){
  return `<h3>${t('I dag','Today','امروز')}</h3>${metrics([[t('Salg','Sales','فروش'),money(sum(day,'gross'),'NOK')],[t('Refundert','Refunds','بازپرداخت'),money(sum(day,'refunded'),'NOK')],[t('Etter refusjoner','After refunds','پس از بازپرداخت'),money(sum(day),'NOK')],[t('Forsinket','Overdue','دیرکرد'),late],[t('Snittid','Avg. prep','میانگین زمان'),prep]])}
  <div class="totals"><div>${fleet(true).map(v=>row(v.name,day.filter(s=>s.truck===v.id))).join('')}</div><div>${['stripe','terminal','vipps','cash'].map(c=>row(channelName(c),day.filter(s=>s.channel===c))).join('')}<div class="tally">Stripe · ${t('Gebyr','Fee','کارمزد')} <b>${feeText}</b></div></div></div>`
 }
+function connectionsPanel(){
+ const stripe=service.online&&(!service.paymentMethods||service.paymentMethods.includes('stripe'))
+ const off=t('Av','Off','خاموش'),on=t('På','On','روشن'),test=t('Test','Test','آزمایشی')
+ const status=(name,label)=>`<div class="service-line"><bdi>${name}</bdi><span class="${label===off?'off':label===on?'on':'preview'}">${label}</span></div>`
+ const vipps=hasVippsSimulation()?t('Simulert','Simulated','شبیه‌سازی'):hasVippsTest()?test:off
+ return `<section class="control-group services"><h3>${t('Betaling og SMS','Payments and SMS','پرداخت و پیامک')}</h3>
+  ${status('Stripe',stripe?service.siteTest?test:on:off)}${status('Vipps',vipps)}
+  ${service.googlePay?status('Google Pay',test):''}${status(t('Kontant','Cash','نقدی'),service.cash?service.siteTest?test:on:off)}
+  ${status('SMS',service.sms?on:off)}
+  ${button('salesCheck',ic('check',19)+'<b>'+salesCheckLabel()+'</b>'+ic('next',16),'shift-tool')}
+ </section>`
+}
 function teamPanel(){
  const manager=t('Leder · alle vogner og salg','Manager · all trucks and sales','مدیر · همه ماشین‌ها و فروش‌ها')
  const kitchen=id=>t('Kjøkken','Kitchen','آشپزخانه')+' · '+truckName(id)
  const options=[['',t('Velg tilgang','Choose access','انتخاب دسترسی')],...fleet(true).map(v=>['truck:'+v.id,kitchen(v.id)]),['manager',manager]]
- const stripe=service.online&&(!service.paymentMethods||service.paymentMethods.includes('stripe'))
- const vipps=hasVippsSimulation()?simulatedWalletLabel():hasVippsTest()?'Vipps · TEST':service.vippsTest?'Vipps · '+t('Av','Off','خاموش'):''
- return `<div class="notice">Stripe · ${stripe&&service.siteTest?'Sandbox':stripe?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} ${service.googlePay?' &nbsp; Google Pay · TEST':''} ${vipps?' &nbsp; '+vipps:''} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
- ${button('salesCheck',ic('check',17)+salesCheckLabel(),'pill')}
- ${role==='owner'?`<div class="team"><h3>${t('Tilgang','Team access','دسترسی تیم')}</h3>
+ return `<section class="team control-group"><h3>${t('Ansatte','Team access','دسترسی تیم')}</h3>
  ${desk.staff.map((m,i)=>`<div class="row"><div><bdi>${esc(m.email)}</bdi><br><small>${esc(m.truck?kitchen(m.truck):manager)}</small></div>${iconBtn('revoke:'+i,'trash',t('Fjern','Revoke','لغو دسترسی'))}</div>`).join('')}
  ${field(t('Google-konto','Google account','حساب گوگل'),'staffMail','email','',true)}
  ${select(t('Tilgang','Access','سطح دسترسی'),'staffAccess',options,'')}
- ${button('invite',t('Gi tilgang','Grant access','اعطای دسترسی'),'btn dark')}</div>`:''}`
+ ${button('invite',t('Gi tilgang','Grant access','اعطای دسترسی'),'btn dark')}</section>`
+}
+function reviewAccess(email,remove,access,label){
+ const title=remove?t('Fjern tilgang','Revoke access','لغو دسترسی'):t('Gi tilgang','Grant access','اعطای دسترسی')
+ modal(`<h3>${title}${lang==='fa'?'؟':'?'}</h3><form id="access-review">
+   <p><bdi>${esc(email)}</bdi></p><p>${esc(label)}</p>${submitButton(title)}
+   ${button('close',t('Avbryt','Cancel','لغو'),'btn full')}</form>`,'sheetbody')
+ formHandler('#access-review',async(_,form)=>{
+   await team(email,remove,access)
+   if(form.isConnected)close()
+ })
 }
 const refundText=()=>t('Refunder','Refund','بازپرداخت')
 function refundList(){
@@ -155,9 +173,12 @@ const ops={
  invite:()=>{
    const el=$('[name=staffMail]'),scope=$('[name=staffAccess]')
    scope.required=true
-   if(el.reportValidity()&&scope.reportValidity())return team(el.value,false,scope.value)
+   if(el.reportValidity()&&scope.reportValidity())return reviewAccess(el.value,false,scope.value,scope.selectedOptions[0].textContent)
  },
- revoke:i=>team(desk.staff[i].email,true),
+ revoke:i=>{
+   const member=desk.staff[i]
+   return reviewAccess(member.email,true,null,member.truck?truckName(member.truck):t('Leder','Manager','مدیر'))
+ },
  refund:v=>{
    const n=desk.sales.find(s=>s.num===+v),id=uid()
    modal(`<h3>${refundText()} ${pickupCode(n)}</h3><form id="refundform">${field('NOK','amount','number',n.amount,true,'min="0.01" step="0.01" max="'+n.amount+'"')+submitButton(refundText())}</form>`,'sheetbody')

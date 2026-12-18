@@ -8,9 +8,12 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {providers} from './provider-fixture.mjs'
 
 const reconnect=process.argv.includes('--reconnect')
-const args=process.argv.slice(2).filter(v=>v!=='--reconnect')
+const rush=process.argv.includes('--rush')
+const baseline=rush?654:0
+assert.ok(!(reconnect&&rush))
+const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush'].includes(v))
 const minutes=Number(args[0]??1)
-assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect]')
+assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush]')
 const home='https://coco.invalid/street-duo/'
 const origin=new URL(home).origin
 const supabase='https://local-shift.invalid'
@@ -27,7 +30,7 @@ async function exercise(name){
  const f=await providers({env:{GOOGLE_ENABLED:'true',COCO_MARKET_REPORT_KEY:key,SITE_ORIGIN:origin}})
  let browser,stopping=false
  const errors=[]
- const counters={refresh:0,marketFeed:0,shift:0,queue:0,orders:0,reports:0}
+ const counters={refresh:0,marketFeed:0,shift:0,queue:0,unchanged:0,orders:0,reports:0}
  const makeSession=(n,ttl)=>({flowId:'local-shift',refresh_token:'fixture-r-'+n,access_token:'fixture-'+n,expires_at:Math.floor(Date.now()/1000)+ttl})
  let disconnected=false
  // Cross the 45-second renewal threshold midway through even a short
@@ -77,7 +80,9 @@ async function exercise(name){
    if(Object.hasOwn(counters,action))counters[action]++
    const res=await f.call(action,p,true)
    if(!res.ok)errors.push('fixture '+action+' returned '+res.status)
-   return route.fulfill({headers,status:res.status,json:await res.json()})
+   const json=await res.json()
+   if(action==='queue'&&json.unchanged)counters.unchanged++
+   return route.fulfill({headers,status:res.status,json})
  }
  async function publish(n,location={}){
    const update={
@@ -184,6 +189,28 @@ async function exercise(name){
    assert.deepEqual(errors,[])
    console.log('PASS',name,seconds(),'s, renewals',counters.refresh,'draft, reconnect, moved and withdrawn pins, manual zoom, zero external traffic')
  }
+ async function prepareRush(){
+   // Leave the entire background queue intact. Every arriving ticket must
+   // be reached on a later page of each stage, and only that one may move.
+   await f.db.query(`insert into coco.orders(token,truck,channel,amount,state,num,paid,updated,snapshot,guest,locale,pickup_day,pickup_num,stage,ready)
+    select gen_random_uuid(),'taco','terminal',12900,'paid',nextval('coco.pickup'),now()-interval '20 min'+i*interval '1 ms',now(),
+    '{"truckName":"COCO Taco","eta":15,"items":[{"qty":1,"title":"Pollo Asado","extras":[],"omit":[]}]}',
+    'Local','nb',(now() at time zone 'Europe/Oslo')::date,i,
+    case when i<=510 then 0 when i<=554 then 1 else 2 end,case when i>554 then now() end from generate_series(1,$1) i`,[baseline])
+   await f.db.query(`insert into coco.pickup_counters(truck,day,last_num)
+     select id,(now() at time zone 'Europe/Oslo')::date,$1 from (values ('taco'),('crepe')) trucks(id)`,[baseline])
+ }
+ async function find(kitchen,ticket,step,n){
+   const [width,height]=[[320,568],[393,740],[1180,820],[768,1024],[740,360]][(n+step-1)%5]
+   await kitchen.setViewportSize({width,height})
+   if(!await kitchen.locator('.find-ticket').isVisible())await kitchen.click('[data-do=moreKitchen]')
+   await kitchen.click('[data-do=findTicket]:visible')
+   await kitchen.fill('#find-code',String(ticket.pickup))
+   await kitchen.press('#find-code','Enter')
+   await kitchen.waitForSelector('[data-ticket="'+ticket.num+'-'+step+'"].located')
+   assert.ok(await kitchen.locator('.ticket').count()<=72)
+   assert.equal(await kitchen.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false)
+ }
  async function serve(kitchen,desk,n){
    const taco=n%2===1
    const p={token:randomUUID(),truck:taco?'taco':'crepe',name:'Local fixture '+n,phone:'90000000',
@@ -194,14 +221,17 @@ async function exercise(name){
    assert.equal((await f.event('amount_capturable_updated',pi)).status,200)
    assert.equal((await f.event('succeeded',pi)).status,200)
    assert.equal((await f.event('succeeded',pi)).status,200)
-   const [ticket]=await f.op('queue')
+   const ticket=rush?await f.command('track',{token:p.token}):(await f.op('queue'))[0]
    assert.equal(ticket.truck,p.truck)
    const move=step=>'[data-do="move:'+ticket.num+':'+step+'"]'
-   await kitchen.waitForSelector(move(0),{state:'attached'})
-   assert.equal(await kitchen.locator('.ticket').count(),1)
-   await desk.waitForFunction(()=>window.document.querySelector('.shift-now')&&globalThis.document.visibilityState==='visible'&&
-     Boolean(globalThis.document.querySelector('.shift-reports'))&&Array.isArray(desk.stats?.totals)&&desk.stats.active===1,null,{timeout:25000})
+   if(!rush){
+     await kitchen.waitForSelector(move(0),{state:'attached'})
+     assert.equal(await kitchen.locator('.ticket').count(),1)
+   }
+   await desk.waitForFunction(count=>window.document.querySelector('.shift-now')&&globalThis.document.visibilityState==='visible'&&
+     Boolean(globalThis.document.querySelector('.shift-reports'))&&Array.isArray(desk.stats?.totals)&&desk.stats.active===count,baseline+1,{timeout:25000})
    for(const step of [0,1,2]){
+     if(rush)await find(kitchen,ticket,step,n)
      await kitchen.waitForSelector(move(step),{state:'attached'})
      if(!await kitchen.locator(move(step)).isVisible())await kitchen.locator('[data-do="jump:'+step+'"]').click()
      await kitchen.locator(move(step)).click()
@@ -210,13 +240,19 @@ async function exercise(name){
      // Serve deliberately. The double-tap case has its own site-test check.
      if(step<2)await delay(1000)
    }
-   assert.equal((await f.op('queue')).length,0)
+   if(rush){
+     await kitchen.click('[data-do="jump:-1"]')
+     await kitchen.waitForSelector('.lanes.rush.all-stages')
+     const group=await f.op('queue',{pages:[0,0,0]})
+     assert.deepEqual(group.lanes.map(row=>row.count),[510,44,100])
+   }else assert.equal((await f.op('queue')).length,0)
    assert.equal((await f.command('track',{token:p.token})).status,3)
-   await desk.waitForFunction(()=>desk.stats?.active===0,null,{timeout:26000})
+   await desk.waitForFunction(count=>desk.stats?.active===count,baseline,{timeout:26000})
    assert.equal(f.messages.length,0)
    counters.orders++
  }
  try{
+   if(rush)await prepareRush()
    browser=await engine.launch({headless:true,...(name==='chromium'?{channel:'chrome'}:{})})
    const ctx=await browser.newContext({viewport:name==='webkit'?{width:320,height:568}:{width:360,height:740},serviceWorkers:'block',hasTouch:true,reducedMotion:reconnect?'reduce':'no-preference'})
    ctx.setDefaultTimeout(24000)
@@ -263,11 +299,12 @@ async function exercise(name){
    await delay(Math.max(0,end-Date.now()))
    await check()
    assert.ok(counters.refresh>=Math.max(1,Math.floor(minutes/60)))
+   if(rush)assert.ok(counters.unchanged>0,'Unchanged rush polls should skip ticket downloads')
    assert.equal(counters.orders,counters.reports)
    assert.equal(f.intents.size,counters.orders)
    assert.equal((await f.db.query('select count(*)::int n from coco.market_leads'))[0].n,1)
    assert.equal((await f.db.query('select count(*)::int n from coco.orders where stage=3'))[0].n,counters.orders)
-   console.log('PASS',name,seconds(),'s',JSON.stringify(counters),'all tickets collected, all report retries deduplicated, zero external traffic')
+   console.log('PASS',name,seconds(),'s',JSON.stringify(counters),'all arrivals collected,',baseline,'background tickets preserved, all report retries deduplicated, zero external traffic')
  }catch(e){
    if(errors.length)console.error(name,errors.slice(0,3))
    throw e

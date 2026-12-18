@@ -56,15 +56,41 @@ async function staffModule(file){
   modules.set(src,load);return load
 }
 const deskQuery=page=>({section:page,overview:page==='overview',marketIndex:page==='markets',finance:page==='finance',...(page==='finance'?{filter:bookFilter()}:{})})
-let deskRun=0
-async function manage(){
+let deskRun=0,deskTransition=null
+async function manage(page=section,filter){
  if(!role){login();return}
  if(role==='kitchen')return go('kitchen')
- const run=++deskRun
- const page=section
+ const run=++deskRun,view=viewKey,from=section
  const [next]=await Promise.all([rpc('desk',deskQuery(page)),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css'),...(page==='markets'?[staffModule('places.js'),staffModule('nordic.js'),staffModule('nordic.css')]:[])])
- if(active!=='manage'||!role||run!==deskRun||section!==page)return
+ if(active!=='manage'||!role||run!==deskRun||section!==from||view!==viewKey)return
+ section=page
+ if(page==='menu'&&filter!==undefined)menuTruck=filter
+ if(next.stats)lastStats=Date.now()
  desk=next;queue=[];renderDesk()
+ return true
+}
+// Keep the visible section and its data paired until the next one loads.
+// A late response must never undo a newer tab selection or overwrite an edit.
+async function openDesk(page,filter='both'){
+ if(active!=='manage'||!role||!Object.hasOwn(titleSet(),page))return
+ if(sheet.open)close()
+ if(deskTransition?.page===page&&deskTransition.filter===filter)return
+ const transition={page,filter},panel=$('#panel')
+ deskTransition=transition
+ if(panel){panel.inert=true;panel.setAttribute('aria-busy','true')}
+ try{
+   if(await manage(page,filter)){scrollTo({top:0,behavior:'instant'});return true}
+ }catch(e){
+   if(deskTransition===transition&&active==='manage'&&role)throw problem(t(
+     'Kunne ikke åpne «'+titleSet()[page]+'». Prøv igjen.',
+     'Could not open '+titleSet()[page]+'. Try again.',
+     '«'+titleSet()[page]+'» باز نشد. دوباره تلاش کنید.'))
+ }finally{
+   if(deskTransition===transition){
+     deskTransition=null
+     if(panel){panel.inert=false;panel.removeAttribute('aria-busy')}
+   }
+ }
 }
 function renderDesk(){
  if(active!=='manage'||!role||typeof controlRoom!=='function')return
@@ -78,8 +104,39 @@ const metrics=items=>`<div class="metrics">${items.map(([label,n])=>`<div><span>
 const empty=m=>`<div class="empty">${m}</div>`;
 const statusMarket=()=>[['plan',t('Vurderes','Considering','در بررسی')],['apply',t('Søknad klar','Ready to apply','آماده درخواست')],['sent',t('Søkt','Applied','درخواست شد')],['confirmed',t('Bekreftet','Confirmed','تأیید شد')],['done',t('Fullført','Completed','انجام شد')],['declined',t('Avslått','Declined','رد شد')]];
 const statusBooking=()=>[['new',t('Ny','New','جدید')],['quoted',t('Tilbud sendt','Quoted','پیشنهاد ارسال شد')],...statusMarket().slice(3)];
-const cardsList=(type,items)=>items.length?items.map(r=>{let d=r.data;return `<div class="record"><div><b>${esc(d.title||d.event)} · ${esc(d.location)}</b><p>${dateStr(d.date)} · ${esc(truckName(d.truck))} · ${esc(d.hours||d.start||'')}</p><small>${esc((type==='booking'?statusBooking():statusMarket()).find(a=>a[0]===d.status)?.[1]||'')} ${d.deadline?' · '+t('Frist','Deadline','مهلت')+' '+dateStr(d.deadline):''}</small></div>${iconBtn('record:'+type+':'+r.id,'edit',t('Rediger','Edit','ویرایش'))}</div>`}).join(''):empty(t('Ingen registrert ennå.','No records yet.','هنوز چیزی ثبت نشده است.'));
 
+const newBookingLabel=()=>t('Ny booking','New booking','رزرو جدید')
+function bookingPanel(){
+ const items=records('booking'),pending=[],events=[],history=[],day=today()
+ for(const row of items){
+   const d=row.data
+   if(d.status==='new')pending.push(row)
+   else if(['done','declined'].includes(d.status)||(d.end||d.date)<day)history.push(row)
+   else events.push(row)
+ }
+ const byDate=(a,b)=>(a.data.date||'').localeCompare(b.data.date||'')||(a.data.start||'').localeCompare(b.data.start||'')
+ const line=({id,data:d})=>{
+   const status=statusBooking().find(s=>s[0]===d.status)
+   const guests=Number(d.guests)>0?shiftNumber(d.guests)+' '+t('gjester','guests','مهمان'):''
+   const info=[d.truck&&truckName(d.truck),guests].filter(Boolean)
+   const when=[d.date&&dateStr(d.date),d.start].filter(Boolean)
+   return button('record:booking:'+id,`<span><span class="booking-meta"><bdi>${esc(when.join(' · '))}</bdi>
+     ${status?`<small class="booking-${status[0]}">${status[1]}</small>`:''}</span>
+     <strong dir="auto">${esc([d.event||d.title,d.location].filter(Boolean).join(' · '))}</strong>
+     <span class="booking-info">${esc(info.join(' · '))}</span></span>${ic('next',18)}`,'booking-line')
+ }
+ const group=(list,title)=>list.length?`<section><h3>${title} <small>${shiftNumber(list.length)}</small></h3>
+   ${list.sort(byDate).map(line).join('')}</section>`:''
+ return `<div class="booking-inbox">
+   <div class="booking-bar">${button('record:booking',ic('plus',18)+newBookingLabel(),'btn sun')}</div>
+   ${group(pending,t('Nye forespørsler','New requests','درخواست‌های جدید'))}
+   ${group(events,t('Kommende','Upcoming','پیش رو'))}
+   ${!pending.length&&!events.length?`<div class="booking-empty">${ic('calendar',28)}<b>${t('Ingen kommende bookinger','No upcoming bookings','رزروی در پیش نیست')}</b>
+     <span>${t('Nye forespørsler fra nettsiden vises her.','Requests from the website will appear here.','درخواست‌های تازهٔ سایت اینجا نمایش داده می‌شوند.')}</span></div>`:''}
+   ${history.length?`<details><summary>${t('Tidligere og avsluttede','Past and closed','گذشته و بسته‌شده')} · ${shiftNumber(history.length)}</summary>
+     ${history.sort(byDate).reverse().map(line).join('')}</details>`:''}
+ </div>`
+}
 let menuTruck='both';
 const draftLabel=()=>t('Utkast','Draft','پیش‌نویس');
 const dishLabel=()=>t('Retter','Dishes','غذاها');
@@ -92,11 +149,17 @@ const activeDishes=id=>config.menu.filter(p=>!p.hidden&&p.truck===id);
 const truckIcon=paint=>`<span class="truck-symbol" style="--paint:${paintColors[paint]||paintColors.aqua}" aria-hidden="true"><svg viewBox="0 0 76 50" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linejoin="round"><path fill="var(--paint)" d="M5 39V10Q5 5 11 5H46Q51 5 51 10V13H61L71 26V39Z"/><path fill="#fff7d7" d="M52 17H59L66 26H52ZM11 14H44V30H11Z"/><path fill="#ff4982" d="M9 10H46L48 19Q44 24 40 19Q36 24 32 19Q28 24 24 19Q20 24 16 19Q12 24 8 19Z"/><path d="M51 13V38"/><g fill="#fff"><circle cx="18" cy="39" r="7"/><circle cx="59" cy="39" r="7"/></g><path d="M16 39H20M57 39H61"/></svg></span>`;
 function fleetPanel(){
  const current=fleet(),removed=allTrucks().filter(v=>v.archived);
- return `<div class="row paneltitle"><h3>${t('Vognparken','Fleet','ناوگان')} <small>${current.length.toLocaleString(locale())}</small></h3>${button('truckEdit:new',ic('plus')+addTruckLabel(),'btn sun')}</div>
+ return `<div class="row paneltitle fleet-head"><h3>${t('Vognparken','Fleet','ناوگان')} <small>${current.length.toLocaleString(locale())}</small></h3>${button('truckEdit:new',ic('plus')+addTruckLabel(),'btn sun')}</div>
  <div class="fleetgrid">${current.map(v=>{
  const id=v.id,name=esc(truckName(id)),n=activeDishes(id).length;
- return `<article class="truckcard"><div class="row">${truckIcon(truckPaint(id))}<span class="state ${v.draft?'draft':''}">${v.draft?draftLabel():t('Publisert','Published','منتشرشده')}</span></div>
- <h3 dir="auto">${name}</h3><div class="row truckactions">${button('truckMenu:'+id,ic('fork',16)+dishLabel()+' · '+n.toLocaleString(locale()),'pill')+iconBtn('truckEdit:'+id,'edit',t('Rediger','Edit','ویرایش')+' '+truckName(id))+iconBtn('truckRemove:'+id,'trash',removeTruckLabel()+' · '+truckName(id),'circle remove')}</div></article>`
+ const state=v.draft?draftLabel():t('Publisert','Published','منتشرشده')
+ return `<article class="fleet-entry">
+  ${button('truckEdit:'+id,`<span class="where-van" style="--paint:${currentPaint(id)}">${miniature(id)}</span>
+    <span><bdi>${name}</bdi><small class="fleet-state${v.draft?' draft':''}">${state}</small></span>${ic('edit',18)}`,
+    'fleet-edit','aria-label="'+shiftWords().edit+' '+name+'"')}
+  ${button('truckMenu:'+id,ic('fork',17)+'<span>'+dishLabel()+' · '+shiftNumber(n)+'</span>'+ic('next',16),'fleet-dishes',
+    'aria-label="'+name+' · '+dishLabel()+' · '+shiftNumber(n)+'"')}
+  </article>`
  }).join('')}</div>
  ${removed.length?`<details class="removed"><summary>${t('Fjernede vogner','Removed trucks','ماشین‌های حذف‌شده')} (${removed.length})</summary>${removed.map(v=>`<div class="record"><b dir="auto">${esc(truckName(v.id))}</b>${button('truckRestore:'+v.id,t('Gjenopprett','Restore','بازگردانی'),'pill')}</div>`).join('')}</details>`:''}`
 }
@@ -133,14 +196,15 @@ async function archiveTruck(id,archived){
 function dishesPanel(){
  if(!fleet().some(v=>v.id===menuTruck))menuTruck='both'
  const groups=fleet().filter(v=>menuTruck==='both'||v.id===menuTruck)
- const dish=p=>{
+ const pendingLabel=t('Ikke godkjent for salg','Pending review','در انتظار تأیید فروش')
+ const dish=(p,grouped)=>{
   const name=esc(nameOf(p)),stock=p.sold?sold():t('På lager','In stock','موجود')
   return `<div class="record dishrow" data-dish="${esc(p.id)}" data-truck="${esc(p.truck)}">
     ${shiftHandle(p)}
-    <button type="button" class="dish-open" data-do="edit:${esc(p.id)}" aria-label="${shiftWords().edit} ${name}">
+    <button type="button" class="dish-open" data-do="edit:${esc(p.id)}" aria-label="${shiftWords().edit} ${name}${!p.verified?' · '+pendingLabel:''}">
      ${photo(p)}<span><b dir="auto">${name}</b>
      <small><bdi>${money(p.price)}</bdi>${p.category?' · '+esc(p.category):''}</small>
-     ${!p.verified?'<small class="dish-draft">'+t('Ikke godkjent for salg','Pending review','در انتظار تأیید فروش')+'</small>':''}</span>
+     ${!p.verified&&!grouped?'<small class="dish-draft">'+pendingLabel+'</small>':''}</span>
     </button>
     <div class="flex">${button('sold:'+p.id,'<i></i>'+stock,'pill stock-button'+(p.sold?' is-out':''),`aria-pressed="${!p.sold}" aria-label="${name} · ${stock}"`)}
      ${iconBtn('edit:'+p.id,'edit',shiftWords().edit+' '+name)}</div>
@@ -153,26 +217,26 @@ function dishesPanel(){
  </div>
  ${groups.map(v=>{
    const rows=activeDishes(v.id)
+   const grouped=rows.length>1&&rows.every(p=>!p.verified)
    return `<section class="menu-section">
     <h4><i style="--paint:${currentPaint(v.id)}"></i><bdi>${esc(v.name)}</bdi><small>${shiftNumber(rows.length)}</small></h4>
-    ${rows.map(dish).join('')||empty(t('Ingen retter ennå.','No dishes yet.','هنوز غذایی اضافه نشده است.'))}
+    ${grouped?`<span class="menu-review">${ic('clock',16)}${t('Alle rettene må godkjennes før salg','All dishes need approval before sale','همهٔ غذاها پیش از فروش باید تأیید شوند')}</span>`:''}
+    ${rows.map(p=>dish(p,grouped)).join('')||button('addToMenu:'+v.id,ic('plus',17)+addDishLabel(),'add-to-menu',
+       'aria-label="'+addDishLabel()+' · '+esc(v.name)+'"')}
    </section>`
  }).join('')}</div>`
 }
 
 function panel(){
- const bookings=records('booking');
  switch(section){
  case 'overview':return overview()
  case 'menu':return dishesPanel();
  case 'trucks':return fleetPanel();
  case 'markets':return atlas()
- case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
+ case 'bookings':return bookingPanel()
  case 'finance':return salesPanel()+'<div class="accounts"><h3>'+t('Regnskap','Ledger','حساب‌ها')+'</h3><div id="finance-ledger">'+finances()+'</div>'+dailyReport()+refundList()+'</div>';
  case 'qr':return qrPanel()
- case 'settings':return teamPanel()+`<form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK']],config.currency)}
- ${fleet().map(({id:s})=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${esc(truckName(s))}</label>`).join('')}
- ${submitButton(txtSave())}</form><br>${button('profile',ic('user',19)+marketWords().profile,'soft-action')} ${button('webCopy',ic('edittext',19)+shiftWords().text,'soft-action')}`
+ case 'settings':return settingsPanel()
  }
 }
 async function changeCfg(next){
@@ -205,8 +269,46 @@ async function saveRecord(kind,id,data){
  else throw Error();
  if(active==='manage')renderDesk();return record
 }
+function settingsPanel(){
+ const list=fleet(true)
+ const row=v=>`<label class="pause-row">
+  <span class="where-van" style="--paint:${currentPaint(v.id)}">${miniature(v.id)}</span>
+  <bdi>${esc(truckName(v.id))}</bdi><input type="checkbox" name="paused" value="${esc(v.id)}"
+   aria-label="${t('Pause bestillinger','Pause orders','توقف سفارش‌ها')} · ${esc(truckName(v.id))}" ${config.pause.includes(v.id)?'checked':''}></label>`
+ const link=(cmd,icon,text)=>button(cmd,ic(icon,19)+'<b>'+text+'</b>'+ic('next',16),'shift-tool')
+ return `<div class="control-groups">
+  <form id="settings" class="control-group">
+   <h3>${t('Bestillinger','Orders','سفارش‌ها')} <small>NOK</small></h3>
+   ${field(t('Standard ventetid (min)','Default wait (min)','زمان انتظار پیش‌فرض (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180" inputmode="numeric"')}
+   ${list.length?`<details class="pause-list">
+    <summary>${ic('pause',18)}<span>${t('Pause bestillinger','Pause orders','توقف سفارش‌ها')}</span><b data-paused></b>${ic('down',16)}</summary>
+    ${list.map(row).join('')}</details>`:''}
+   ${submitButton(txtSave())}
+  </form>
+  ${connectionsPanel()}
+  ${role==='owner'?teamPanel():''}
+  <section class="control-group"><h3>${t('Bedrift og nettside','Business and website','کسب‌وکار و وب‌سایت')}</h3>
+   ${link('profile','user',marketWords().profile)}${link('webCopy','edittext',shiftWords().text)}
+  </section>
+ </div>`
+}
 function settingsForm(){
- formHandler('#settings',async d=>{await changeCfg({...config,eta:+d.eta,currency:d.currency,pause:fleet().map(v=>v.id).filter(k=>d[k])});say(txtSave()+' ✓')});
+ const form=$('#settings'),badge=form.querySelector('[data-paused]')
+ const showPaused=()=>{
+   if(!badge)return
+   const paused=form.querySelectorAll('[name=paused]:checked').length
+   badge.textContent=shiftNumber(paused)
+   badge.classList.toggle('on',paused>0)
+ }
+ showPaused()
+ form.addEventListener('change',showPaused)
+ formHandler('#settings',async(d,f)=>{
+   // Keep the settings of trucks that are still being drafted.
+   const shown=new Set(fleet(true).map(v=>v.id))
+   const pause=config.pause.filter(id=>!shown.has(id)).concat(new FormData(f).getAll('paused'))
+   await changeCfg({...config,eta:+d.eta,pause})
+   say(txtSave()+' ✓')
+ })
 }
 icons.camera='M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z';
 
@@ -251,8 +353,8 @@ async function preparePhoto(file){
   throw problem(pictureError())
  }finally{URL.revokeObjectURL(url)}
 }
-function editDish(id){
- const fresh=id==='new',p=fresh?{truck:menuTruck==='both'?fleet()[0]?.id:menuTruck,id:uid(),price:99}:itemBy(id);
+function editDish(id,truck=menuTruck){
+ const fresh=id==='new',p=fresh?{truck:truck==='both'?fleet()[0]?.id:truck,id:uid(),price:99}:itemBy(id);
  if(!p?.truck)return;
  const stock=menu0.some(d=>d.id===p.id);
  let image=isDishImage(p.image)?p.image:'',hiddenPhoto=!!p.noPhoto,busy=false;
@@ -473,14 +575,22 @@ async function managementAction(k,v,x,b){
    return
  }
  case 'google':location.href=endpoint+'/auth/v1/authorize?provider=google&redirect_to='+encodeURIComponent(loopback?location.origin:siteBase())+'&code_challenge_method=s256&code_challenge='+await pkce();return;
- case 'section':if(sheet.open)close();section=v;if(v==='menu')menuTruck='both';scrollTo({top:0,behavior:'instant'});return manage();
+ case 'section':return openDesk(v);
  case 'truckEdit':return editTruck(v);
  case 'truckRemove':return confirmTruckRemoval(v);
  case 'truckArchive':return archiveTruck(v,true);
  case 'truckRestore':return archiveTruck(v,false);
- case 'truckMenu':menuTruck=v;section='menu';return renderDesk();
+ case 'truckMenu':menuTruck=v;section='menu';scrollTo({top:0,behavior:'instant'});return renderDesk();
+ case 'addToMenu':return editDish('new',v);
  case 'previewMenu':return go('menu-'+(menuTruck==='both'?fleet(true)[0]?.id:menuTruck));
- case 'record':return recordEdit(v,x);
+ case 'record':
+   // Overview contains a redacted calendar summary. Load the booking,
+   // including the edit version, before opening its form.
+   if(v==='booking'&&x){
+     if(section!=='bookings'&&!await openDesk('bookings'))return
+     if(!records('booking').some(r=>r.id===x))return say(stale())
+   }
+   return recordEdit(v,x)
  case 'edit':return editDish(v);
  case 'sold':case 'archive':{let next=structuredClone(config);let p=next.menu.find(i=>i.id===v);if(k==='sold')p.sold=!p.sold;else {p.hidden=true;p.sold=true;delete p.image}await changeCfg(next);close();return}
  case 'ledgerPage':return changeLedger(Number(v))

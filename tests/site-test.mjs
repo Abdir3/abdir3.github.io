@@ -18,7 +18,7 @@ for(const engine of [chromium,webkit]){
  const b=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})})
  const s=await privateFixture({site:true})
  const {f,shop,contact}=s
- let drop=false,slowOverview=false
+ let drop=false,slowOverview=false,smallReplies=0,queueBytes=0
  const issues=[],calls=[]
  const page=async (staff=false)=>{
    const ctx=await b.newContext({...profile,locale:'nb-NO',serviceWorkers:'block',
@@ -37,6 +37,8 @@ for(const engine of [chromium,webkit]){
        const role=req.headers().authorization==='Bearer boss'?'boss':null
        const result=await s.api(action,p,role)
        const json=await result.json()
+       if(action==='queue'&&json.unchanged)smallReplies++
+       if(action==='queue'&&json.tickets?.length===72)queueBytes=Buffer.byteLength(JSON.stringify(json))
        if(action==='queue'&&slowOverview&&p.pages?.every(v=>!v)){
          slowOverview=false
          await new Promise(done=>setTimeout(done,1650))
@@ -228,6 +230,40 @@ for(const engine of [chromium,webkit]){
    assert.equal(await k.locator('.lanes .lane0 [data-count]').textContent(),'510')
    assert.match(await k.locator('.lane0 .ticket .num').first().innerText(),/D10001/)
    await report(k,name+'-rush-kitchen')
+   const beforePoll=smallReplies
+   await k.evaluate(async()=>{
+     queueStatus='offline';lastSynced=0;connection()
+     await syncQueue()
+   })
+   assert.ok(smallReplies>beforePoll&&queueBytes>1000,'An unchanged authorized page must not repeat the tickets')
+   assert.equal(await k.evaluate(()=>queueStatus==='ok'&&lastSynced>0),true)
+   assert.equal(await k.locator('.ticket').count(),72)
+   console.log(name,'busy queue JSON',queueBytes,'bytes, unchanged reply',Buffer.byteLength(JSON.stringify({unchanged:true})),'bytes')
+
+   // The cook has a pickup number, not the page or queue position. A
+   // search across stages cannot advance an order, even when made twice.
+   const lookup=async number=>{
+     if(!await k.locator('.find-ticket').isVisible())await act(k,'moreKitchen')
+     await act(k,'findTicket')
+     await k.fill('#find-code',number)
+     await k.press('#find-code','Enter')
+   }
+   await lookup('9999999')
+   await k.waitForSelector('#find-ticket button[type=submit]:enabled')
+   assert.ok(await k.locator('.find-note').innerText())
+   await k.fill('#find-code','D10508')
+   await k.press('#find-code','Enter')
+   await k.waitForSelector('.lane0 .ticket.located .num:has-text("D10508")')
+   assert.equal(await k.evaluate(()=>kitchenPages[0]),21)
+   await lookup('۱۰۶۴۲')
+   await k.waitForSelector('.lane2 .ticket.located .num:has-text("D10642")')
+   assert.equal(await k.evaluate(()=>kitchenPages[2]),3)
+   assert.equal(await k.locator('.ticket.located').count(),1)
+   assert.equal(await k.locator('.kjump [data-count="-1"]').textContent(),'654')
+   await report(k,name+'-order-found')
+   await act(k,'jump:-1')
+   await k.waitForSelector('.lanes.all-stages .lane0 .ticket .num:has-text("D10001")')
+   await act(k,'jump:0')
    await act(k,'laneRanges:0')
    assert.equal(await k.locator('.range-choice').count(),22)
    assert.equal(await k.locator('.range-choice').last().innerText(),await k.evaluate(()=>[505,510].map(n=>n.toLocaleString(locale())).join('–')))

@@ -5,13 +5,14 @@ import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
 import {cashDesk} from './cash.mjs'
 import {testDomain} from './google-pay.mjs'
+import {digest} from './test-settings.mjs'
 import {walletOrders} from './vipps-orders.mjs'
 import {reportEnabled,reportSummary,marketWeek,recentReports,openReport,pendingRequests,queueRequest,cancelRequest} from './reports.mjs'
 import {markets,marketActions} from './markets.mjs'
 import {readDesk,marketHead} from './desk.mjs'
 import {ledgerPage,saveEntry} from './ledger.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
-import {allocatePickup,receiptWithQueue,laneWindow} from './pickup.mjs'
+import {allocatePickup,receiptWithQueue,laneWindow,locatePickup} from './pickup.mjs'
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
 
 export function mobileNumber(raw){
@@ -334,15 +335,27 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
       case 'queue':{
+        const scope=truck||(p.station&&p.station!=='both'?p.station:null)
+        if(p.findPickup!==undefined){
+          ok(Number.isInteger(p.findPickup)&&p.findPickup>=1&&p.findPickup<=2147483647)
+          ok(!truck||!p.station||p.station===truck||p.station==='both','denied',403)
+          return {matches:await locatePickup(db.query,{truck:scope,siteTest,demo:p.demo===true,pickup:p.findPickup})}
+        }
         if(p.demo===true&&!Array.isArray(p.pages))return practice.queue(truck)
         if(p.station&&!p.demo){
           ok(!truck||p.station===truck||p.station==='both','denied',403)
-          const {config}=await store()
-          const ids=config.trucks.filter(t=>!t.archived&&!t.draft&&(!truck||t.id===truck)&&(p.station==='both'||t.id===p.station)).map(t=>t.id)
-          for(const id of ids)await db.query(`insert into coco.presence(truck) values ($1)
-            on conflict(truck) do update set seen=now() where coco.presence.seen<now()-interval '12 seconds'`,[id])
+          // A kitchen refresh needs only the published truck IDs. Keep the
+          // menu and photos in Postgres. Skip recently seen rows before
+          // taking locks, retaining the conflict guard for concurrent iPads.
+          await db.query(`insert into coco.presence(truck)
+            select v.id from coco.store s
+            cross join lateral jsonb_to_recordset(s.config->'trucks') as v(id text, archived boolean, draft boolean)
+            where s.id and v.archived is not true and v.draft is not true
+              and ($1::text is null or v.id=$1)
+              and not exists (select 1 from coco.presence p where p.truck=v.id and p.seen>=now()-interval '12 seconds')
+            order by v.id
+            on conflict(truck) do update set seen=now() where coco.presence.seen<now()-interval '12 seconds'`,[scope])
         }
-        const scope=truck||(p.station&&p.station!=='both'?p.station:null)
         const batch=Array.isArray(p.pages)?await laneWindow(db.query,{truck:scope,siteTest,demo:p.demo===true,pages:p.pages}):null
         const orders=batch?batch.rows:await db.query(`select o.*,b.state as message_state
           from coco.orders o left join coco.outbox b on b.num=o.num
@@ -355,7 +368,14 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
           return row
         })
         const waiting=p.withCash===true?{cashWaiting:cashEnabled&&!p.demo?await cash.waiting(scope):[]}:{}
-        if(batch)return {tickets,lanes:batch.lanes,pickupMessages:p.withPickupSms&&!p.demo?await pickupMessages(scope):[],...waiting}
+        if(batch){
+          const result={tickets,lanes:batch.lanes,pickupMessages:p.withPickupSms&&!p.demo?await pickupMessages(scope):[],...waiting}
+          // Membership, presence and the data are always checked. Compare
+          // everything the cook can see, including unpaid requests and SMS.
+          if(typeof p.queueTag!=='string'||!(tickets.length||result.pickupMessages.length||result.cashWaiting?.length))return result
+          const queueTag=await digest(JSON.stringify([scope,siteTest,p.demo===true,result]))
+          return p.queueTag===queueTag?{unchanged:true}:{...result,queueTag}
+        }
         if(siteTest)tickets.unshift(...await practice.queue(truck))
         // Older clients and voice commands still expect the original array.
         if(p.withPickupSms!==true&&p.withCash!==true)return tickets
