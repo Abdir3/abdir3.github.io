@@ -242,6 +242,7 @@ let catalogUpdatedAt=0
 async function catalog(){
  const staff=['manage','kitchen'].includes(active),run=viewKey
  const d=await rpc('catalog',{rev,role,truck:service.truck,staff})
+ if(site.testOnly&&!d.siteTest)throw Error('mode')
  if(site.sandbox&&(!d.sandbox||d.online&&!/^pk_test_/.test(d.pk||'')))throw Error('mode')
  if(d.siteTest&&(site.sandbox||d.pk||d.demo||d.demoOrders))throw Error('mode')
  if(run!==viewKey)return false
@@ -430,6 +431,8 @@ async function route(stay=false){
  if(typeof disposeAtlas==='function')disposeAtlas()
  close();shutScene();shutScene=()=>{}
  let hash=location.hash.slice(1)||'home'
+ if(hash==='checkout-pay')hash='checkout'
+ else paymentDraft=null
  if(hash.startsWith('operator-')&&isLocal&&/^operator-[a-f0-9]{64}$/.test(hash)){
    setSession({access_token:hash.slice(9)});hash='manage';history.replaceState(null,'','#manage')
  }

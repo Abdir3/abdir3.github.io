@@ -152,7 +152,7 @@ async function checkOrdering(id){
  const change='truckEdit:'+v.id
  const count=available.length+' / '+menu.length
  const stripeOn=service.online&&(!service.paymentMethods||service.paymentMethods.includes('stripe'))
- const methods=[stripeOn?'Stripe Sandbox':'',service.googlePay?'Google Pay':'',hasVippsTest()?'Vipps Test':''].filter(Boolean)
+ const methods=[stripeOn?'Stripe Sandbox':'',service.googlePay?'Google Pay':'',hasVippsSimulation()?simulatedWalletLabel():hasVippsTest()?'Vipps Test':''].filter(Boolean)
  const orders=service.siteTest?[testLabel(),...methods].join(' · '):t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
  const closed=t('Nettbestilling er stengt','Online ordering is closed','سفارش آنلاین بسته است')
  modal(`<h3>${salesCheckLabel()}</h3>
@@ -167,7 +167,8 @@ async function checkOrdering(id){
  ${check('stripe',stripeOn,'Stripe',service.siteTest&&stripeOn?testNotice():stripeOn?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
   ${service.siteTest&&(service.googlePay||service.googlePayDomain)?check('google-pay',service.googlePay,'Google Pay · TEST',googlePayStatus(),
     service.googlePay?'walletDevice:'+v.id:role==='owner'&&service.googlePayDomain==='missing'?'googlePaySetup:'+v.id:null):''}
-  ${service.vippsTest||hasVippsTest()?check('vipps',hasVippsTest(),'Vipps · TEST',hasVippsTest()?walletTestNote():
+  ${hasVippsSimulation()?check('vipps',false,simulatedWalletLabel(),t('Ingen Vipps-avtale er tilkoblet.','No Vipps agreement connected.','حساب تجاری Vipps متصل نیست.')):
+    service.vippsTest||hasVippsTest()?check('vipps',hasVippsTest(),'Vipps · TEST',hasVippsTest()?walletTestNote():
     service.vippsTest==='configured'?t('Testoppsett klart, men slått av','Test credentials configured, switched off','آزمایشی تنظیم شده و خاموش است'):
     t('Valgfritt · mangler testoppsett','Optional · test setup needed','اختیاری · نیاز به تنظیم آزمایشی')):''}
   <div class="opening-foot"><small>${service.sms?t('SMS er konfigurert','SMS configured','پیامک تنظیم شده است'):t('SMS er av · kunden kan følge ordren på nett.','SMS is off · customers can track online.','پیامک خاموش است. مشتری می‌تواند سفارش را آنلاین پیگیری کند.')}</small>

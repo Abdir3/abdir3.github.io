@@ -1,10 +1,13 @@
 import {chromium,webkit,devices} from 'playwright-core'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {storefront} from '../server/cocofood.mjs'
 
 // Read-only check of the public test menu after deployment. Require the
 // current build and inspect that same cache for all offline shell files.
-const script=await readFile(new URL('../street-duo/sw.js',import.meta.url),'utf8')
+const branded=process.argv.includes('--cocofood')
+const base=branded?storefront:'https://abdir3.github.io/street-duo/'
+const script=await readFile(new URL(branded?'../.coco/cocofood/site/sw.js':'../street-duo/sw.js',import.meta.url),'utf8')
 const expected=script.match(/const cacheName='(coco-public-[^']+)'/)?.[1]
 assert.ok(expected,'Missing public build identifier')
 for(const [engine,phone,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit,'iPhone 13',{}]]){
@@ -17,7 +20,7 @@ for(const [engine,phone,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webki
     if(r.method()==='POST'&&!['catalog','client'].includes(r.postDataJSON()?.action))bad.push('unexpected action')
     if(r.url().includes('stripe.com')||r.url().includes('.mp4'))bad.push('unexpected media')
   })
-  await p.goto('https://abdir3.github.io/street-duo/#menu-taco')
+  await p.goto(base+'#menu-taco')
   await p.waitForSelector('.buyline')
   await p.waitForFunction(()=>!!navigator.serviceWorker?.controller)
   const keys=await p.evaluate(async()=>caches.keys())

@@ -142,7 +142,7 @@ export function walletOrders({db,env,api,home,enabled,price,store,get,clock}){
    const key=['vipps',e.reference,e.name,e.pspReference,String(e.success)].join(':')
    if((await db.query('select id from coco.events where id=$1',[key])).length)return
    const [o]=await db.query("select * from coco.orders where intent=$1 and channel='vipps'",[e.reference])
-   if(!o)return
+   if(!o||o.snapshot.vippsSimulated)return
    valid(o)
    ok(e.amount?.currency==='NOK'&&Number.isSafeInteger(e.amount.value)&&e.amount.value>=0&&e.amount.value<=o.amount,'mismatch',409)
    // A successful stop or refund may reach us while GET still reports the

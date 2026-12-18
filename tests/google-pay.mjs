@@ -120,6 +120,7 @@ for(const engine of [chromium,webkit]){
    await p.fill('#guest [name=phone]',s.contact.slice(3))
    await p.evaluate(v=>window.issue=v,issue)
    await p.click('#guest .web-only')
+   await p.check('#guest input[value=stripe]');await p.click('#confirm-method')
    await p.waitForSelector('#test-pay:enabled')
    return p
  }

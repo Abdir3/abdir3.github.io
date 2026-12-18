@@ -104,6 +104,7 @@ try{
  assert.equal(n,0)
  await buyer.fill('#guest input[name=phone]','90 00 00 00')
  await buyer.click('#guest .paybtn')
+ await buyer.check('#guest input[value=stripe]');await buyer.click('#confirm-method')
  await buyer.waitForSelector('#stripeform .paybtn:enabled')
  await buyer.reload()
  if(withWallet){

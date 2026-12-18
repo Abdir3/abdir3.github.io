@@ -143,7 +143,7 @@ test('Public cash practice stays in D orders and follows SMS permission only aft
   assert.equal((await rpc('track',{token:p.token},null)).channel,'cash')
   await shop.work()
   assert.equal(f.messages.length,1)
-  assert.match(f.messages[0].Body,/COCO TEST D/)
+  assert.match(f.messages[0].Body,/COCO D/)
   for(const table of ['orders','pickup_counters','outbox'])assert.deepEqual(await f.db.query('select * from coco.'+table),[])
   assert.equal((await f.db.query("select * from coco_site_test.audit where action='cash'")).length,1)
   assert.equal((await rpc('desk')).sales.length,0)

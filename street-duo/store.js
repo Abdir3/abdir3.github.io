@@ -73,9 +73,11 @@ function home(){
    })
  }
  function select(){
-   const url=tall.matches?'assets/rhythm-tall.mp4':'assets/rhythm-wide.mp4'
+   const cut=tall.matches?'tall':'wide',base='assets/rhythm-'+cut
+   const url=site.films?.[cut]||base+'.mp4'
    if(url===source&&!movie.error)return
-   cover.src=url.replace(/\.mp4$/,'.webp')
+   // The poster stays on the storefront even if the film host is unreachable.
+   cover.src=base+'.webp'
    if(movie.readyState)position=movie.currentTime
    stage.classList.remove('rolling')
    movie.pause();movie.removeAttribute('src');movie.load()
@@ -165,9 +167,8 @@ function condition(id){
  if(!items.length)return t('Stengt · meny kommer','Closed · menu coming soon','بسته · منو به‌زودی')
  if(items.every(p=>p.sold))return sold()
  if(service.cached&&canBrowse(id))return t('Lagret meny','Saved menu','منوی ذخیره‌شده')
- if(service.demoOrders&&previewMenu(id))return demoLabel()
- if(service.siteTest&&readyToSell(id))return testLabel()
- if(!readyToSell(id))return previewMenu(id)?t('Demomeny · bestilling stengt','Demo menu · ordering closed','منوی نمایشی · سفارش بسته است'):t('Stengt','Closed','بسته')
+ if(service.demoOrders&&previewMenu(id)||service.siteTest&&readyToSell(id))return t('Se meny','View menu','مشاهدهٔ منو')
+ if(!readyToSell(id))return t('Stengt','Closed','بسته')
  return t('Åpent','Open','باز')+' · '+(v.eta||config.eta)+' '+t('min','min','دقیقه')
 }
 function market(){
@@ -264,7 +265,8 @@ function rememberGuest(){
    return
  }
  const f=$('#guest')
- if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,country:f.querySelector('.dial-button')?.dataset.country,payment:f.elements.payment?.value}
+ if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,country:f.querySelector('.dial-button')?.dataset.country,
+   payment:f.elements.payment?.value??(guestDraft?.id===id?guestDraft.payment:null)}
  if(guestDraft?.id!==id)guestDraft=null
 }
 const storageMessage=()=>t('Kunne ikke lagre kurven. Tillat lagring og prøv igjen.','Could not save the basket. Allow storage and try again.','ذخیرهٔ سبد ممکن نشد. اجازهٔ ذخیره‌سازی بدهید و دوباره تلاش کنید.')
@@ -524,15 +526,14 @@ function patchCounts(root){
  return true
 }
 const canCheckout=id=>readyToSell(id)&&cart.every(i=>i.truck===id&&!blocked(i)&&(itemBy(i.id)?.verified||service.siteTest))
-const demoLabel=()=>t('Demomeny','Demo menu','منوی نمایشی')
 function cartView(){
  if(!canEditBasket())return
  const id=cart[0]?.truck
  const issue=basketProblem(cart),locked=!!issue||cart.some(blocked),waiting=service.cached||!navigator.onLine
- const pay=id&&canCheckout(id),demo=id&&!pay&&previewMenu(id)
+ const pay=id&&canCheckout(id)
  const next=service.demoOrders?addText():pay?t('Til betaling','Checkout','پرداخت'):t('Se oppsummering','View summary','مشاهده خلاصه')
  modal(`<h3>${basketLabel()}</h3><p class="basket-warning" role="alert">${issue}</p>${!id?emptyBasket():
- `<h4>${esc(truckName(id))}${demo?' · '+demoLabel():''}</h4>${cartRows()}
+ `<h4>${esc(truckName(id))}</h4>${cartRows()}
  <div class="row sumline" aria-live="polite"><b>${t('Totalt','Total','جمع')}</b><b>${money(total())}</b></div>
  ${waiting?'<p class="offline-menu" role="status">'+t('Kurven er lagret. Vi sjekker menyen når du får nett.','Basket saved. We’ll check the menu when you reconnect.','سبد ذخیره شد. پس از اتصال، منو را بررسی می‌کنیم.')+'</p>':''}
  ${button('pay',next+ic('arrow'),'paybtn wide',locked||waiting?'disabled':'')}`}`,'sheetbody basketpanel')
@@ -730,24 +731,93 @@ const walletTestNote=()=>t(
  'Use the separate Vipps test app. No money moves and no food will be made.',
  'از برنامهٔ آزمایشی Vipps استفاده کنید. پولی برداشت و غذایی آماده نمی‌شود.')
 const hasVippsTest=()=>service.siteTest&&service.paymentMethods?.includes('vipps')
+const hasVippsSimulation=()=>service.siteTest&&service.paymentMethods?.includes('vipps-sim')&&!hasVippsTest()
+const simulatedWalletLabel=()=>t('Vipps · simulert','Vipps · simulated','Vipps · شبیه‌سازی')
 const cashPaymentName=()=>t('Kontant','Cash','نقدی')
-const cashTestNote=()=>t('Kontanttest. Ikke betal. Det lages ikke mat.','Cash test. Do not pay. No food will be made.','آزمایش پرداخت نقدی. پولی ندهید. غذایی آماده نمی‌شود.')
-const testPaymentNote=method=>method==='cash'?cashTestNote():method==='vipps'?walletTestNote():testNotice()
-function checkoutMethods(preferred){
- const vipps=hasVippsTest(),cash=service.cash&&!site.sandbox
- if(!vipps&&!cash)return ''
+// The method screen is local. Neither opening it nor changing the radio
+// selection starts an order. The history entry never holds contact details.
+let paymentDraft=null
+const noPickup=()=>t('Henting ikke tilgjengelig','Pickup unavailable','تحویل فعال نیست')
+const paymentName=method=>method==='cash'?cashPaymentName():method==='vipps'?'Vipps':t('Kort','Card','کارت')
+function availableMethods(){
  const card=service.paymentMethods?.includes('stripe')??!!service.pk
- const methods=[card&&'stripe',vipps&&'vipps',cash&&'cash'].filter(Boolean)
- const selected=methods.includes(preferred)?preferred:methods[0]
- const option=(value,label,hint)=>`<label class="method-choice">
-   <input type="radio" name="payment" value="${value}" ${selected===value?'checked':''}>
-   <span><b dir="auto">${label}</b><small>${hint}</small></span></label>`
- return `<fieldset class="checkout-methods">
-   <legend>${service.siteTest?t('Velg testbetaling','Choose test payment','انتخاب پرداخت آزمایشی'):t('Betalingsmåte','Payment method','روش پرداخت')}</legend>
-   ${card?option('stripe',service.siteTest?service.googlePay?'Google Pay / Stripe':'Stripe':t('Kort','Card','کارت'),service.siteTest?t('Testkort','Test card','کارت آزمایشی'):t('Betal nå','Pay now','پرداخت آنلاین')):''}
-   ${vipps?option('vipps','Vipps',t('Testapp','Test app','برنامهٔ آزمایشی')):''}
-   ${cash?option('cash',cashPaymentName(),t('Ved vognen','At the truck','کنار ماشین')):''}
- </fieldset>`
+ return [(hasVippsTest()||hasVippsSimulation())&&'vipps',service.cash&&!site.sandbox&&'cash',card&&'stripe'].filter(Boolean)
+}
+function paymentIcon(method){
+ const shape={
+   stripe:'<rect x="2" y="5" width="24" height="18" rx="4"/><path d="M2 11h24M6 18h5"/>',
+   cash:'<path d="M2 6h24v15H2zM5 24h18"/><circle cx="14" cy="13.5" r="4"/><path d="M6 13.5h.2M21.8 13.5h.2"/>',
+   vipps:'<rect x="7" y="2" width="14" height="24" rx="3"/><path d="M12.5 22h3M10.5 13.5l2.5 2.6 4.8-5"/>'
+ }[method]
+ return `<span class="method-icon ${method}" aria-hidden="true"><svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">${shape}</svg></span>`
+}
+function methodScreen(f,v,amount,preferred){
+ const choices=availableMethods()
+ const selected=choices.includes(preferred)?preferred:choices.length===1?choices[0]:null
+ const option=(value,hint)=>{
+   const on=choices.includes(value)
+   return `<label class="method-choice${on?'':' unavailable'}">
+     ${paymentIcon(value)}
+     <span class="method-copy"><b dir="auto">${paymentName(value)}</b><small>${on?hint:t('Ikke tilgjengelig','Unavailable','در دسترس نیست')}</small></span>
+     <input type="radio" name="payment" value="${value}" ${selected===value?'checked':''} ${on?'required':'disabled data-unavailable'}>
+   </label>`
+ }
+ const qty=cart.reduce((sum,i)=>sum+i.qty,0)
+ const caption=qty===1?t('rett','item','غذا'):t('retter','items','غذا')
+ const back=$('.reviewback'),page=$('.reviewpage'),heading=page.querySelector('h1')
+ back.href='#checkout'
+ back.querySelector('span').textContent=t('Tilbake','Back','بازگشت')
+ back.onclick=e=>{
+   e.preventDefault()
+   if(submitting||pending)return
+   if(history.state?.cocoPay)history.back()
+   else replaceGuestView('checkout')
+ }
+ heading.textContent=checkoutTitle()
+ page.classList.add('choosing-method')
+ page.querySelector('.cartsummary').hidden=true
+ f.querySelector('.guest-contact').hidden=true
+ f.querySelectorAll('.guest-contact [type=submit]').forEach(b=>b.disabled=true)
+ f.querySelector('.err').textContent=''
+ const panel=f.querySelector('.payment-step')
+ panel.innerHTML=`<div class="pay-summary">
+   <div class="pay-art" aria-hidden="true">${miniature(v.id)}</div>
+   <div><bdi>${esc(v.name)}</bdi><small>${qty} ${caption}</small></div>
+   <strong dir="auto">${money(amount)}</strong></div>
+   <fieldset class="checkout-methods"><legend>${t('Velg betalingsmåte','Choose payment method','روش پرداخت را انتخاب کنید')}</legend>
+     ${option('vipps',hasVippsSimulation()?t('Bekreft her','Confirm here','تأیید در همین صفحه'):t('På mobilen','On your phone','با موبایل'))}
+     ${option('cash',t('Ved kassen','At the counter','پای صندوق'))}
+     ${option('stripe',service.googlePay?t('Kort eller Google Pay','Card or Google Pay','کارت یا Google Pay'):t('Bankkort eller kredittkort','Debit or credit card','کارت بانکی یا اعتباری'))}
+   </fieldset>
+   ${service.siteTest?noChargeLine():''}
+   <button type="submit" class="paybtn wide method-submit" id="confirm-method" disabled><span></span>${ic('arrow')}</button>`
+ panel.hidden=false
+ const submit=panel.querySelector('#confirm-method')
+ const update=()=>{
+   const method=f.elements.payment.value
+   submit.disabled=!choices.includes(method)
+   submit.querySelector('span').textContent=!method?t('Velg betalingsmåte','Select a method','انتخاب روش پرداخت'):
+     method==='cash'?t('Få nummer ved kassen','Get counter number','دریافت شماره صندوق'):
+     method==='vipps'&&hasVippsSimulation()?t('Bekreft med Vipps','Confirm with Vipps','تأیید با Vipps'):
+     method==='vipps'?t('Fortsett med Vipps','Continue with Vipps','ادامه با Vipps'):
+     service.siteTest&&!service.googlePay?t('Bekreft bestilling','Confirm order','تأیید سفارش'):
+     t('Fortsett med kort','Continue to card','ادامه با کارت')
+ }
+ panel.onchange=update
+ update()
+ heading.focus({preventScroll:true})
+ scrollTo({top:0,behavior:'instant'})
+}
+const noChargeLine=()=>`<div class="collection-terms"><span>${t('Belastes nå','Charge now','پرداخت کنونی')} <bdi>${money(0)}</bdi></span><span>${noPickup()}</span></div>`
+function resetMethodView(){
+ const page=$('.choosing-method')
+ if(!page)return
+ page.classList.remove('choosing-method')
+ page.querySelector('.cartsummary').hidden=false
+ const back=$('.reviewback')
+ back.onclick=null
+ back.href='#home'
+ back.querySelector('span').textContent=t('Hjem','Home','خانه')
 }
 let nextWalletRead=0,walletReading=false
 function safeWalletUrl(v){
@@ -764,9 +834,9 @@ function showWallet(box,r){
  if(box.querySelector('.wallet-launch')?.getAttribute('href')===r.redirectUrl)return
  nextWalletRead=Date.now()+5000
  box.innerHTML=`<section class="test-payment wallet-step">
-   <div class="wallet-heading"><bdi dir="ltr">Vipps · TEST</bdi><strong>${money(pending.cents/100)}</strong></div>
-   <p>${walletTestNote()}</p>
-   <a class="paybtn wide wallet-launch" href="${esc(r.redirectUrl)}" rel="noreferrer">${t('Åpne Vipps test','Open Vipps test','باز کردن Vipps آزمایشی')}${ic('arrow')}</a>
+   <div class="wallet-heading"><bdi dir="ltr">Vipps</bdi><strong>${money(pending.cents/100)}</strong></div>
+   ${noChargeLine()}
+   <a class="paybtn wide wallet-launch" href="${esc(r.redirectUrl)}" rel="noreferrer">${t('Åpne Vipps','Open Vipps','باز کردن Vipps')}${ic('arrow')}</a>
    <p class="wallet-status" role="status">${t('Venter på godkjenning. Kom tilbake hit etterpå.','Waiting for approval. Return here when done.','در انتظار تأیید. سپس به اینجا برگردید.')}</p>
    ${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'btn full')}
    ${button('abandon',t('Avbryt og endre bestillingen','Cancel and edit order','لغو و ویرایش سفارش'),'addmore')}
@@ -821,21 +891,20 @@ function walletReturn(){
  history.replaceState(null,'',location.pathname+(known?'#checkout':completed?'#order':'#vipps-return'))
 }
 function walletDifferentDevice(){
- app.innerHTML=nav()+`<section class="receipt"><h1>Vipps · TEST</h1><p role="status">${t(
+ app.innerHTML=nav()+`<section class="receipt"><h1>Vipps</h1><p role="status">${t(
   'Åpne nettleseren der du startet bestillingen, eller bruk lenken i SMS-en. Sjekk status før du prøver å betale igjen.',
   'Return to the browser where you started the order or use the link in the text message. Check its status before trying to pay again.',
   'به مرورگری برگردید که سفارش را از آن شروع کردید یا از پیوند پیامک استفاده کنید. قبل از پرداخت دوباره وضعیت را بررسی کنید.')}</p>
   <a href="#market" class="btn dark">${menuWord()}</a></section>`
 }
-const guestLabel=cash=>cash?(service.siteTest?t('Få testnummer','Get test number','دریافت شماره آزمایشی'):t('Få nummer og betal ved vognen','Get number and pay at truck','دریافت شماره و پرداخت حضوری')):t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')
 function guestActions(){
- const label=guestLabel(false)
- const terms=t('Coco Food · 2 SMS om bestillingen','Coco Food · 2 order texts','دو پیامک سفارش از کوکو فود')
- return `<button type="submit" class="paybtn wide" value="${service.sms?'updates':'web'}"><span><span class="guest-label">${label}</span>${service.sms?'<small>'+terms+'</small>':''}</span>${ic('arrow')}</button>
+ return `<button type="submit" class="paybtn wide" value="${service.sms?'updates':'web'}"><span class="guest-label">${t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')}</span>${ic('arrow')}</button>
  ${service.sms&&!site.sandbox?`<button type="submit" class="web-only" value="web">${t('Fortsett uten SMS','Continue without texts','ادامه بدون پیامک')}</button>`:''}`
 }
 function lockGuest(f,locked){
- for(const b of f.querySelectorAll('button[type=submit],input[name=payment]'))b.disabled=locked
+ for(const b of f.querySelectorAll('button[type=submit],input[name=payment]')){
+   b.disabled=locked||b.hasAttribute('data-unavailable')||!!b.closest('[hidden]')||b.id==='confirm-method'&&!f.elements.payment?.value
+ }
 }
 function phoneToggle(f){
  if(f.elements.sms)f.elements.sms.onchange=()=>{$('#phonechoice').hidden=!f.elements.sms.checked;f.elements.phone.required=f.elements.sms.checked}
@@ -886,7 +955,7 @@ const testNotice=()=>t('Test via Stripe. Ingen penger trekkes, og det lages ikke
 const demoName=()=>t('Demoordre','Demo order','سفارش نمایشی')
 const demoNotice=()=>t('Ingen betaling. Bestillingen vises på demokjøkkenet. Det lages ikke mat.','No payment. Your order goes to the demo kitchen. No food will be made.','پرداختی انجام نمی‌شود. سفارش به آشپزخانهٔ نمایشی می‌رود و غذایی تهیه نمی‌شود.')
 const reviewTotal=()=>t('Totalt','Total','جمع')
-const confirmLabel=()=>t('Bekreft demoordre','Confirm demo order','تأیید سفارش نمایشی')
+const confirmLabel=()=>t('Bekreft bestilling','Confirm order','تأیید سفارش')
 const canDemo=id=>service.demoOrders===true&&service.demo&&!service.online&&online&&navigator.onLine&&!service.cached&&previewMenu(id)&&cart.length&&cart.every(i=>i.truck===id&&!blocked(i))
 let reviewRequest=0
 // Payment can outlive the page or the menu that priced it. Only describe
@@ -985,6 +1054,13 @@ async function checkoutView(update=''){
  const request=++reviewRequest
  rememberGuest()
  pending=get('pending',null)
+ // Revalidate on history navigation. A refresh, a new menu revision or
+ // another tab editing the bag always sends the visitor back to review.
+ if(location.hash==='#checkout-pay'&&(!paymentDraft||pending||!guestDraft||guestDraft.id!==cart[0]?.truck||
+    paymentDraft.bag!==JSON.stringify(cart)||paymentDraft.rev!==rev||!canCheckout(cart[0]?.truck))){
+   paymentDraft=null
+   history.replaceState({reviewTruck:cart[0]?.truck},'','#checkout')
+ }
  if(!pending&&!cart.length&&!removedLine)return replaceGuestView(history.state?.reviewTruck?'menu-'+history.state.reviewTruck:receipt?.token?'order':'market')
  const id=pending?.truck||cart[0]?.truck||removedLine.item.truck,v=truckBy(id)
  const issue=basketProblem(cart)
@@ -1012,7 +1088,7 @@ async function checkoutView(update=''){
  <h1 tabindex="-1">${pending&&!pending.demo?checkoutTitle():orderCopy()}</h1>
  <div class="cartsummary"><div class="reviewtruck">${ic('pin',22)}<div><bdi>${esc(label)}</bdi>
  ${demo||service.siteTest?'':`<small>${esc(pending?.location||v?.location||t('Henting ved vognen','Pickup at the truck','تحویل از ماشین'))}</small>`}</div>
- ${demo||service.siteTest?`<span class="demo-stamp">${demo?demoName():testLabel()}</span>`:''}</div>
+ </div>
  ${pending?submittedLines(pending):`<div class="review-items">${cartRows(true)}</div>`}
  <p class="basket-warning" role="alert">${issue}</p>
  <div class="row sumline" aria-live="polite"><b>${reviewTotal()}</b><b>${money(pending?pending.cents/100:total())}</b></div></div>
@@ -1027,13 +1103,13 @@ async function checkoutView(update=''){
      box.querySelector('.reviewfooter strong').textContent=money(total())
      return
    }
-   box.innerHTML=`<div class="demoinfo">${ic('info',19)}<p>${demoNotice()}</p></div>
+   box.innerHTML=`${noChargeLine()}
      <div class="reviewfooter">${button('confirmDemo',`<span>${confirmLabel()}</span><strong>${money(total())}</strong> ${ic('arrow',20)}`,'paybtn wide')}</div>`
    return
   }
   const notice=offline?t('Frakoblet · kurven er lagret','Offline · your basket is saved','آفلاین · سبد خرید ذخیره شد'):
    changed?t('Sjekk de merkede rettene før du fortsetter.','Review the marked items before continuing.','پیش از ادامه، موارد مشخص‌شده را بررسی کنید.'):
-   demo?t('Dette er en demomeny. Ingen bestilling er sendt, og du betaler ingenting.','This is a demo menu. No order was placed and you haven’t been charged.','این منو نمایشی است. سفارشی ثبت نشده و مبلغی از شما کسر نشده است.'):unavailableText()
+   demo?t('Bestilling er stengt.','Ordering is closed.','سفارش بسته است.'):unavailableText()
   box.innerHTML=`<p role="status" class="closednote${offline?' offline-menu':''}">${notice}</p>${offline?button('retry',t('Prøv igjen','Retry','تلاش دوباره'),'btn dark'):''}`
   return
  }
@@ -1066,28 +1142,18 @@ async function checkoutView(update=''){
  if(bag!==JSON.stringify(cart)||bag!==JSON.stringify(savedBasket()))return syncGuest()
  $('.cartsummary .sumline b:last-child').textContent=money(quote.cents/100)
  if(Number.isInteger(quote.vatCents))$('.cartsummary').insertAdjacentHTML('beforeend',`<small class="taxline">${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(quote.vatCents/100)}</small>`)
- if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
+ if(!previousForm)box.innerHTML=`<form id="guest" data-truck="${esc(id)}"><div class="guest-contact">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${field(t('Fornavn','First name','نام'),'name','text','',true,'maxlength="40" autocomplete="given-name"')}
  <label for="guest-mobile">${t('Mobilnummer','Mobile number','شماره همراه')}</label>
  <div class="international-number" dir="ltr">
    <button type="button" class="dial-button" aria-haspopup="dialog"></button>
    <input id="guest-mobile" type="tel" name="phone" required autocomplete="tel" dir="ltr" inputmode="tel" maxlength="38">
  </div>
- ${checkoutMethods(guestDraft?.id===id?guestDraft.payment:null)}
- ${service.siteTest?` <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>`:''}
  ${privacyNotice()}
+ ${guestActions()}</div>
+ <div class="payment-step" hidden></div>
  <div role="alert" class="err"></div>
- ${guestActions()}
  </form>`
  const f=$('#guest')
- if(f.elements.payment){
-   const updateHint=()=>{
-     const method=f.elements.payment.value
-     if(service.siteTest)f.querySelector('.test-note span').textContent=testPaymentNote(method)
-     f.querySelector('.guest-label').textContent=guestLabel(method==='cash')
-   }
-   f.querySelector('.checkout-methods').onchange=updateHint
-   updateHint()
- }
  f.oninput=()=>{f.querySelector('.err').textContent=''}
  if(!previousForm)configurePhone(f,guestDraft?.id===id?guestDraft.country:null)
  f.removeAttribute('aria-busy')
@@ -1096,6 +1162,7 @@ async function checkoutView(update=''){
    f.elements.name.value=guestDraft.name
    f.elements.phone.value=guestDraft.phone
  }
+ if(location.hash==='#checkout-pay'&&paymentDraft)methodScreen(f,v,quote.cents/100,guestDraft?.payment)
  f.onsubmit=async e=>{
   e.preventDefault()
   if(submitting||!currentReview())return
@@ -1106,23 +1173,47 @@ async function checkoutView(update=''){
   try{
     const name=f.elements.name.value.trim()
     if(!/\p{L}/u.test(name))throw Error('name')
-    const data={token:cart[0].attempt||uid(),...selection,...phoneData(f,e.submitter),name,lang,...(service.siteTest?{siteTest:true}:{})}
-    if(f.elements.payment)data.payment=f.elements.payment.value
+    const choosing=!f.querySelector('.payment-step').hidden
+    const contact=phoneData(f,choosing?{value:paymentDraft?.updates?'updates':'web'}:e.submitter)
+    if(!site.sandbox&&!choosing){
+      const preferred=guestDraft?.payment
+      rememberGuest()
+      paymentDraft={bag,rev,updates:contact.consent}
+      history.pushState({reviewTruck:id,cocoPay:true},'','#checkout-pay')
+      methodScreen(f,v,quote.cents/100,preferred)
+      return
+    }
+    if(choosing&&(e.submitter?.id!=='confirm-method'||paymentDraft?.bag!==bag||
+       location.hash!=='#checkout-pay'||paymentDraft.rev!==rev||!availableMethods().includes(f.elements.payment.value)))return
+    const data={token:cart[0].attempt||uid(),...selection,...contact,name,lang,...(service.siteTest?{siteTest:true}:{})}
+    if(choosing)data.payment=f.elements.payment.value==='vipps'&&hasVippsSimulation()?'vipps-sim':f.elements.payment.value
     if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),payment:data.payment||'stripe',...(service.siteTest?{siteTest:true}:{})})){
       pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
     }
-    guestDraft=null;removedLine=null
+    removedLine=null
     submitting=true;lockGuest(f,true)
     $('.cartsummary')?.setAttribute('inert','')
     const r=await rpc('checkout',data)
-    if(active==='checkout'&&pending?.token===data.token)await renderPayment(r,data.token)
+    if(active!=='checkout'||pending?.token!==data.token)return
+    guestDraft=null;paymentDraft=null
+    resetMethodView()
+    // This is the explicit confirmation tap, never a resume or page load.
+    // A supported wallet still needs its own native confirmation sheet.
+    if(data.payment==='stripe'&&data.siteTest&&r.testCard===true&&!service.googlePay&&
+       !r.googlePay&&r.state==='pending'&&get('pending',null)?.token===data.token){
+      pendingUI()
+      try{await renderPayment(await rpc('confirmTest',{token:data.token,siteTest:true}),data.token)}
+      catch{if(active==='checkout'&&pending?.token===data.token)pendingUI()}
+    }else await renderPayment(r,data.token)
   }catch(e){
     if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used','sms_unavailable','sms_limit','limit','mode','size','vippsOff'].includes(e.message))setPending(null)
     if(!box.isConnected)return
-    if(pending)pendingUI()
+    if(pending){resetMethodView();pendingUI()}
     else{
       $('.cartsummary')?.removeAttribute('inert')
-      if(['changed','closed','unavailable','vat','vippsOff'].includes(e.message)){
+      if(['changed','closed','unavailable','vat','vippsOff'].includes(e.message)||
+         !f.querySelector('.payment-step').hidden&&['sms_limit','sms_unavailable','phone','name'].includes(e.message)){
+        paymentDraft=null
         catalogUpdatedAt=0
         say(paymentError(e))
         return route(true)
@@ -1199,7 +1290,7 @@ async function confirmDemoOrder(){
      catalogUpdatedAt=0
      if(active==='checkout'){
        await route()
-       say(['size','limit'].includes(e.message)?t('Demokjøkkenet er fullt. Prøv igjen senere.','The demo kitchen is at capacity. Try again later.','ظرفیت آشپزخانهٔ نمایشی تکمیل است. بعداً دوباره امتحان کنید.'):paymentError(e))
+        say(['size','limit'].includes(e.message)?t('Kjøkkenet har fullt opp. Prøv igjen senere.','The kitchen is full. Try again later.','ظرفیت آشپزخانه تکمیل است. بعداً دوباره امتحان کنید.'):paymentError(e))
      }
    }else demoRecheck(d.token)
  }finally{submitting=false}
@@ -1362,21 +1453,15 @@ function showTestCard(box,token,wallet){
  const amount=money(pending.cents/100)
  const express=!site.sandbox&&service.googlePay&&wallet?.amount===pending.cents&&wallet.currency==='nok'&&
    /^pk_test_[A-Za-z0-9]+$/.test(wallet.pk)&&window.isSecureContext
- box.innerHTML=express?`<section class="test-payment payment-choices">
-   <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>
-   ${expressSlot()}
+ box.innerHTML=`<section class="test-payment payment-choices">
+   ${express?expressSlot():''}
+   ${noChargeLine()}
    <div role="alert" class="err"></div>
    <button class="paybtn wide test-card-option" type="button" id="test-pay" disabled>
-     <span>${t('Testbetal med kort','Pay with test card','پرداخت با کارت آزمایشی')}<small dir="ltr">VISA · •••• 4242</small></span>
+     <span>${t('Bekreft med kort','Confirm by card','تأیید با کارت')}</span>
      <bdi>${amount}</bdi>${ic('arrow',20)}</button>
    ${button('abandon',t('Endre bestillingen','Edit order','ویرایش سفارش'),'addmore')}
- </section>`:`<div class="test-payment"><div class="test-visa">
-    <div><strong dir="ltr">VISA</strong><bdi dir="ltr">•••• 4242</bdi></div>
-    <span>${t('Testkort fra Stripe','Stripe test card','کارت آزمایشی Stripe')}</span></div>
-   <p>${testNotice()}</p>
-   <div role="alert" class="err"></div>
-   <button class="paybtn wide" type="button" id="test-pay" disabled>${t('Testbetal','Test payment','پرداخت آزمایشی')} · <bdi>${amount}</bdi>${ic('arrow')}</button>
-   ${button('abandon',t('Endre bestillingen','Edit order','ویرایش سفارش'),'addmore')}</div>`
+ </section>`
  const btn=box.querySelector('#test-pay')
  if(express){
    shutScene=clearExpress
@@ -1417,16 +1502,23 @@ function cashView(box,mode='waiting'){
  const o=pending
  if(!box||!Number.isSafeInteger(o.pickup)||o.pickup<1)return
  const status=mode==='checking'?t('Sjekker nummeret …','Checking this number…','در حال بررسی شماره…'):
-   t('Du kommer i kø når betjeningen bekrefter betalingen. Siden oppdateres automatisk.','You’ll join the queue when staff confirm payment. This page updates automatically.','پس از تأیید پرداخت توسط کارکنان وارد صف می‌شوید. این صفحه خودکار به‌روز می‌شود.')
+   t('Du kommer i kø når kassen bekrefter betalingen.','You join the queue when staff confirm payment.','پس از تأیید پرداخت در صندوق، وارد صف می‌شوید.')
  const card=box.querySelector('#cash-waiting')
  if(!card){
    const heading=box.parentElement.querySelector('h1')
    if(heading)heading.hidden=true
    box.parentElement.prepend(box)
+   const summary=box.parentElement.querySelector('.cartsummary')
+   if(summary&&!summary.closest('details')){
+     const details=document.createElement('details')
+     details.className='ticket-details cash-details'
+     details.innerHTML=`<summary>${orderCopy()} ${ic('down',17)}</summary>`
+     summary.replaceWith(details)
+     details.append(summary)
+   }
    const time=new Date(o.expiresAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})
    box.innerHTML=`<section id="cash-waiting" aria-labelledby="cash-title">
      <div class="cash-slip">
-       ${o.siteTest?`<span class="demo-stamp">${testLabel()}</span>`:''}
        <h1 id="cash-title" tabindex="-1">${t('Vis nummeret ved kassen','Show this number at the till','این شماره را به صندوق‌دار نشان دهید')}</h1>
        <strong dir="ltr" id="cash-number">${pickupCode(o)}</strong>
        <bdi>${esc(o.label)}</bdi>
@@ -1434,7 +1526,7 @@ function cashView(box,mode='waiting'){
        <div class="cash-total"><span>${o.siteTest?cashPaymentName():t('Betal kontant','Pay cash','پرداخت نقدی')}</span><bdi>${money(o.cents/100,'NOK')}</bdi></div>
        <small>${ic('clock',16)} ${t('Gyldig til','Valid until','معتبر تا ساعت')} <bdi>${esc(time)}</bdi></small>
      </div>
-     ${o.siteTest?`<p class="test-note">${ic('info',18)}${cashTestNote()}</p>`:''}
+     ${o.siteTest?noChargeLine():''}
      <p role="status" id="cash-status"></p>
      ${button('abandon',t('Avbryt og endre bestillingen','Cancel and edit order','لغو و ویرایش سفارش'),'addmore')}
    </section>`
@@ -1614,8 +1706,10 @@ function showLine(o,expanded){
  const toggle=box.querySelector('.line-toggle')
  const info=o.queueWindow
  box.dataset.volume=info?.total??list.length
- const long=(info?.total??list.length)>6,open=long&&(expanded??(toggle.getAttribute('aria-expanded')==='true'))
- const stamp=JSON.stringify([mine,lang,open,list,info])
+ const compact=matchMedia('(max-width:760px),(max-height:760px) and (pointer:coarse)').matches
+ const long=(info?.total??list.length)>6,expandable=long||compact&&list.length>1
+ const open=expandable&&(expanded??(toggle.getAttribute('aria-expanded')==='true'))
+ const stamp=JSON.stringify([mine,lang,open,compact,list,info])
  queuePager(box,o,open)
  box.hidden=false
  if(box.lineStamp===stamp)return
@@ -1633,7 +1727,7 @@ function showLine(o,expanded){
  const heading=box.querySelector('[role=status]')
  if(heading.textContent!==main)heading.textContent=main
  box.querySelector('.line-position').textContent=rank
- toggle.hidden=!long
+ toggle.hidden=!expandable
  toggle.setAttribute('aria-expanded',String(open))
  toggle.innerHTML=(open?t('Vis mindre','Show less','نمایش کمتر'):t('Vis hele køen','Show full queue','نمایش کل صف'))+ic('down',17)
  toggle.onclick=()=>{
@@ -1695,7 +1789,7 @@ function dismissPass(){
 function presentPickup(o){
  if(active!=='order'||o.status!==2||!$('.orderpaper.done')||$('#pickup-gap')||!navigator.onLine)return
  const test=site.sandbox||o.siteTest||o.demo
- const message=test?t('Test · Ingen mat å hente','Test · No food to collect','آزمایشی · غذایی برای تحویل نیست'):
+ const message=test?noPickup():
   t('Vis dette nummeret ved henting','Show this number at pickup','این شماره را هنگام تحویل نشان دهید')
  modal(`<div class="pass-face"><p>${message}</p>
    <strong dir="ltr">${pickupCode(o)}</strong>
@@ -1722,7 +1816,7 @@ function showSavedPickup(){
  app.innerHTML=nav()+`<section class="orderpaper" id="pickup-gap" data-key="cached">
   ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
    <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b>${saved.point.truck===saved.point.location?'':`<p>${ic('pin',18)} ${esc(saved.point.location)}</p>`}</div>`:''}
-  <p class="pickup-help" role="status">${message} ${receipt.siteTest?testPaymentNote(receipt.payment):receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  <p class="pickup-help" role="status">${message} ${receipt.siteTest||receipt.demo?'':t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
   <div class="other-tickets"></div>
   ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
  </section>`
@@ -1761,7 +1855,7 @@ async function readTicket(){
      receipt=get('receipt',null)
    }
    if(!ended&&$('#checking-ticket'))return
-   const message=isDemo&&ended?t('Demoordren er utløpt.','This demo order has expired.','این سفارش نمایشی منقضی شده است.'):o.state==='missing'?t('Vi finner ikke bestillingen. Sjekk lenken i SMS-en.','Order not found. Check your text message link.','سفارش پیدا نشد. پیوند پیامک را بررسی کنید.'):
+   const message=isDemo&&ended?t('Bestillingen er utløpt.','This order has expired.','این سفارش منقضی شده است.'):o.state==='missing'?t('Vi finner ikke bestillingen. Sjekk lenken i SMS-en.','Order not found. Check your text message link.','سفارش پیدا نشد. پیوند پیامک را بررسی کنید.'):
      ended?t('Betalingen ble avbrutt.','Payment cancelled.','پرداخت لغو شد.'):checkText()
    app.innerHTML=nav()+`<section class="receipt" id="${ended?'expired-ticket':'checking-ticket'}"><p role="status">${message}</p>
      <div class="other-tickets"></div><a class="btn dark" href="#market">${menuWord()}</a></section>`
@@ -1798,26 +1892,29 @@ async function readTicket(){
  const justReady=ready&&!wasReady&&!!$('.orderpaper .customer-line')
  const expanded=!justReady&&$('.line-toggle')?.getAttribute('aria-expanded')==='true'
  if(o.status===3)recentCollection=Date.now()
- const pickupNote=o.status>=3?'':o.siteTest?testPaymentNote(o.channel):o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
+ const detailsOpen=!justReady&&$('.ticket-details')?.open
+ const pickupNote=o.status>=3||o.siteTest||o.demo?'':o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}" data-status="${o.status}">
- <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">'+(o.channel==='cash'?cashPaymentName()+' · '+testLabel():o.channel==='vipps'?'VIPPS TEST':'STRIPE TEST')+'</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
+ <div class="tickethead" role="status"><h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
  ${eta?`<p class="pickup-eta${o.kitchenStale?' outdated':''}">${esc(eta)}</p>`:''}
  ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle()}</button>`:''}</div>
- ${pickupNote&&!o.siteTest&&!o.demo?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
+ ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status>=3?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}"${s===o.status?' aria-current="step"':''}>${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
  ${o.status<3&&!site.sandbox?customerLine():''}
- ${pickupNote&&(o.siteTest||o.demo)?'<p class="pickup-note test-pickup">'+esc(pickupNote)+'</p>':''}
  <div class="other-tickets"></div>
- ${o.siteTest&&!o.smsOptIn&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('SMS er av. Du kan følge bestillingen her.','Texts are off. Track your order here.','پیامک غیرفعال است. سفارش را اینجا پیگیری کنید.')}</span></p>`:''}
  ${!o.demo&&o.smsOptIn&&o.smsIssue&&o.status<3?`<p class="sms-tip sms-issue" role="status">${ic('info',16)}<span>${t('Vi kunne ikke bekrefte SMS-levering. Følg bestillingen her.','We couldn’t confirm text delivery. Track your order here.','دریافت پیامک تأیید نشد. سفارش را از همین صفحه پیگیری کنید.')}</span></p>`:''}
- ${!o.demo&&o.smsOptIn&&!o.smsIssue&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('Savner du SMS fra Coco Food? Sjekk søppelpost eller blokkerte meldinger.','Missing a text from Coco Food? Check spam or blocked messages.','پیامک کوکو فود را نگرفتید؟ پوشهٔ هرزنامه یا پیام‌های مسدودشده را بررسی کنید.')}</span></p>`:''}
- <div class="orderview">${lines(o,true)}<div class="row sumline"><b>${o.demo||o.siteTest?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
+  ${!o.demo&&o.smsOptIn&&!o.smsIssue&&o.status<3?`<p class="sms-tip">${ic('info',16)}<span>${t('Mangler du SMS? Sjekk søppelpost.','Missing a text? Check spam.','پیامک را نگرفتید؟ پوشهٔ هرزنامه را بررسی کنید.')}</span></p>`:''}
+ <div class="orderview">
+ <details class="ticket-details" ${detailsOpen?'open':''}>
+   <summary>${orderCopy()} <bdi>${money(o.amount)}</bdi>${ic('down',17)}</summary>
+   ${lines(o,true)}<div class="row sumline"><b>${o.demo||o.siteTest?reviewTotal():t('Betalt','Paid','پرداخت شده')}</b><b>${money(o.amount)}</b></div>
  ${Number.isInteger(o.vatCents)?`<small>${t('Herav mva.','Includes VAT','شامل مالیات')} ${money(o.vatCents/100)}</small>`:''}
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
  ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
- ${site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
- ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></section>`
+ </details>
+ <div class="ticket-links">${site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
+ ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></div></section>`
  const handover=$('#show-pickup')
  if(handover)handover.onclick=()=>presentPickup(o)
  const line=$('.customer-line')

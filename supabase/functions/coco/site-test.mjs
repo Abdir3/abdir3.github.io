@@ -37,14 +37,14 @@ function testStorefront(value){
 function message(kind,number,token,snapshot,locale,custom){
  const truck=snapshot.truckName.replace(/ê/g,'e').replace(/[^a-zA-Z0-9åÅæÆøØ -]/g,'').trim().slice(0,20)||'COCO'
  const ref=number.replace(/^#/,'D')
- const lead='COCO TEST '+ref+' - '+truck
+ const lead='COCO '+ref+' - '+truck
  const receipt=(custom&&snapshot.receiptHome===custom?custom:home)+'#receipt-'+token
  const en=locale==='en'||locale==='fa'
  if(kind==='receipt'){
    const note=lead+(en?'. No charge. Track / stop SMS: ':'. Ingen trekk. Status / stopp SMS: ')+receipt
-   return note.length<=160?note:'COCO TEST '+ref+' - Status / stopp SMS: '+receipt
+   return note.length<=160?note:'COCO '+ref+' - Status / stopp SMS: '+receipt
  }
- return lead+(en?' is ready. Test only. No food to collect.':' er klar. Dette er en test. Ingen mat skal hentes.')
+ return lead+(en?'. Status: Ready. No food to collect.':'. Status: Klar. Ingen mat til henting.')
 }
 
 export async function siteTest({raw,db:source,makeStripe,send=fetch,...options}){
@@ -67,7 +67,7 @@ export async function siteTest({raw,db:source,makeStripe,send=fetch,...options})
  const sendOrderMessage=async (url,request)=>{
    const data=request.body
    if(!await recipient(data.get('To')||'')||data.get('MessagingServiceSid')!==env.TWILIO_MESSAGING_SERVICE_SID||
-      !/^COCO TEST D\d+ - [a-zA-Z0-9åÅæÆøØ .#:/-]+$/.test(data.get('Body')||'')||data.get('Body').length>160)
+     !/^COCO D\d+ - [a-zA-Z0-9åÅæÆøØ .#:/-]+$/.test(data.get('Body')||'')||data.get('Body').length>160)
      return new Response(null,{status:403})
    return send(url,{...request,redirect:'error'})
  }
@@ -77,6 +77,7 @@ export async function siteTest({raw,db:source,makeStripe,send=fetch,...options})
  const profile={isolated:true,site:true,home,open:()=>stripeOK,recipient,
    domain:raw.COCO_TEST_GOOGLE_PAY==='off'?null:testWalletDomain(stripe,options.clock),
    wallet,walletEnabled:!!wallet&&raw.COCO_TEST_VIPPS_ENABLED==='true',
+    simulateVipps:!wallet&&raw.COCO_TEST_VIPPS_ENABLED!=='true'&&raw.COCO_TEST_VIPPS_SIMULATION==='on',
    formatMessage:(...args)=>message(...args,custom),finance:source.query}
  const shared={...options,db:siteTestDatabase(source),stripe,send:sendOrderMessage,allowTestTransport:true}
  const original=await handler({...shared,env,testProfile:profile})

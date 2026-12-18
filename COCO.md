@@ -236,9 +236,13 @@ At 200 kr per basket, 200 or 300 payments a day cost 1,396 or 2,094 kr at the st
 
 ### Vipps Merchant Test
 
+**18 December 2026.** For the current D storefront the merchant application is deferred. With `COCO_TEST_VIPPS_SIMULATION=on`, a guest can select Vipps and confirm locally. Both phone browsers and the kitchen use the same D receipt as other practice orders. The isolated handler checks the menu, totals, phone, consent and order token. It writes one simulated ticket and queues normal order messages when selected. There is no Vipps or Stripe transaction for this selection. The dashboard and kitchen label the simulation. A D number is never evidence of payment or a request to collect money or prepare food.
+
+Switch that setting off before installing merchant test keys. A configured wallet suppresses simulation. The two paths use different request values, so a stale page cannot change from one to the other. The merchant app route below still targets the legacy host. Verify a branded return URL before using a provider on the new host. Only an authorised company representative can complete the business agreement.
+
 The online wallet runs only in the [Norwegian test environment](https://developer.vippsmobilepay.com/docs/knowledge-base/test-environment/). Its API origin is fixed to `https://apitest.vipps.no`. It uses the existing D-ticket checkout with a separate server-side reference per attempt. Only the isolated `coco_site_test` ledger accepts a wallet order. This leaves the staff counter label for external Vipps payments unchanged.
 
-The wallet stays hidden until the five server settings and the test switch are present. From an interactive terminal in the FOODTRUCK checkout, with Node 22 and authenticated Supabase CLI access, use the following commands one step at a time.
+The provider path stays disabled until the five server settings and the test switch are present. From an interactive terminal in the FOODTRUCK checkout, with Node 22 and authenticated Supabase CLI access, use the following commands one step at a time.
 
 ```sh
 npx --yes --package=supabase@3.6.0 -- node server/vipps-setup.mjs --check

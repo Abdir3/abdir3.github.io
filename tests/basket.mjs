@@ -173,8 +173,10 @@ async function mixed({p,backend,mock,shot}){
  assert.equal(await p.locator('.restore-line').count(),0)
  await contact(p)
  await backend.op('queue',{station:'both'})
+ await p.click('#guest .paybtn')
+ await p.check('#guest input[value=stripe]')
  await p.locator('#guest').evaluate(f=>{
-   const pay=f.querySelector('.paybtn')
+   const pay=f.querySelector('#confirm-method')
    f.requestSubmit(pay);f.requestSubmit(pay)
  })
  await p.waitForSelector('#stripeform .paybtn:enabled')
@@ -379,6 +381,7 @@ async function recovery({p,backend,mock,shot}){
  await p.fill('#guest [name=phone]','+۴۷ ۹۰ ۰۰ ۰۰ ۰۰')
  await failStorage(p,'pending')
  await p.click('#guest .paybtn')
+ await p.check('#guest input[value=stripe]');await p.click('#confirm-method')
  await p.waitForFunction(()=>document.querySelector('#guest .err')?.textContent.includes('lagring'))
  assert.equal(mock.actions.filter(a=>a==='checkout').length,0)
  await failStorage(p)
@@ -387,7 +390,7 @@ async function recovery({p,backend,mock,shot}){
  mock.after=async({action,r})=>{
    if(action==='checkout'){await r.abort('failed');return true}
  }
- await p.click('#guest .paybtn')
+ await p.click('#confirm-method')
  await p.waitForSelector('#awaiting-payment')
  assert.equal(backend.latest().amount,12900)
  await p.reload()
@@ -405,6 +408,7 @@ async function recovery({p,backend,mock,shot}){
  await contact(p)
  mock.after=null
  await p.click('#guest .paybtn')
+ await p.check('#guest input[value=stripe]');await p.click('#confirm-method')
  await p.waitForSelector('#stripeform .paybtn:enabled')
  assert.equal(backend.latest().amount,27800)
  await p.click('#stripeform .paybtn')
@@ -500,6 +504,7 @@ async function separate({p,mock,backend,shot}){
    await backend.op('queue',{station:'both'})
    await contact(p)
    await p.click('#guest .paybtn')
+   await p.check('#guest input[value=stripe]');await p.click('#confirm-method')
    await p.waitForSelector('#stripeform .paybtn:enabled')
    await p.click('#stripeform .paybtn')
    await p.waitForSelector('#awaiting-payment')

@@ -229,7 +229,7 @@ function ticketHTML(o){
  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+pickupCode(o)+'"')}</div>
  ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
  <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
- <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+esc(channelName(o.channel))+(o.siteTest?' · TEST':'')}</span></div><div class="ticketlines">${lines(o)}</div>
+ <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+(o.vippsSimulated?simulatedWalletLabel():esc(channelName(o.channel))+(o.siteTest?' · TEST':''))}</span></div><div class="ticketlines">${lines(o)}</div>
  ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
  ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
 }
@@ -446,7 +446,7 @@ function wallAudio(){
  return button('wallSound',ic(enabled?'sound':'mute'), 'kbutton',`aria-label="${name}" aria-pressed="${enabled}"`)
 }
 function mountWall(){
- app.innerHTML=`<div class="kbar wallbar">${service.demoOrders||service.siteTest?'<span class="demo-stamp">'+(service.siteTest?testLabel():demoName())+'</span>':cocoMark()}
+ app.innerHTML=`<div class="kbar wallbar">${cocoMark()}
    <div class="wall-picker"><select id="wall-filter" aria-label="${t('Vis vogn','Show truck','انتخاب ماشین')}"></select>${ic('down',16)}</div>
    ${langSelect()}<span id="wall-audio">${wallAudio()}</span>
    ${iconBtn('full','expand',t('Fullskjerm','Fullscreen','تمام صفحه'),'kbutton')}
@@ -1089,7 +1089,7 @@ async function kitchenAction(k,v,x,b){
    <bdi>${o.demo?demoName():esc(o.name)}</bdi> · ${esc(statusName(o.status))}
    <div class="ticketlines">${lines(o)}</div>
    ${o.channel==='cash'?`<p>${cashLabel()} · ${money(o.amount)} · ${o.siteTest?cashTestNotice():t('Betalt','Paid','پرداخت شده')}</p>`:
-   o.siteTest?`<p>${o.channel==='vipps'?walletTestNote():testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
+   o.siteTest?`<p>${o.vippsSimulated?simulatedWalletLabel():o.channel==='vipps'?walletTestNote():testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
    <p>${t('Refusjon håndteres av eier i salgsoversikten.','The owner can refund this order in Sales.','مالک می‌تواند وجه را از بخش فروش برگرداند.')}</p>`}`,'sheetbody')
  }
  case 'voice':return voiceDialog();

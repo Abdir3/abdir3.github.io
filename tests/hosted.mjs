@@ -1,18 +1,35 @@
 // Read-only against the public service. Demo selections stay in an isolated browser basket.
 import {chromium,devices,webkit} from 'playwright-core'
 import {fileURLToPath} from 'node:url'
-import {mkdir} from 'node:fs/promises'
+import {mkdir,readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {shopAddress} from '../supabase/functions/coco/site.mjs'
+import {storefront,mediaOrigin,project as foodProject} from '../server/cocofood.mjs'
 
-const sales=process.argv.includes('--shop')
-const url=sales?shopAddress({PUBLIC_SITE_URL:process.env.PUBLIC_SITE_URL,SITE_ORIGIN:new URL(process.env.PUBLIC_SITE_URL).origin}):'https://abdir3.github.io/street-duo/'
+const branded=process.argv.includes('--cocofood')
+const sales=branded||process.argv.includes('--shop')
+const url=branded?storefront:sales?shopAddress({PUBLIC_SITE_URL:process.env.PUBLIC_SITE_URL,SITE_ORIGIN:new URL(process.env.PUBLIC_SITE_URL).origin}):'https://abdir3.github.io/street-duo/'
 assert.ok(url,'Check PUBLIC_SITE_URL')
-const project=sales?process.env.PUBLIC_SUPABASE_URL:'https://lkqjzsjpmlqiunhvhgtj.supabase.co'
+const project=sales&&!branded?process.env.PUBLIC_SUPABASE_URL:foodProject
 assert.match(project,/^https:\/\/[a-z0-9]+\.supabase\.co$/)
 const api=project+'/functions/v1/coco'
 const preview=process.argv.includes('--preview')
-const trial=process.argv.includes('--site-test')
+const trial=branded||process.argv.includes('--site-test')
+let expectedFilm=url+'assets/rhythm-tall.mp4'
+if(branded){
+ assert.ok(!preview)
+ const body=await readFile('.coco/cocofood/site/site.js','utf8')
+ const settings=JSON.parse(body.match(/^window\.COCO_SITE=Object\.freeze\((.*)\)\s*$/)[1])
+ assert.ok(settings.testOnly&&settings.publicUrl===url&&settings.api===api)
+ for(const film of Object.values(settings.films)){
+   assert.equal(new URL(film).origin,mediaOrigin)
+   const res=await fetch(film,{redirect:'error',headers:{Range:'bytes=0-31'},signal:AbortSignal.timeout(12000)})
+   assert.equal(res.status,206)
+   assert.match(res.headers.get('content-type')||'',/^video\/mp4\b/)
+   assert.equal(Buffer.from(await res.arrayBuffer()).toString('ascii',4,8),'ftyp')
+ }
+ expectedFilm=settings.films.tall
+}
 const stamp=Date.now()
 const dir='.coco/hosted/'
 await mkdir(dir,{recursive:true})
@@ -45,13 +62,17 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
   p.on('response',r=>{if(r.status()>=400)errors.push(r.status()+' '+new URL(r.url()).pathname)})
   await ctx.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url())
+    if(branded&&u.href===expectedFilm&&req.method()==='GET'){
+      media.push(u.href)
+      return route.continue()
+    }
     if(u.href===api){
       if(req.method()==='OPTIONS'||req.method()==='POST'&&allowedActions.includes(req.postDataJSON()?.action))return route.continue()
       errors.push('Unexpected action')
     }
     if(req.method()==='GET'&&u.href.startsWith(url)){
       const file=u.pathname.slice(new URL(url).pathname.length)||'index.html'
-      if(file.endsWith('.mp4'))media.push(file)
+      if(file.endsWith('.mp4'))media.push(u.href)
       if(!preview)return route.continue()
       if(/^(?:[a-z-]+\.(?:html|js|css)|assets\/[\w.-]+)$/.test(file))return route.fulfill({path:fileURLToPath(new URL('../street-duo/'+file,import.meta.url))})
     }
@@ -82,9 +103,9 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
   assert.equal(await p.getAttribute('html','dir'),'rtl')
   await visit('home')
   await p.waitForSelector('#sound')
-  await p.waitForFunction(()=>!!document.querySelector('.filmstage video')?.src.endsWith('rhythm-tall.mp4'))
+  await p.waitForFunction(expected=>document.querySelector('.filmstage video')?.src===expected,expectedFilm)
   await snap('home')
-  assert.ok(media.every(f=>f==='assets/rhythm-tall.mp4'))
+  assert.ok(media.every(f=>f===expectedFilm))
   await p.click('.maincta');await p.waitForSelector('.markettruck')
   if(trial){
    for(const truck of data.selling){
@@ -103,20 +124,32 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
        assert.equal(await p.locator('#guest [name=sms]').count(),0)
        assert.ok(await p.locator('#guest .web-only').isVisible())
        assert.equal(await p.getAttribute('#guest .paybtn','value'),'updates')
-       assert.match(await p.innerText('.test-note'),/Stripe/)
-       if(process.argv.includes('--cash')){
+       assert.doesNotMatch(await p.innerText('#app'),/Testkort|testbestilling|Demoordre|Stripe|2 SMS|4242/i)
+       if(i===0)await snap('review-'+truck)
+       // This number never leaves the browser. The network guard above
+       // blocks checkout and every other write, including on regression.
+       await p.fill('#guest [name=name]','Layout')
+       await p.fill('#guest [name=phone]','90000000')
+       await p.click('#guest .web-only')
+       await p.waitForSelector('#confirm-method:visible')
+       assert.equal(new URL(p.url()).hash,'#checkout-pay')
+       assert.doesNotMatch(await p.innerText('#app'),/test|demo|stripe|4242|2 SMS/i)
+       if(branded||process.argv.includes('--cash')){
          assert.ok(data.cash&&data.paymentMethods.includes('cash'))
          await p.check('#guest input[value=cash]')
-         assert.match(await p.innerText('.test-note'),/Kontanttest\. Ikke betal/)
-         assert.equal(await p.innerText('#guest .guest-label'),'Få testnummer')
-         if(i===0){
-           await p.locator('#guest input[value=cash]').scrollIntoViewIfNeeded()
-           await snap('cash-'+truck)
-         }
-         await p.check('#guest input[value=stripe]')
-         assert.match(await p.innerText('.test-note'),/Stripe/)
+         assert.match(await p.innerText('#confirm-method'),/kassen/)
+         if(i===0)await snap('cash-'+truck)
        }
-       if(i===0)await snap('test-'+truck)
+       await p.check('#guest input[value=stripe]')
+       assert.ok(await p.isEnabled('#confirm-method'))
+       if(data.paymentMethods.includes('vipps-sim')){
+         await p.check('#guest input[value=vipps]')
+         assert.match(await p.innerText('#confirm-method'),/Bekreft med Vipps/)
+         if(i===0)await snap('vipps-'+truck)
+       }
+       await p.click('.reviewback')
+       await p.waitForSelector('#guest-mobile:visible')
+       assert.equal(await p.inputValue('#guest-mobile'),'90000000')
        // A same-page QR transition keeps the in-memory basket. Removing via
        // the UI keeps both copies consistent and also exercises that action.
        await p.click('[data-do="removeitem:0"]')

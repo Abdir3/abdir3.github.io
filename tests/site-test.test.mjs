@@ -82,7 +82,7 @@ test('Public D orders without a wallet use the Stripe test card, require signed 
  await move(2,1);await move(1,2)
  await shop.work()
  assert.equal(f.messages.length,2)
- assert.ok(f.messages.every(m=>m.Body.length<=160&&m.Body.startsWith('COCO TEST D001')&&m.To===draft.phone))
+ assert.ok(f.messages.every(m=>m.Body.length<=160&&m.Body.startsWith('COCO D001')&&m.To===draft.phone))
  await delivered(1)
  await move(2,3)
  const feed=await rpc('queue',{withPickupSms:true})

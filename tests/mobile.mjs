@@ -121,6 +121,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
      await p.fill('#guest input[name=phone]','90 00 00 00')
      assert.equal(await p.getAttribute('#guest .paybtn','value'),'updates')
      await p.click('#guest .paybtn')
+     await p.check('#guest input[value=stripe]');await p.click('#confirm-method')
      await p.waitForSelector('#stripeform .paybtn:enabled')
    }
    if(!walkthrough){

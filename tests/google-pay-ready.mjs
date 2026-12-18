@@ -79,6 +79,7 @@ for(const [engine,phone] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
     await p.fill('#guest [name=name]','Local check')
     await p.fill('#guest [name=phone]','90000000')
     await p.click('#guest .web-only')
+    await p.check('#guest input[value=stripe]');await p.click('#confirm-method')
     await p.waitForSelector('#test-pay:enabled')
     await p.waitForFunction(()=>!document.querySelector('.express-slot')||
       document.querySelector('.express-slot:not([inert]) .express-native iframe'))

@@ -82,10 +82,11 @@ for(const siteTest of [true,false]){
    const order=async updates=>{
      await p.fill('#guest [name=name]','Nora')
      await p.fill('#guest [name=phone]','90 00 00 00')
-     assert.equal(await p.locator('#guest input[name=payment][value=stripe]').count(),siteTest?1:0)
+     await p.click(updates?'#guest .paybtn':'#guest .web-only')
+     assert.equal(await p.locator('#guest input[name=payment][value=stripe]:enabled').count(),siteTest?1:0)
      await p.check(cash)
      await inspect(p,'checkout')
-     await p.click(updates?'#guest .paybtn':'#guest .web-only')
+     await p.click('#confirm-method')
      await p.waitForSelector('#cash-waiting')
    }
    await order(true)

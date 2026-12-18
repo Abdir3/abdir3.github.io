@@ -1,0 +1,14 @@
+{
+  "name": "cocofood-storefront",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    { "pattern": "cocofood.no", "custom_domain": true }
+  ],
+  "assets": {
+    "directory": "./.coco/cocofood/site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

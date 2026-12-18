@@ -44,6 +44,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   }:quote
   const stripeOnline=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
   const walletEnabled=!!(siteTest&&address&&testProfile.wallet&&testProfile.walletEnabled)
+  const simulateVipps=!!(siteTest&&address&&testProfile.simulateVipps&&!testProfile.wallet&&testProfile.open())
   const domain=siteTest&&stripeOnline?testProfile.domain:null
   const googlePay=()=>domain?.state()==='active'
   const demo=!testProfile&&env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
@@ -51,7 +52,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   // The D storefront rehearses a handoff. A sales host must opt in explicitly.
   const cashEnabled=siteTest?testProfile.open()&&env.COCO_TEST_CASH!=='off':
     !!(address&&!testProfile&&!demo&&env.COCO_CASH_ENABLED==='true')
-  const online=stripeOnline||walletEnabled||cashEnabled
+  const online=stripeOnline||walletEnabled||cashEnabled||simulateVipps
   async function access(bearer){
     if(!bearer)return {}
     const actor=(await identity(bearer))?.toLowerCase()
@@ -119,7 +120,9 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     [i?.id,i?.qty,i?.note??'',i?.omit??[],i?.extras??[]])):null
   async function submit(p,channel,actor){
     const counter=!!actor
-    const webWallet=!counter&&channel==='vipps'
+    const simulated=!counter&&channel==='vipps'&&p.payment==='vipps-sim'
+    const webWallet=!counter&&channel==='vipps'&&!simulated
+    if(simulated)ok(simulateVipps&&p.siteTest===true,'vippsOff',409)
     const atTruck=!counter&&channel==='cash'
     if(atTruck)ok(cashEnabled,'closed',409)
     if(webWallet)ok(walletEnabled,'vippsOff',409)
@@ -145,6 +148,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(prior){
         const previous=selectionKey(prior.snapshot.selection?.items)
         ok(previous&&previous===selectionKey(p.items)&&prior.channel===channel&&prior.truck===p.truck&&
+          !!prior.snapshot.vippsSimulated===simulated&&
           prior.amount===p.cents&&prior.guest===name&&prior.contact===phone,'changed',409)
         return prior
       }
@@ -153,8 +157,9 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         if(!siteTest)ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)
       }
       ok(rev===p.rev,'changed',409)
-      if(!counter)ok((atTruck||webWallet||stripeOnline)&&await connected(q,p.truck),'closed',409)
+      if(!counter)ok((atTruck||webWallet||simulated||stripeOnline)&&await connected(q,p.truck),'closed',409)
       const snapshot=price(config,p)
+      if(simulated)snapshot.vippsSimulated=true
       if(siteTest&&testProfile.custom)snapshot.receiptHome=address
       // Keep original selections for the check at authorization. Never consume the client's unit prices.
       snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
@@ -164,9 +169,21 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         case when $6 then now() end,now(),$7::text::jsonb,$8,$9,case when $11 then now() end,$10,$12,$13) returning *`,
         [p.token,p.truck,channel,snapshot.cents,counter?'paid':'pending',counter,JSON.stringify(snapshot),name,phone,['nb','en','fa'].includes(p.lang)?p.lang:'nb',
          !!(phone&&sms.enabled&&p.consent===true),pickup?.day??null,pickup?.number??null])
+      if(simulated){
+        // Only the isolated D ledger permits this transition. Reserve its
+        // local reference and enqueue the receipt in the same transaction.
+        const number=await allocatePickup(q,o.truck,true)
+        const [paid]=await q(`update coco.orders set state='paid',paid=now(),num=nextval('coco.pickup'),pickup_day=$2,pickup_num=$3,
+          intent='coco-test-'||order_id::text where token=$1 and state='pending' and channel='vipps'
+          and snapshot @> '{"siteTest":true,"vippsSimulated":true}'::jsonb returning *`,[o.token,number.day,number.number])
+        ok(paid,'mode',409)
+        if(paid.contact&&paid.consent)await q("insert into coco.outbox(num,kind,due) values($1,'receipt',now()) on conflict do nothing",[paid.num])
+        return paid
+      }
       if(counter)await q("insert into coco.audit(actor,action,subject) values($1,'counter',$2)",[actor,String(o.num)])
       return o
     })
+    if(simulated)return {state:row.state,vippsSimulated:true}
     return counter?ticket(row):atTruck?cash.status(row):webWallet?wallet.begin(row):pay.begin(row)
   }
   async function move(p,actor,truck){
@@ -188,7 +205,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   const publishable=env.GOOGLE_ENABLED==='true'&&/^sb_publishable_[\w-]{20,}$/.test(env.COCO_PUBLISHABLE_KEY||'')?env.COCO_PUBLISHABLE_KEY:undefined
   async function command(action,p={},bearer){
     ok(p&&typeof p==='object'&&!Array.isArray(p))
-    if(domain&&['catalog','checkout','resume','googlePayTest'].includes(action)&&p.payment!=='vipps')await domain.read()
+    if(domain&&['catalog','checkout','resume','googlePayTest'].includes(action)&&!['vipps','vipps-sim'].includes(p.payment))await domain.read()
     if(action==='client')return {publishable}
     if(action==='demoOrder'){ok(demoOrders,'closed',409);return practice.create(p)}
     if(p.demo===true){
@@ -228,6 +245,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       ok(uuid(p.token));await db.query('update coco.orders set contact=null where token=$1',[p.token]);return true
     }
     if(action==='checkout'){
+      if(p.payment==='vipps-sim')return submit(p,'vipps')
       ok(p.payment===undefined||['stripe','vipps','cash'].includes(p.payment),'method')
       return submit(p,p.payment||'stripe')
     }
@@ -244,6 +262,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       ok(row)
       if(row.channel==='cash')return action==='cancel'?cash.cancel(p.token):cash.status(row)
       if(row.channel==='vipps'&&siteTest){
+        if(row.snapshot.vippsSimulated)return {state:row.state,vippsSimulated:true}
         ok(wallet,'vippsOff',503)
         return wallet[action](row)
       }
@@ -284,10 +303,10 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       return {role,truck,rev,selling,open,online,demoOrders,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
         salesSite:address,cash:cashEnabled,
-        ...(siteTest||cashEnabled?{paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:[]),...(cashEnabled?['cash']:[])]}:{}),
+        ...(siteTest||cashEnabled?{paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:simulateVipps?['vipps-sim']:[]),...(cashEnabled?['cash']:[])]}:{}),
         ...(siteTest?{siteTest:true,googlePay:googlePay(),
           ...(domain&&role==='owner'?{googlePayDomain:domain.state()}:{}),
-          ...(role==='owner'?{vippsTest:walletEnabled?'enabled':wallet?'configured':'missing'}:{})}:{}),
+          ...(role==='owner'?{vippsTest:walletEnabled?'enabled':simulateVipps?'simulated':wallet?'configured':'missing'}:{})}:{}),
         publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:stripeOnline&&!siteTest?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }

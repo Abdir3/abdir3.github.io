@@ -104,11 +104,11 @@ export async function handler(options){
         ok(++b.n<=(action==='book'?6:action==='demoOrder'?30:options.testProfile?.site&&(action==='checkout'||testCharge)?12:80),'limit',429)
       }
       const needsMerchant=testCharge||['resume','cancel','refund','checkout','quote','registerGooglePayTest'].includes(action)||action==='catalog'&&env.PAYMENTS_ENABLED==='true'
-      const direct=action==='checkout'&&['vipps','cash'].includes(p?.payment)
+      const direct=action==='checkout'&&['vipps','vipps-sim','cash'].includes(p?.payment)
       const app=needsMerchant&&!direct?await merchant():current
       if(app===offline&&(action==='refund'||testCharge))ok(false,'unavailable',503)
       const result=await app.command(action,p,bearer)
-      if(action==='confirmCash')schedule(true)
+      if(action==='confirmCash'||action==='checkout'&&result?.vippsSimulated&&result.state==='paid')schedule(true)
       if(app.wallet&&['resume','checkout','cancel'].includes(action)&&result?.state==='paid')schedule(true)
       if(p?.demo!==true&&(action==='move'||action==='queue'||action==='counter'))schedule(action==='move'&&p.status===2)
       return reply(result)

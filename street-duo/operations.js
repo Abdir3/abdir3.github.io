@@ -90,7 +90,7 @@ function teamPanel(){
  const kitchen=id=>t('Kjøkken','Kitchen','آشپزخانه')+' · '+truckName(id)
  const options=[['',t('Velg tilgang','Choose access','انتخاب دسترسی')],...fleet(true).map(v=>['truck:'+v.id,kitchen(v.id)]),['manager',manager]]
  const stripe=service.online&&(!service.paymentMethods||service.paymentMethods.includes('stripe'))
- const vipps=hasVippsTest()?'Vipps · TEST':service.vippsTest?'Vipps · '+t('Av','Off','خاموش'):''
+ const vipps=hasVippsSimulation()?simulatedWalletLabel():hasVippsTest()?'Vipps · TEST':service.vippsTest?'Vipps · '+t('Av','Off','خاموش'):''
  return `<div class="notice">Stripe · ${stripe&&service.siteTest?'Sandbox':stripe?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} ${service.googlePay?' &nbsp; Google Pay · TEST':''} ${vipps?' &nbsp; '+vipps:''} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
  ${button('salesCheck',ic('check',17)+salesCheckLabel(),'pill')}
  ${role==='owner'?`<div class="team"><h3>${t('Tilgang','Team access','دسترسی تیم')}</h3>
