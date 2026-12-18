@@ -164,9 +164,17 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    const offlineReceipt=await p.evaluate(()=>JSON.parse(localStorage.getItem('coco.receipt')))
    assert.equal(offlineReceipt.point.truck,'COCO Taco')
    assert.doesNotMatch(JSON.stringify(offlineReceipt),/Nora|lime|Guacamole|Pollo|\+4790000000/)
-   const dropStatus=r=>r.request().method()==='POST'&&r.request().postDataJSON()?.action==='track'?r.abort():r.fallback()
+   // Let the paid page finish its previous requests before we introduce a
+   // failure. Reloading during a cross-origin poll can instead cancel the old
+   // page in WebKit, which does not exercise offline receipt recovery.
+   await p.waitForLoadState('networkidle')
+   await p.waitForFunction(()=>!ticketRequest&&!polling)
+   const isTracking=r=>r.url()===api&&r.method()==='POST'&&r.postDataJSON()?.action==='track'
+   const dropStatus=r=>isTracking(r.request())?r.abort('internetdisconnected'):r.fallback()
    await p.route(api,dropStatus)
+   const lost=p.waitForEvent('requestfailed',isTracking)
    await p.reload()
+   await lost
    await p.waitForSelector('#pickup-gap .tickethead')
    assert.match(await p.innerText('#pickup-gap'),/Lagret hentenummer/i)
    assert.ok((await p.innerText('#pickup-gap')).includes(expectedTicket))
@@ -174,7 +182,7 @@ for(const [engine,model,opts] of [[webkit,'iPhone 13',{}],[chromium,'Pixel 7',{c
    await shot(p,'saved-number')
    // Test the manual retry while the link is still down, then restore it.
    // A successful background poll legitimately removes the retry button.
-   const retry=p.waitForRequest(r=>r.url()===api&&r.method()==='POST'&&r.postDataJSON()?.action==='track')
+   const retry=p.waitForEvent('requestfailed',isTracking)
    await tap(p,'refreshTicket')
    await retry
    await p.waitForSelector('#pickup-gap [data-do=refreshTicket]:enabled')
