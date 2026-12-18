@@ -163,6 +163,11 @@ for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48
  for(const lang of ['en','fa']){
    await p.selectOption('[data-lang]',lang)
    await p.waitForSelector('html[dir="'+(lang==='fa'?'rtl':'ltr')+'"] .linked-feed')
+   if(lang==='en'){
+     await input.fill('Slottsfjell')
+     await tap('townScope:')
+     await p.waitForFunction(()=>document.querySelector('.town-info')?.textContent.endsWith('1 matching place'))
+   }
    await findEvent(gothenburg,anchor.title)
    await p.waitForFunction(()=>!!document.querySelector('.town-source'))
    await snap('feed-find-'+lang)

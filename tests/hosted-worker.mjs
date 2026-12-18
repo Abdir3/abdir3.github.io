@@ -1,0 +1,41 @@
+import {chromium,webkit,devices} from 'playwright-core'
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+
+// Read-only check of the public test menu after deployment. Require the
+// current build and inspect that same cache for all offline shell files.
+const script=await readFile(new URL('../street-duo/sw.js',import.meta.url),'utf8')
+const expected=script.match(/const cacheName='(coco-public-[^']+)'/)?.[1]
+assert.ok(expected,'Missing public build identifier')
+for(const [engine,phone,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit,'iPhone 13',{}]]){
+ const b=await engine.launch({headless:true,...opts})
+ try{
+  const ctx=await b.newContext({...devices[phone],locale:'nb-NO'})
+  const p=await ctx.newPage(),bad=[]
+  p.setDefaultTimeout(18000)
+  p.on('request',r=>{
+    if(r.method()==='POST'&&!['catalog','client'].includes(r.postDataJSON()?.action))bad.push('unexpected action')
+    if(r.url().includes('stripe.com')||r.url().includes('.mp4'))bad.push('unexpected media')
+  })
+  await p.goto('https://abdir3.github.io/street-duo/#menu-taco')
+  await p.waitForSelector('.buyline')
+  await p.waitForFunction(()=>!!navigator.serviceWorker?.controller)
+  const keys=await p.evaluate(async()=>caches.keys())
+  assert.ok(keys.includes(expected),phone+' service worker mismatch')
+  const hasAll=await p.evaluate(async name=>{
+   const cache=await caches.open(name)
+   return (await Promise.all(['./','./app.js','./store.js','./cinema.css','./site.js'].map(p=>cache.match(p)))).every(r=>r?.ok)
+  },expected)
+  assert.ok(hasAll,phone+' offline files missing')
+  await ctx.setOffline(true)
+  if(engine===chromium)await p.reload({waitUntil:'domcontentloaded'})
+  await p.waitForSelector('.buyline')
+  await p.waitForFunction(()=>document.body.innerText.includes('Lagret meny'))
+  const offline=await p.locator('.buyline').count()
+  assert.equal(offline,3)
+  await ctx.setOffline(false)
+  await p.waitForFunction(()=>document.body.innerText.includes('Testbestilling')&&!document.body.innerText.includes('Lagret meny'))
+  assert.deepEqual(bad,[])
+  console.log('PASS',phone,'live worker active, offline menu, reconnect, no film, payment or unexpected actions',engine===chromium?'with offline reload':'in active tab')
+ }finally{await b.close()}
+}

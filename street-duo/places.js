@@ -140,7 +140,7 @@ const townSearch=(()=>{
    results=[...towns.slice(0,at),...hits,...towns.slice(at)]
    cursor=selected?results.findIndex(r=>r.market===selected):-1
    limit=Math.max(limit,cursor+1)
-   const info=query.trim()?towns.length?shiftNumber(towns.length)+' '+t('stedstreff','matching places','مکان پیدا شد'):t('Ingen stedstreff','No matching places','مکانی پیدا نشد'):t('By, tettsted eller marked','City, town or event','شهر، روستا یا بازار')
+   const info=query.trim()?towns.length?shiftNumber(towns.length)+' '+t('stedstreff',towns.length===1?'matching place':'matching places','مکان پیدا شد'):t('Ingen stedstreff','No matching places','مکانی پیدا نشد'):t('By, tettsted eller marked','City, town or event','شهر، روستا یا بازار')
    state.textContent=[events,sets.length?info:''].filter(Boolean).join(' · ')
    const warning=offline.length?`<div class="town-offline">${offline.map(country).join(' · ')} · ${t('Utilgjengelig','Unavailable','در دسترس نیست')}${button('retryTowns',t('Prøv igjen','Retry','تلاش دوباره'),'textlink')}</div>`:''
    const osm=query.trim()&&!results.length?orgLink('https://www.openstreetmap.org/search?query='+encodeURIComponent(query.trim()),t('Søk på OpenStreetMap','Search on OpenStreetMap','جست‌وجو در OpenStreetMap')):''
