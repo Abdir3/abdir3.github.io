@@ -125,6 +125,12 @@ for(const [engine,name] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
     await p.waitForSelector('.payment-step:visible')
     assert.equal(p.url(),storefront+'#checkout-pay')
     assert.deepEqual(await p.locator('.method-choice input').evaluateAll(list=>list.map(m=>[m.value,m.disabled])),[['vipps',false],['cash',false],['stripe',false]])
+    const marks=p.locator('.method-choice img.method-icon')
+    assert.deepEqual(await marks.evaluateAll(imgs=>imgs.map(i=>i.getAttribute('src'))),
+      ['assets/vipps-orange.svg','assets/kroner.svg','assets/bank-card.svg'])
+    await marks.evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())))
+    assert.ok(await marks.evaluateAll(imgs=>imgs.every(i=>i.naturalWidth>0&&i.alt===''&&i.clientWidth>=54)))
+    await p.screenshot({path:folder+'methods-'+engine.name()+'.png',scale:'css',animations:'disabled'})
     assert.doesNotMatch(await p.innerText('#app'),/test|stripe|4242|2 SMS|demo/i)
     await p.check('#guest input[value=cash]')
     assert.equal(f.intents.size,0)

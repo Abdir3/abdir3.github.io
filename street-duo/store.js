@@ -744,12 +744,9 @@ function availableMethods(){
  return [(hasVippsTest()||hasVippsSimulation())&&'vipps',service.cash&&!site.sandbox&&'cash',card&&'stripe'].filter(Boolean)
 }
 function paymentIcon(method){
- const shape={
-   stripe:'<rect x="2" y="5" width="24" height="18" rx="4"/><path d="M2 11h24M6 18h5"/>',
-   cash:'<path d="M2 6h24v15H2zM5 24h18"/><circle cx="14" cy="13.5" r="4"/><path d="M6 13.5h.2M21.8 13.5h.2"/>',
-   vipps:'<rect x="7" y="2" width="14" height="24" rx="3"/><path d="M12.5 22h3M10.5 13.5l2.5 2.6 4.8-5"/>'
- }[method]
- return `<span class="method-icon ${method}" aria-hidden="true"><svg viewBox="0 0 28 28" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round">${shape}</svg></span>`
+ // Official Norwegian paymark, unmodified. https://brand.vippsmobilepay.com/document/139
+ const art={vipps:'vipps-orange',cash:'kroner',stripe:'bank-card'}[method]
+ return `<img class="method-icon ${method}" src="assets/${art}.svg" width="68" height="48" alt="" draggable="false">`
 }
 function methodScreen(f,v,amount,preferred){
  const choices=availableMethods()

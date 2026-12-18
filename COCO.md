@@ -124,7 +124,9 @@ The `coco-sandbox` function uses a separate private `coco_sandbox` schema in FOO
 6. **Neste** marks the oldest waiting ticket for each truck. The timer turns amber at 80% of the estimate and red when the order runs late. Tap **Start**, then **Merk klar** when the food is ready. Check the truck and pickup number before tapping **Hentet**. The ten-second undo cannot recall a text already sent.
 7. Pause orders if service stops. Mark unavailable dishes sold out. Check unresolved payments in Stripe before asking anyone to pay again. A saved pickup number cannot establish that food is ready.
 
-**Ordremodus** opens on **Alle**. Each ticket shows the stage, number and clock beside the food and instructions. Tap **Ny**, **Tilberedes** or **Klar** to focus on that stage. Tap **Alle** to return to the full queue. The count on each filter covers every page. Gray cash requests stay outside these counts until the cashier confirms payment.
+**Ordremodus** opens on **Alle**. With 12 or more active orders it switches to **Oversikt**, showing the oldest tickets in each occupied stage. Phones show three tickets, wider tablets six and large displays nine. The full list comes back below seven orders to keep the layout steady. During a rush, tap a number for details. The food, changes, notes, clock, next action and pickup warnings stay on each ticket.
+
+Tap **Ny**, **Tilberedes** or **Klar** for a complete stage. Tap the page counter between the arrows to jump directly to a range of queue positions. **Oversikt** returns to the oldest work. The count on each filter covers every page. Gray cash requests stay outside these counts until the cashier confirms payment.
 
 **Salg i dag** opens the paid-order chart. **I kø nå** opens Order Mode. The queue includes ready orders until collection. A late warning counts unready orders that passed their promised estimate. The figures refresh about every five seconds while the dashboard is visible. A dash means unavailable. Zero means the server returned no sales or no queue.
 

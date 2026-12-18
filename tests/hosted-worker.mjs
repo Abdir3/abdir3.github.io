@@ -27,7 +27,8 @@ for(const [engine,phone,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webki
   assert.ok(keys.includes(expected),phone+' service worker mismatch')
   const hasAll=await p.evaluate(async name=>{
    const cache=await caches.open(name)
-   return (await Promise.all(['./','./app.js','./store.js','./cinema.css','./site.js'].map(p=>cache.match(p)))).every(r=>r?.ok)
+   return (await Promise.all(['./','./app.js','./store.js','./cinema.css','./site.js',
+     './assets/vipps-orange.svg','./assets/kroner.svg','./assets/bank-card.svg'].map(p=>cache.match(p)))).every(r=>r?.ok)
   },expected)
   assert.ok(hasAll,phone+' offline files missing')
   await ctx.setOffline(true)

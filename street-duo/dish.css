@@ -255,9 +255,7 @@ dialog#sheet.dial-short input{width:calc(100% - 50px)}
 #guest .method-copy{min-width:0;overflow-wrap:anywhere}
 #guest .method-copy b{display:block;font-size:19px;line-height:1.2;letter-spacing:-.02em}
 #guest .method-copy small{display:block;color:#5e574f;font-size:14px;line-height:1.25;font-weight:550;margin-top:3px}
-.method-icon{display:grid;place-items:center;flex:none;width:47px;height:47px;border-radius:14px;background:#ff94bc;color:#1c1714}
-.method-icon.cash{background:#53e0cc}
-.method-icon.vipps{background:#ff5b24;color:white}
+.method-icon{display:block;flex:none;width:68px;height:48px;object-fit:contain;pointer-events:none}
 #guest .method-choice.unavailable{cursor:default;background:#f5f2eb;color:#514b43;border-style:dashed}
 #guest .method-choice.unavailable input{opacity:0;pointer-events:none}
 #guest .method-choice.unavailable small{color:#625e57}
@@ -278,7 +276,7 @@ dialog#sheet.dial-short input{width:calc(100% - 50px)}
  #guest .method-choice{min-height:62px;padding:9px 12px;gap:10px;border-radius:16px}
  #guest .method-copy b{font-size:17px}
  #guest .method-copy small,.collection-terms{font-size:13px}
- .method-icon{width:40px;height:40px;border-radius:12px}
+ .method-icon{width:58px;height:41px}
 }
 @media(prefers-reduced-motion:no-preference){
  .payment-step{animation:method-enter .2s ease-out}

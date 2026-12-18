@@ -1,11 +1,12 @@
 // Static GETs only. Never persist API requests, OAuth returns or payment data.
-const cacheName='coco-public-20261218-horizontal-1'
+const cacheName='coco-public-20261218-counter-1'
 const root=new URL('./',self.location)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
  // A new worker must not seed its offline copy from the previous release's
  // still-fresh browser cache. Keep the current worker if any file is missing.
  const files=['./','./site.js','./app.js','./store.js','./operations.js','./management.js','./kitchen.js','./style.css','./cinema.css','./dish.css']
+ files.push('./assets/vipps-orange.svg','./assets/kroner.svg','./assets/bank-card.svg')
  await cache.addAll(files.map(path=>new Request(new URL(path,root),{cache:'reload'})))
  await self.skipWaiting()
 })()))

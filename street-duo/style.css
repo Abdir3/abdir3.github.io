@@ -598,9 +598,13 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 .kitchen .vacant{grid-column:1/-1;display:grid;justify-items:center;gap:16px;text-align:center;margin:clamp(20px,14vh,170px) auto 24px;color:#d6deda;font-weight:700;line-height:1.35}
 .kitchen .vacant svg{color:var(--color);width:64px;height:64px;border-radius:21px;padding:17px;background:color-mix(in srgb,var(--color) 10%,var(--board))}
 .kitchen .lane-pages:not(:empty){grid-column:1/-1;display:grid;grid-template-columns:44px 44px minmax(0,1fr) 44px 44px;align-items:center;gap:6px;width:min(100%,370px);justify-self:center;text-align:center;font-size:15px;font-variant-numeric:tabular-nums;scroll-margin-top:var(--gutter)}
-.kitchen .lane-pages strong{overflow-wrap:anywhere}
-.kitchen .lane-pages small{display:none;color:var(--color)}
-.kitchen .all-stages .lane-pages small{display:block}
+.kitchen .lane-range{display:flex;align-items:center;justify-content:center;gap:4px;min-height:44px;padding:0 2px;font-size:clamp(13px,3.7vw,16px);border:1px solid #ffffff38;border-radius:12px;background:#ffffff09;color:inherit;font-weight:800}
+.kitchen .lane-range svg{color:var(--color);flex-shrink:0}
+.range-sheet h3{padding-inline-end:40px;overflow-wrap:anywhere}
+.range-sheet p{margin:8px 0 15px}
+.queue-ranges{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(110px,100%),1fr));gap:8px;font-variant-numeric:tabular-nums}
+.range-choice{min-height:48px;background:white;border:1px solid #19171538;border-radius:12px;color:#191715;font-size:15px;font-weight:800}
+.range-choice[aria-current]{background:var(--sun);border-color:#181713}
 .kitchen .lane-turn{border-radius:12px;background:#292e31;color:var(--color);font-size:25px;height:44px}
 .kitchen .lane-turn:disabled{opacity:.43}
 [dir=rtl] .lane-turn,[dir=rtl] .lane:not(.lane2) .nextstage svg{transform:scaleX(-1)}
@@ -693,6 +697,52 @@ html[lang=fa] .kitchen .ticket .num{font-family:Anton,Impact,sans-serif;letter-s
  .cash-list .cash-number{min-height:52px;padding-block:6px}
  .kitchen .kbar .kbutton{height:44px;min-height:44px}
  .kitchen .cash-heading{min-height:44px}
+}
+/* During a rush the overview is a short work list, never three long queues.
+   Choosing a stage shows its complete page. Keep every dish and note intact. */
+.kitchen .lanes.rush{grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(8px,1vw,14px)}
+.kitchen .rush.all-stages .lane-pages:not(:empty),.kitchen .rush.all-stages [data-band="4"]{display:none}
+@media(max-width:1519px){
+ .kitchen .rush.all-stages [data-band="3"]{display:none}
+}
+@media(max-width:979px){
+ .kitchen .lanes.rush{grid-template-columns:minmax(0,1fr)}
+ .kitchen .rush.all-stages [data-band="2"]{display:none}
+}
+@media(min-width:1520px){
+ .kitchen .lanes.rush{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+.kitchen .rush .ticket{--stub:clamp(82px,20%,126px);grid-template-columns:var(--stub) minmax(0,1fr) auto;grid-template-rows:auto;border-radius:15px}
+.kitchen .rush .ticket:before,.kitchen .rush .ticket:after{display:none}
+.kitchen .rush .ticket-top{grid-row:1;gap:4px;padding:10px 3px 19px;background:color-mix(in srgb,var(--color) 54%,var(--paper));border-inline-start:5px solid var(--color);border-inline-end:0}
+.kitchen .rush .ticket-stage{font-size:clamp(12px,2.6cqi,15px)}
+.kitchen .rush .ticket .num{font-size:clamp(29px,7.4cqi,44px)}
+.kitchen .rush .ticket .num.extended{font-size:clamp(21px,5.6cqi,34px)}
+.kitchen .rush .ticket-clock{font-size:clamp(14px,3.1cqi,17px);padding:3px 4px}
+.kitchen .rush .ticket-top strong:not(.lead,.callout),.kitchen .rush .selected .ticket-stage,.kitchen .rush .ticket-top:has(.lead,.callout) .ticket-stage{display:none}
+.kitchen .rush .ticket-top strong:is(.lead,.callout){order:-1;font-size:12px;padding:2px 7px;border-radius:5px}
+.kitchen .ticket-top strong.callout{background:#a52217;color:white}
+.kitchen .rush .ticket-copy{grid-row:1;grid-column:2;align-self:center;padding:12px clamp(10px,3cqi,22px)}
+.kitchen .rush .priority .ticket-channel,.kitchen .rush .lane:not(.lane2) .priority>bdi{display:none}
+.kitchen .rush .priority{gap:3px 8px;font-size:clamp(13px,2.7cqi,16px)}
+.kitchen .rush .priority .ticket-truck{border:0;padding:0}
+.kitchen .rush .ticket .ticketlines{font-size:clamp(17px,3.9cqi,24px);margin:0}
+.kitchen .rush .ticket-truck,.kitchen .rush .priority>bdi{margin-bottom:5px}
+.kitchen .rush .ticket .row small{font-size:clamp(14px,3cqi,18px);margin-top:4px}
+.kitchen .rush .ticket-actions{grid-row:1;grid-column:3;display:flex;flex-direction:row;align-items:center;justify-content:center;padding:8px 0;padding-inline-end:clamp(8px,2.5cqi,15px);width:clamp(78px,24cqi,153px)}
+.kitchen .rush .nextstage{min-height:54px;width:100%;padding:10px 6px;font-size:clamp(15px,3cqi,18px);gap:5px}
+.kitchen .rush .moreopt{position:absolute;inset-inline-start:0;inset-block:0;width:var(--stub);height:100%;border:0;border-radius:14px;align-items:end;padding:0 0 2px;font-size:12px;line-height:14px;letter-spacing:.09em;color:#17171598}
+.kitchen .rush .moreopt:is(:hover,:active){background:#15151209}
+.kitchen .rush .moreopt:focus-visible{outline-offset:-3px}
+.kitchen .rush .ticket-message:not(:empty){margin-top:4px;min-height:25px}
+.kitchen .rush .ticket-message .pickup-badge{flex-shrink:1;min-width:0;line-height:1.2}
+@container slip (max-width:544px){
+ .kitchen .rush .nextstage svg{display:none}
+}
+@container slip (max-width:360px){
+ .kitchen .rush .ticket-copy{padding-inline:8px}
+ .kitchen .rush .ticket .row small{padding:2px 4px}
+ .kitchen .rush .nextstage{font-size:14px;padding-inline:3px}
 }
 /* A shared window or a single truck can use the same public display. */
 .display{background:#101719;color:var(--cream)}

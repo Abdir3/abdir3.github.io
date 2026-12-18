@@ -18,7 +18,7 @@ for(const engine of [chromium,webkit]){
  const b=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})})
  const s=await privateFixture({site:true})
  const {f,shop,contact}=s
- let drop=false
+ let drop=false,slowOverview=false
  const issues=[],calls=[]
  const page=async (staff=false)=>{
    const ctx=await b.newContext({...profile,locale:'nb-NO',serviceWorkers:'block',
@@ -37,6 +37,10 @@ for(const engine of [chromium,webkit]){
        const role=req.headers().authorization==='Bearer boss'?'boss':null
        const result=await s.api(action,p,role)
        const json=await result.json()
+       if(action==='queue'&&slowOverview&&p.pages?.every(v=>!v)){
+         slowOverview=false
+         await new Promise(done=>setTimeout(done,1650))
+       }
        if(action==='confirmTest'&&drop){drop=false;return r.abort()}
        return r.fulfill({status:result.status,json})
      }
@@ -214,24 +218,43 @@ for(const engine of [chromium,webkit]){
    await f.db.query(`insert into coco_site_test.orders(token,truck,channel,amount,state,num,paid,updated,snapshot,guest,locale,pickup_day,pickup_num,stage,ready)
      select gen_random_uuid(),'taco','stripe',28800,'paid',nextval('coco_site_test.pickup'),now()-interval '20 minutes'+i*interval '1 millisecond',
        now(),(select snapshot from coco_site_test.orders where truck='taco' limit 1),'Anonymous fixture','nb',
-       (now() at time zone 'Europe/Oslo')::date,10000+i,case when i<=101 then 0 when i<=145 then 1 else 2 end,
-       case when i>145 then now() end from generate_series(1,245) i`)
+       (now() at time zone 'Europe/Oslo')::date,10000+i,case when i<=509 then 0 when i<=553 then 1 else 2 end,
+       case when i>553 then now() end from generate_series(1,653) i`)
    await k.evaluate(()=>syncQueue())
    await act(k,'jump:0')
    await k.waitForSelector('.lane0 .lane-turn')
    assert.equal(await k.locator('.lane0 .ticket').count(),24)
    assert.equal(await k.locator('.lane2 .ticket').count(),24)
-   assert.equal(await k.locator('.lanes .lane0 [data-count]').textContent(),'102')
+   assert.equal(await k.locator('.lanes .lane0 [data-count]').textContent(),'510')
    assert.match(await k.locator('.lane0 .ticket .num').first().innerText(),/D10001/)
    await report(k,name+'-rush-kitchen')
-   await act(k,'pageTicket:0:4')
-   await k.waitForSelector('.lane0 .ticket .num:has-text("D10097")')
+   await act(k,'laneRanges:0')
+   assert.equal(await k.locator('.range-choice').count(),22)
+   assert.equal(await k.locator('.range-choice').last().innerText(),await k.evaluate(()=>[505,510].map(n=>n.toLocaleString(locale())).join('–')))
+   await act(k,'pickRange:0:10')
+   await k.waitForSelector('.lane0 .ticket .num:has-text("D10241")')
+   await act(k,'pageTicket:0:21')
+   await k.waitForSelector('.lane0 .ticket .num:has-text("D10505")')
    assert.equal(await k.locator('.lane0 .ticket').count(),6)
+   // This fetch spans a background poll. The tap must still win.
+   slowOverview=true
+   await act(k,'jump:-1')
+   await k.waitForSelector('.lanes.all-stages.rush .lane0 .ticket .num:has-text("D10001")')
+   assert.equal(slowOverview,false)
+   assert.equal(await k.locator('.lanes[aria-busy=true]').count(),0)
+   assert.equal(await k.locator('.kjump [data-count="-1"]').textContent(),'654')
+   assert.equal(await k.locator('.ticket:visible').count(),3)
+   assert.equal(await k.locator('.ticket-channel:visible').count(),0)
+   assert.equal(await k.locator('.lane-pages:visible').count(),0)
+   await report(k,name+'-rush-overview')
+   await act(k,'jump:0')
+   await act(k,'pageTicket:0:21')
+   await k.waitForSelector('.lane0 .ticket .num:has-text("D10505")')
    await act(k,'pageTicket:0:0')
    await k.waitForSelector('.lane0 .ticket .num:has-text("D10001")')
    await act(k,'jump:2')
    await act(k,'pageTicket:2:4')
-   await k.waitForSelector('.lane2 .ticket .num:has-text("D10242")')
+   await k.waitForSelector('.lane2 .ticket .num:has-text("D10650")')
    const collect=k.locator('.lane2 .ticket .nextstage').first()
    const oldId=await collect.getAttribute('data-do')
    await collect.scrollIntoViewIfNeeded()
@@ -255,10 +278,10 @@ for(const engine of [chromium,webkit]){
    await wall.waitForFunction(()=>document.querySelector('.wall-count')?.textContent==='1')
    assert.ok(!(await wall.innerText('.pickup')).includes('D10001'))
    await wall.selectOption('#wall-filter','taco')
-   await wall.waitForFunction(()=>document.querySelector('.wall-count')?.textContent==='145')
+   await wall.waitForFunction(()=>document.querySelector('.wall-count')?.textContent==='553')
    assert.ok(await wall.evaluate(()=>[...document.querySelectorAll('.wallbar,.pickup section,.wall-lane')].every(e=>e.scrollWidth<=e.clientWidth+1&&e.scrollHeight<=e.clientHeight+1)))
    await report(wall,name+'-rush-wall')
    assert.deepEqual(issues,[])
-   console.log('PASS',name,'246 active orders, five-digit IDs, kitchen pages and undo, filtered private pickup display')
+   console.log('PASS',name,'654 active orders, rush overview, five-digit IDs, kitchen pages and undo, filtered private pickup display')
  }finally{await b.close();await f.close()}
 }

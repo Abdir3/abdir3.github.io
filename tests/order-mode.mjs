@@ -10,7 +10,7 @@ const check=async(p,label)=>{
  const issues=await p.evaluate(()=>{
    const selectors=['html','body','#app','.shift-title','.shift-nav','.kbar','.ktools','.kjump',
      '.lanes','.lane','.lane-pages','.stack','.ticket','.ticket-top','.ticket-copy','.ticket-actions','.ticketlines','.priority',
-     '.nextstage','.cashWaiting','.cash-list','.cash-number','#order-undo','dialog[open]']
+     '.nextstage','.cashWaiting','.cash-list','.cash-number','#order-undo','dialog[open]','.lane-range','.range-choice']
    const failures=[]
    for(const el of document.querySelectorAll(selectors.join(','))){
      const {x,width}=el.getBoundingClientRect()
@@ -33,7 +33,7 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
    status:i%3,created:new Date(Date.now()-(1800-i*15)*1000).toISOString(),siteTest:true,
    channel:'vipps',vippsSimulated:true,name:i?'Nora':'S'.repeat(40),
    items:[{qty:2,title:'Pollo Asado',omit:['Løk'],extras:[{name:'Guacamole'}],note:i?'':'L'.repeat(85)}],
-   amount:288,ready:i%3===2?new Date().toISOString():null
+   amount:288,ready:i%3===2?new Date().toISOString():null,smsIssue:i===2
  }))
  const waiting=Array.from({length:17},(_,i)=>({...tickets[i%9],id:randomUUID(),channel:'cash',
    pickup:31000+i,amount:1254,expiresAt:new Date(Date.now()+600000).toISOString()}))
@@ -68,7 +68,13 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
      await p.evaluate(()=>document.fonts.ready)
      const label=engine+' '+lang+' '+width+'x'+height
      await check(p,label)
-     assert.equal(await p.locator('.ticket:visible').count(),tickets.length,label)
+     const perStage=width>=1520?3:width>=980?2:1
+     assert.equal(await p.locator('.ticket:visible').count(),3*perStage,label)
+     assert.equal(await p.locator('.lane-turn:visible').count(),0,label)
+     assert.ok(await p.evaluate(n=>[...document.querySelectorAll('.lane')].every(lane=>{
+       const all=[...lane.querySelectorAll('.ticket')]
+       return all.every((el,i)=>!!el.offsetWidth===(i<n))
+     }),perStage),label+' show the oldest work in each stage')
      assert.equal(await p.locator('.kjump button:visible').count(),4,label)
      assert.equal(await p.locator('.kjump button[aria-pressed=true] b').innerText(),'120000',label)
      assert.ok(await p.locator('.lanes').evaluate(el=>el.clientHeight>=100),label+' no ticket space')
@@ -89,8 +95,20 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
    assert.equal(await p.locator('.ticket:visible').count(),3)
    await check(p,engine+' RTL '+stage)
  }
+ await tap('laneRanges:0')
+ assert.equal(await p.locator('.range-choice').count(),29)
+ await check(p,engine+' RTL queue groups')
+ await p.locator('.range-choice').last().click()
+ assert.equal(await p.locator('.range-choice').count(),22)
+ await check(p,engine+' RTL queue pages')
+ await tap('close')
  await tap('jump:-1')
- assert.equal(await p.locator('.ticket:visible').count(),tickets.length)
+ assert.equal(await p.locator('.ticket:visible').count(),3)
+ assert.equal(await p.locator('.callout:visible').count(),1)
+ await p.locator('.lane0 .moreopt:visible').first().click()
+ await p.waitForSelector('dialog[open] .ticketlines')
+ assert.ok((await p.locator('dialog[open]').innerText()).includes('S'.repeat(40)))
+ await tap('close')
  await tap('allCash')
  await p.waitForSelector('.cash-directory')
  assert.equal(await p.locator('.cash-directory .cash-number').count(),waiting.length)

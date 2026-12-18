@@ -206,6 +206,9 @@ async function exercise(name){
      if(!await kitchen.locator(move(step)).isVisible())await kitchen.locator('[data-do="jump:'+step+'"]').click()
      await kitchen.locator(move(step)).click()
      await kitchen.waitForSelector(move(step),{state:'detached'})
+     // A single-ticket board puts the next action at the same coordinates.
+     // Serve deliberately. The double-tap case has its own site-test check.
+     if(step<2)await delay(1000)
    }
    assert.equal((await f.op('queue')).length,0)
    assert.equal((await f.command('track',{token:p.token})).status,3)

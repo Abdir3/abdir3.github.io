@@ -262,7 +262,7 @@ function ticketHTML(o){
 const emptyLane=s=>`<div class="vacant">${ic(s===0?'clock':s===1?'fork':'check',26)}<p>${s===0?t('Venter på ordrer','Waiting for orders','منتظر سفارش'):t('Ingen ordrer','No orders','سفارشی نیست')}</p></div>`;
 // Keep a separate page for incoming, preparing and ready tickets. The full
 // counts come from the same database snapshot as the visible tickets.
-let kitchenPages=[0,0,0],laneInfo=[],laneFilter=null
+let kitchenPages=[0,0,0],laneInfo=[],laneFilter=null,loadingPages=null
 const laneCount=s=>laneFilter===mode&&laneInfo[s]?laneInfo[s].count:queueFor(s).length
 const stageTotal=()=>laneCount(0)+laneCount(1)+laneCount(2)
 function stageFilters(){
@@ -271,28 +271,84 @@ function stageFilters(){
    `<span>${label(s)}</span><b data-count="${s}">${s===allStages?stageTotal():laneCount(s)}</b>`,
    s===allStages?'every-stage':'lane'+s)).join('')}</div>`
 }
+// Keep the oldest work in every stage in sight. A quiet shift keeps the
+// full list. Hysteresis prevents a changing total from flipping the layout.
+function arrangeService(){
+ const board=$('.lanes')
+ if(!board)return
+ const total=stageTotal(),busy=total>=(board.classList.contains('rush')?7:12)
+ board.classList.toggle('rush',busy)
+ const tab=$('.kjump .every-stage span')
+ const label=busy?t('Oversikt','Overview','نمای کلی'):t('Alle','All','همه')
+ if(tab.textContent!==label)tab.textContent=label
+ if(!busy)return
+ // Reserve one slot per occupied stage, then share spare slots in FIFO
+ // order. CSS chooses three, six or nine slots according to screen width.
+ const lists=[0,1,2].map(s=>board.querySelectorAll('.lane'+s+' [data-ticket]'))
+ let rank=0
+ for(let i=0;i<Math.max(...lists.map(l=>l.length));i++){
+   for(const list of lists){
+     const row=list[i]
+     if(!row)continue
+     const band=String(Math.min(4,1+Math.floor(rank++/3)))
+     if(row.dataset.band!==band)row.dataset.band=band
+   }
+ }
+}
+const chooseQueueRange=()=>t('Velg plass i køen','Jump to queue position','انتخاب جایگاه در صف')
 function laneNav(s){
  const info=laneFilter===mode&&laneInfo[s]
  if(!info||info.count<=info.size)return ''
  const pages=Math.ceil(info.count/info.size),p=info.page
  const nav=(dest,text,label)=>button('pageTicket:'+s+':'+dest,text,'lane-turn',
    'aria-label="'+label+'"'+(dest<0||dest===p||dest>=pages?' disabled':''))
+ const label=(p+1).toLocaleString(locale())+' / '+pages.toLocaleString(locale())
  return nav(0,'«',t('Først','First','اول'))+nav(p-1,'‹',t('Forrige side','Previous page','صفحهٔ قبلی'))+
-   '<strong><small>'+statusName(s)+'</small><bdi dir="ltr">'+(p+1).toLocaleString(locale())+' / '+pages.toLocaleString(locale())+'</bdi></strong>'+
+   button('laneRanges:'+s,'<bdi dir="ltr">'+label+'</bdi>'+ic('down',17),'lane-range',
+    'aria-haspopup="dialog" aria-label="'+chooseQueueRange()+' · '+label+'"')+
    nav(p+1,'›',t('Neste side','Next page','صفحهٔ بعدی'))+nav(pages-1,'»',t('Sist','Last','آخر'))
 }
-async function turnLane(s,page){
- if(editingMove||active!=='kitchen'||!laneInfo[s]||page<0||page*laneInfo[s].size>=laneInfo[s].count)return
- const before=kitchenPages[s]
- kitchenPages[s]=page
+// Build the range picker only on request. Even a very large queue needs
+// at most two taps without mounting hundreds of page controls on each poll.
+function laneRanges(s,start){
+ const info=laneInfo[s]
+ if(!info||active!=='kitchen'||activeLane!==s)return
+ const {size,count,page}=info,pages=Math.ceil(count/size)
+ const group=Math.ceil(Math.sqrt(pages))
+ const grouped=pages>48&&start===undefined
+ const from=Math.min(start??0,Math.max(0,pages-1)),to=start===undefined?pages:Math.min(pages,from+group)
+ let choices=''
+ for(let i=from;i<to;i+=grouped?group:1){
+   const end=Math.min(to,i+(grouped?group:1))
+   const range=(i*size+1).toLocaleString(locale())+'–'+Math.min(count,end*size).toLocaleString(locale())
+   choices+=button((grouped?'laneRanges:':'pickRange:')+s+':'+i,'<bdi dir="ltr">'+range+'</bdi>','range-choice',
+     page>=i&&page<end?'aria-current="true"':'')
+ }
+ modal(`<h3>${statusName(s)} · ${count.toLocaleString(locale())}</h3>
+  <p>${chooseQueueRange()}</p><div class="queue-ranges">${choices}</div>`,'sheetbody range-sheet')
+}
+// Page changes own the next queue read. Keep showing the last confirmed page
+// until the server returns, and never let a background poll cancel the tap.
+async function loadPages(stage,pages){
+ const board=$('.lanes')
+ if(!board||active!=='kitchen')return
+ loadingPages=pages
+ board.setAttribute('aria-busy','true')
  try{
-   await syncQueue()
-   $('.lanes .lane'+s+' .lane-pages')?.scrollIntoView({block:'start',behavior:'instant'})
+   if(await syncQueue(pages)&&loadingPages===pages&&board.isConnected)selectStage(stage)
  }catch{
-   kitchenPages[s]=before
+   if(loadingPages!==pages||!board.isConnected)return
    queueStatus='offline';connection()
    throw problem(errorMsg())
+ }finally{
+   if(loadingPages===pages){loadingPages=null;board.removeAttribute('aria-busy')}
  }
+}
+function turnLane(s,page){
+ if(editingMove||activeLane!==s||!laneInfo[s]||page<0||page*laneInfo[s].size>=laneInfo[s].count)return
+ const pages=kitchenPages.slice()
+ pages[s]=page
+ return loadPages(s,pages)
 }
 function column(s){
  const arr=queueFor(s);
@@ -307,6 +363,14 @@ function selectStage(n){
  board.scrollTop=0
  for(const el of $$('.lane'))el.classList.toggle('selected',+el.dataset.stage===n);
  for(const el of $$('.kjump button'))el.setAttribute('aria-pressed',String(el.dataset.do==='jump:'+n))
+}
+function openStage(n){
+ const board=$('.lanes')
+ if(!board)return
+ // Never present a previously browsed page as the head of the queue.
+ if(n===allStages&&kitchenPages.some(Boolean))return loadPages(n,[0,0,0])
+ if(loadingPages){queueSequence++;loadingPages=null;board.removeAttribute('aria-busy')}
+ selectStage(n)
 }
 function refreshPickupSummary(){
  const box=$('#pickup-feedback')
@@ -339,7 +403,7 @@ function drawKitchen(){
   <div class="lanes" data-mode="${esc(mode)}" data-language="${lang}">${[0,1,2].map(column).join('')}</div>
   <section class="cashWaiting" aria-label="${cashLabel()}"></section>
   <div id="order-undo" role="status"></div>`;
-  selectStage(activeLane);cashStrip();renderUndo()
+  arrangeService();selectStage(activeLane);cashStrip();renderUndo()
  }else{
   $('.kbar').outerHTML=kbar();patchTickets()
  }
@@ -363,6 +427,7 @@ function timers(){
    const pickupAction=o.smsIssue?t('Rop opp','Call out','صدا بزنید'):t('Venter','Waiting','منتظر')
    const flag=node.querySelector('[data-priority]')
    flag.classList.toggle('lead',lead.has(o.num))
+   flag.classList.toggle('callout',o.status===2&&!!o.smsIssue)
    const target=t('Mål','Goal','هدف')+' '+goal+' '+t('min','min','دقیقه')
    const delay=late&&over>=1?'+'+over+' '+t('min','min','دقیقه'):''
    flag.textContent=lead.has(o.num)?t('NESTE','NEXT','بعدی'):o.status===2?pickupAction:delay||target
@@ -403,6 +468,7 @@ function patchTickets(){
    }
   }
  }
+ arrangeService()
  refreshPickupSummary()
  timers()
 }
@@ -419,10 +485,10 @@ document.addEventListener('pointerup',releaseTicket,true);
 document.addEventListener('pointercancel',releaseTicket,true);
 window.addEventListener('blur',()=>{fingers.clear();flushQueue()});
 sheet.addEventListener('close',flushQueue);
-async function syncQueue(){
+async function syncQueue(pages=kitchenPages){
  const seq=++queueSequence;
  const station=mode
- const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages:kitchenPages});
+ const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages});
  if(active!=='kitchen'||seq!==queueSequence||mode!==station)return;
  const data=Array.isArray(result)?result:result.tickets
  const waiting=result.cashWaiting||[]
@@ -444,6 +510,7 @@ async function syncQueue(){
  queue=data;lastSynced=Date.now();queueStatus='ok';
  if(!loaded||!$('.lanes'))drawKitchen();else if(changed||historyChanged||cashChanged)patchTickets();
  connection();loaded=true;if(incoming)ding()
+ return true
 }
 async function kitchen(){
  if(!role){
@@ -452,7 +519,7 @@ async function kitchen(){
  }
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
- loaded=false;lastSynced=0;activeLane=allStages;recentPickup=[];cashWaiting=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
+ loaded=false;lastSynced=0;activeLane=allStages;recentPickup=[];cashWaiting=[];laneInfo=[];loadingPages=null;kitchenPages=[0,0,0];await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false){
  if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
@@ -1109,7 +1176,9 @@ async function kitchenAction(k,v,x,b){
  case 'allCash':return allCash();
  case 'cashTicket':return cashDialog(v);
  case 'confirmCash':return confirmCash(b);
- case 'jump':return selectStage(+v);
+ case 'jump':return openStage(+v);
+ case 'laneRanges':return laneRanges(+v,x===undefined?undefined:+x)
+ case 'pickRange':close();return turnLane(+v,+x)
  case 'pageTicket':return turnLane(+v,+x);
  case 'moreKitchen':return kitchenTools();
  case 'pickupLog':return openPickupLog();
@@ -1135,11 +1204,15 @@ async function kitchenAction(k,v,x,b){
  case 'options':{
    const o=queue.find(z=>z.num===+v)
    if(!o)throw problem(stale())
-   return modal(`<h3>${pickupCode(o)} · ${esc(o.truckName)}</h3>
-   <bdi>${o.demo?demoName():esc(o.name)}</bdi> · ${esc(statusName(o.status))}
+   const paid=t('Betalt','Paid','پرداخت شده')
+   const payment=o.channel==='cash'?o.siteTest?cashTestNotice():paid:
+     !o.siteTest?paid:o.vippsSimulated?simulatedWalletLabel():o.channel==='vipps'?walletTestNote():testNotice()
+   return modal(`<h3>${pickupCode(o)} · ${esc(o.truckName||truckName(o.truck))}</h3>
+   ${o.demo||o.name?`<bdi>${o.demo?demoName():esc(o.name)}</bdi> · `:''}${esc(statusName(o.status))}
    <div class="ticketlines">${lines(o)}</div>
-   ${o.channel==='cash'?`<p>${cashLabel()} · ${money(o.amount)} · ${o.siteTest?cashTestNotice():t('Betalt','Paid','پرداخت شده')}</p>`:
-   o.siteTest?`<p>${o.vippsSimulated?simulatedWalletLabel():o.channel==='vipps'?walletTestNote():testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
+   ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
+   <p>${o.demo?demoNotice():`${o.vippsSimulated?'':esc(channelName(o.channel))+' · '}${money(o.amount)} · ${payment}`}</p>
+   ${o.channel==='cash'||o.demo||o.siteTest?'':`
    <p>${t('Refusjon håndteres av eier i salgsoversikten.','The owner can refund this order in Sales.','مالک می‌تواند وجه را از بخش فروش برگرداند.')}</p>`}`,'sheetbody')
  }
  case 'voice':return voiceDialog();
@@ -1154,7 +1227,7 @@ async function kitchenAction(k,v,x,b){
 }
 let lastReceiptCheck=0
 async function poll(){
- if(polling||document.hidden||editingMove||voiceBusy)return;
+ if(polling||document.hidden||editingMove||voiceBusy||(active==='kitchen'&&loadingPages))return;
  polling=true;
  try{
  if(active==='kitchen')await syncQueue();else if(active==='display')await display();else if(active==='order')await track();
