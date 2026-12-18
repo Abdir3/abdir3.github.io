@@ -25,6 +25,11 @@ for(const [engine,phone] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
     const ctx=await b.newContext({...devices[phone],serviceWorkers:'block',locale:'nb-NO'})
     const p=await ctx.newPage()
     const blocked=[],errors=[]
+    const trace=process.argv.includes('--trace')
+    const report=(...parts)=>{if(trace)console.log(phone,...parts)}
+    p.on('requestfailed',r=>report('failed',new URL(r.url()).hostname,r.resourceType()))
+    p.on('response',r=>{if(r.status()>=400)report('HTTP',r.status(),new URL(r.url()).hostname)})
+    p.on('framenavigated',f=>{if(f.parentFrame())report('frame',new URL(f.url()).hostname)})
     let shown=false,quoted=0,sdk=false
     p.setDefaultTimeout(22000)
     p.on('pageerror',e=>errors.push(e.name))
@@ -55,13 +60,14 @@ for(const [engine,phone] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
         })
         return route.continue()
       }
-      if(u.protocol==='https:'&&/(^|\.)(stripe\.com|stripe\.network|stripeassets\.com|google\.com|gstatic\.com|googleapis\.com)$/.test(u.hostname)){
+      if(u.protocol==='https:'&&/(^|\.)(stripe\.com|stripe\.network|stripeassets\.com|stripecdn\.com|hcaptcha\.com|google\.com|gstatic\.com|googleapis\.com)$/.test(u.hostname)){
         if(/\/(payment_intents|payment_methods|confirmation_tokens|tokens|setup_intents|customers)(\/|$)/.test(u.pathname)&&r.method()==='POST'){
           blocked.push('payment write');return route.abort()
         }
         if(u.hostname==='js.stripe.com')sdk=true
         return route.continue()
       }
+      report('blocked',u.hostname)
       return route.abort()
     })
     await p.goto(base+'#menu-taco')
@@ -91,4 +97,6 @@ for(const [engine,phone] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
     console.log('PASS',phone,shown?'Stripe Google Pay button ready':'card fallback available','real quote, no submitted checkout')
   }finally{await b.close()}
 }
-assert.ok(ready>0,'Google Pay unavailable on both browser profiles')
+if(!ready&&process.argv.includes('--allow-fallback')){
+  console.log('SKIP native Google Pay button. Check availability in Management on a wallet-enabled device.')
+}else assert.ok(ready>0,'Google Pay unavailable on both browser profiles')

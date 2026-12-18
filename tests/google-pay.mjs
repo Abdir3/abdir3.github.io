@@ -22,7 +22,13 @@ const stripeFixture=`window.Stripe=(pk,locale)=>{
          b.onclick=()=>e.click({expressPaymentType:'google_pay',resolve(){g.opened++},reject(){g.rejected++}})
          el.append(b)
          if(window.issue==='loaderror')e.loaderror()
-         else if(window.issue!=='hang')e.ready({availablePaymentMethods:window.issue==='unsupported'?null:{googlePay:true}})
+         else if(window.issue==='legacy')e.ready({availablePaymentMethods:{googlePay:true}})
+         else if(window.issue!=='hang'){
+           const publish=available=>e.availablepaymentmethodschange({paymentMethods:available?{googlePay:{available:true}}:undefined})
+           publish(!['late','unsupported'].includes(window.issue))
+           e.ready({elementType:'expressCheckout'})
+           if(window.issue==='late')setTimeout(()=>publish(true),180)
+         }
        },
        destroy(){g.closed++}
      }
@@ -134,8 +140,24 @@ for(const engine of [chromium,webkit]){
    await admin.click('[data-do^=googlePayRegister]')
    await admin.waitForSelector('.is-ready[data-step=google-pay]')
    assert.equal(s.control.creates,1)
+   await admin.click('.is-ready[data-step=google-pay]')
+   await admin.waitForSelector('#wallet-device[data-state=available]')
+   assert.ok(await admin.locator('#wallet-sample').evaluate(el=>el.inert))
+   assert.equal(await admin.evaluate(()=>typeof mockWallet.events.confirm),'undefined')
+   assert.equal(await admin.evaluate(()=>mockWallet.submits),0)
+   assert.equal(s.f.intents.size,0)
+   assert.equal(s.f.messages.length,0)
+   assert.ok(!calls.includes('checkout')&&calls.includes('quote'))
+   await tap(admin,'close')
+   await admin.waitForFunction(()=>mockWallet.closed===1)
+   if(!small){
+     await admin.setViewportSize({width:1360,height:840})
+     await tap(admin,'section:settings')
+     await tap(admin,'salesCheck')
+     await admin.waitForSelector('.is-ready[data-step=google-pay]')
+   }
    await admin.context().close()
-   console.log('PASS',name,'owner setup, verified fixed domain')
+   console.log('PASS',name,'owner setup, domain and device check, zero orders')
    const p=await start()
    await available(p)
    const cfg=await p.evaluate(()=>({opts:mockWallet.options,params:mockWallet.params,type:mockWallet.type,key:mockWallet.pk.startsWith('pk_test_')}))
@@ -192,7 +214,7 @@ for(const engine of [chromium,webkit]){
    await p.waitForSelector('.tickethead:has-text("Hentet")')
    await p.context().close()
    console.log('PASS',name,'wallet cancellation, offline tap, duplicate approval, lost response, signed payment, D001 to collection')
-   const decline=await start('en')
+   const decline=await start('en','late')
    await available(decline)
    s.control.failure='declined'
    await approve(decline)
@@ -204,7 +226,7 @@ for(const engine of [chromium,webkit]){
    assert.equal(s.confirmations.size,1)
    await decline.context().close()
    s.control.failure=null
-   const fa=await start('fa')
+   const fa=await start('fa','legacy')
    await available(fa)
    assert.equal(await fa.evaluate(()=>document.dir),'rtl')
    await snap(fa,'fa')

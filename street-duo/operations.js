@@ -92,6 +92,7 @@ function teamPanel(){
  const stripe=service.online&&(!service.siteTest||!service.paymentMethods||service.paymentMethods.includes('stripe'))
  const vipps=hasVippsTest()?'Vipps · TEST':service.vippsTest?'Vipps · '+t('Av','Off','خاموش'):''
  return `<div class="notice">Stripe · ${stripe&&service.siteTest?'Sandbox':stripe?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} ${service.googlePay?' &nbsp; Google Pay · TEST':''} ${vipps?' &nbsp; '+vipps:''} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
+ ${button('salesCheck',ic('check',17)+salesCheckLabel(),'pill')}
  ${role==='owner'?`<div class="team"><h3>${t('Tilgang','Team access','دسترسی تیم')}</h3>
  ${desk.staff.map((m,i)=>`<div class="row"><div><bdi>${esc(m.email)}</bdi><br><small>${esc(m.truck?kitchen(m.truck):manager)}</small></div>${iconBtn('revoke:'+i,'trash',t('Fjern','Revoke','لغو دسترسی'))}</div>`).join('')}
  ${field(t('Google-konto','Google account','حساب گوگل'),'staffMail','email','',true)}

@@ -41,10 +41,64 @@ function shiftTools(edit=false){
 }
 const salesCheckLabel=()=>t('Sjekk nettbestilling','Check online ordering','بررسی سفارش آنلاین')
 function googlePayStatus(){
- if(service.googlePay)return t('Testdomenet er aktivt. Vises på enheter som støtter Google Pay.','Test domain active. Shown on supported devices.','دامنهٔ آزمایشی فعال است. در دستگاه‌های سازگار نمایش داده می‌شود.')
+ if(service.googlePay)return t('Testdomene aktivt · Sjekk denne enheten','Test domain active · Check this device','دامنهٔ آزمایشی فعال است. این دستگاه را بررسی کنید')
  if(service.googlePayDomain==='missing')return t('Registrer testdomenet hos Stripe','Register the test domain with Stripe','دامنهٔ آزمایشی را در Stripe ثبت کنید')
  if(service.googlePayDomain==='unavailable')return t('Kan ikke sjekke Stripe nå. Prøv igjen.','Cannot check Stripe right now. Try again.','فعلاً بررسی Stripe ممکن نیست. دوباره تلاش کنید.')
  return t('Sjekk domenet i Stripe Sandbox.','Check the domain in Stripe Sandbox.','دامنه را در محیط آزمایشی Stripe بررسی کنید.')
+}
+// Run the sandbox widget against a current quote only. No basket, contact,
+// PaymentIntent or confirmation token is needed to check device eligibility.
+async function walletDevice(id){
+ if(!['owner','manager'].includes(role)||!service.siteTest||!service.googlePay||site.sandbox)return
+ modal(`<h3 dir="ltr">Google Pay · TEST</h3>
+   <p role="status" id="wallet-device">${t('Sjekker denne enheten …','Checking this device…','در حال بررسی این دستگاه…')}</p>
+   <div class="express-native" id="wallet-sample" dir="ltr" aria-hidden="true" inert></div>
+   <p>${t('Kun forhåndsvisning. Ingen bestilling, betaling eller SMS.','Preview only. No order, payment or SMS.','فقط پیش‌نمایش است. سفارشی ثبت نمی‌شود، پرداختی انجام نمی‌شود و پیامکی ارسال نمی‌شود.')}</p>
+   ${button('salesCheck:'+id,t('Tilbake','Back','بازگشت'),'btn dark full')}`,'sheetbody')
+ const status=$('#wallet-device'),sample=$('#wallet-sample')
+ let element,ended=false
+ const current=()=>!ended&&sample.isConnected&&sheet.open&&active==='manage'
+ const stop=()=>{
+   if(ended)return
+   ended=true
+   clearTimeout(timer)
+   observer.disconnect()
+   try{element?.destroy()}catch{}
+   sample.remove()
+ }
+ const fail=()=>{
+   if(current()){
+     status.dataset.state='error'
+     status.textContent=t('Fikk ikke sjekket Stripe. Prøv igjen med en åpen vogn.','Couldn’t check Stripe. Retry with an open truck.','بررسی Stripe ممکن نشد. با یک ماشین باز دوباره امتحان کنید.')
+   }
+   stop()
+ }
+ const timer=setTimeout(fail,16000)
+ const observer=new MutationObserver(()=>{if(!current())stop()})
+ observer.observe(sheet,{childList:true,attributes:true,attributeFilter:['open']})
+ try{
+   const dish=[id,...(service.selling||[])].filter(readyToSell).map(k=>dishesFor(k).find(d=>!d.sold&&d.price>0)).find(Boolean)
+   if(!dish)return fail()
+   const cents=Math.round(dish.price*100)
+   const q=await rpc('quote',{walletPreview:true,rev,truck:dish.truck,cents,items:[{id:dish.id,qty:1,extras:[],omit:[]}]})
+   if(!current()||q.cents!==cents||q.googlePay?.amount!==cents)return fail()
+   const {elements}=await testWalletElements(q.googlePay)
+   if(!current())return stop()
+   element=googlePayElement(elements)
+   // The iframe is inert. Explicit rejection also covers keyboard and API events.
+   element.on('click',event=>event.reject())
+   element.on('loaderror',fail)
+   watchGooglePay(element,available=>{
+     if(!current())return stop()
+     clearTimeout(timer)
+     status.dataset.state=available?'available':'unsupported'
+     sample.hidden=!available
+     status.textContent=available?
+       t('Google Pay vises i denne nettleseren.','Google Pay is available in this browser.','Google Pay در این مرورگر در دسترس است.'):
+       t('Google Pay vises ikke her. Prøv Chrome med et kort i Google Wallet. Kortbetaling er fortsatt tilgjengelig.','Google Pay is unavailable here. Try Chrome with a card in Google Wallet. Card checkout is still available.','Google Pay در اینجا در دسترس نیست. با کارت ذخیره‌شده در Google Wallet در کروم امتحان کنید. پرداخت با کارت همچنان در دسترس است.')
+   })
+   element.mount(sample)
+ }catch{fail()}
 }
 function googlePaySetup(id){
  if(role!=='owner'||!service.siteTest||service.googlePayDomain!=='missing')return
@@ -111,7 +165,7 @@ async function checkOrdering(id){
   ${check('address',!!service.salesSite&&service.salesSite===site.publicUrl,t('Nettadresse','Shop address','نشانی فروشگاه'),service.salesSite===site.publicUrl&&service.salesSite?service.salesSite:t('Demo · velg nettadresse for betaling før du trykker skilt.','Demo · confirm the checkout address before printing signs.','نسخهٔ نمایشی · پیش از چاپ، نشانی پرداخت را تأیید کنید.'))}
  ${check('stripe',stripeOn,'Stripe',service.siteTest&&stripeOn?testNotice():stripeOn?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
   ${service.siteTest&&(service.googlePay||service.googlePayDomain)?check('google-pay',service.googlePay,'Google Pay · TEST',googlePayStatus(),
-    role==='owner'&&service.googlePayDomain==='missing'?'googlePaySetup:'+v.id:null):''}
+    service.googlePay?'walletDevice:'+v.id:role==='owner'&&service.googlePayDomain==='missing'?'googlePaySetup:'+v.id:null):''}
   ${service.vippsTest||hasVippsTest()?check('vipps',hasVippsTest(),'Vipps · TEST',hasVippsTest()?walletTestNote():
     service.vippsTest==='configured'?t('Testoppsett klart, men slått av','Test credentials configured, switched off','آزمایشی تنظیم شده و خاموش است'):
     t('Valgfritt · mangler testoppsett','Optional · test setup needed','اختیاری · نیاز به تنظیم آزمایشی')):''}
@@ -122,7 +176,7 @@ async function checkOrdering(id){
 }
 Object.assign(ops,{
  salesCheck:checkOrdering,
- googlePaySetup,googlePayRegister,
+ googlePaySetup,googlePayRegister,walletDevice,
  checkMenu:id=>{close();menuTruck=id;section='menu';scrollTo(0,0);return manage()}
 })
 const asDay=x=>new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',calendar:'gregory',timeZone:'Europe/Oslo'}).format(new Date(x+'T12:00:00Z'))

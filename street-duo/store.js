@@ -1198,6 +1198,35 @@ function clearExpress(){
  stopExpress=null
  cleanup?.()
 }
+// The staff device check uses the very same options, but never attaches
+// payment handlers. Stripe checks the browser and domain for each mount.
+async function testWalletElements(wallet){
+ if(!window.isSecureContext||!/^pk_test_[a-zA-Z0-9]+$/.test(wallet?.pk)||wallet.currency!=='nok'||
+    !Number.isSafeInteger(wallet.amount)||wallet.amount<=0)throw Error('wallet')
+ await stripeSDK()
+ const client=Stripe(wallet.pk,{locale:lang==='nb'?'nb':'en'})
+ const elements=client.elements({mode:'payment',amount:wallet.amount,currency:'nok',captureMethod:'manual',
+   paymentMethodTypes:['card'],appearance:{variables:{borderRadius:'16px'}}})
+ return {client,elements}
+}
+function googlePayElement(elements){
+ return elements.create('expressCheckout',{
+   buttonHeight:54,buttonTheme:{googlePay:'black'},buttonType:{googlePay:'pay'},
+   paymentMethods:{googlePay:'always',applePay:'never',link:'never',amazonPay:'never',paypal:'never',klarna:'never'}
+ })
+}
+function watchGooglePay(element,notify){
+ // Current Stripe.js reports eligibility separately, sometimes before ready.
+ // Keep the ready response for older cached Stripe.js versions.
+ let reported=false
+ element.on('availablepaymentmethodschange',event=>{
+   reported=true
+   notify(event?.paymentMethods?.googlePay?.available===true)
+ })
+ element.on('ready',event=>{
+   if(!reported&&event?.availablePaymentMethods!==undefined)notify(event.availablePaymentMethods?.googlePay===true)
+ })
+}
 // Stripe supplies and localizes the actual button. A missing SDK, unsupported
 // browser or unavailable wallet must leave the ordinary card route usable.
 async function mountGooglePay(box,token,{wallet,client,elements}){
@@ -1208,7 +1237,7 @@ async function mountGooglePay(box,token,{wallet,client,elements}){
  const err=box.querySelector('.err')
  const current=()=>slot.isConnected&&active==='checkout'&&pending?.token===token&&get('pending',null)?.token===token
  const unavailable=()=>t('Google Pay ble ikke fullført. Prøv igjen eller bruk kort.','Google Pay didn’t complete. Try again or use the card.','پرداخت Google Pay انجام نشد. دوباره تلاش کنید یا از کارت استفاده کنید.')
- let element,closed=false,open=false,confirming=false,ready=false,delay
+ let element,closed=false,open=false,confirming=false,ready=false,delay,unavailableTimer
  const closeSheet=()=>{
    open=false
    if(current()){
@@ -1219,7 +1248,7 @@ async function mountGooglePay(box,token,{wallet,client,elements}){
  function cleanup(){
    if(closed)return
    closed=true
-   clearTimeout(timer);clearTimeout(delay)
+   clearTimeout(timer);clearTimeout(delay);clearTimeout(unavailableTimer)
    closeSheet()
    try{element?.destroy()}catch{}
    slot.remove()
@@ -1228,20 +1257,25 @@ async function mountGooglePay(box,token,{wallet,client,elements}){
  stopExpress=cleanup
  try{
    if(test){
-     await stripeSDK()
+     const offering=await testWalletElements(wallet)
      if(closed||!current())return cleanup()
-     client=Stripe(wallet.pk,{locale:lang==='nb'?'nb':'en'})
-     elements=client.elements({mode:'payment',amount:wallet.amount,currency:'nok',captureMethod:'manual',
-       paymentMethodTypes:['card'],appearance:{variables:{borderRadius:'16px'}}})
+     client=offering.client
+     elements=offering.elements
    }
-   element=elements.create('expressCheckout',{
-     buttonHeight:54,buttonTheme:{googlePay:'black'},buttonType:{googlePay:'pay'},
-     paymentMethods:{googlePay:'always',applePay:'never',link:'never',amazonPay:'never',paypal:'never',klarna:'never'}
-   })
+   element=googlePayElement(elements)
    element.on('loaderror',()=>{if(!confirming)cleanup()})
-   element.on('ready',event=>{
-     if(closed||ready)return
-     if(!current()||!event?.availablePaymentMethods?.googlePay)return cleanup()
+   watchGooglePay(element,available=>{
+     if(closed||confirming||open)return
+     if(!current())return cleanup()
+     clearTimeout(unavailableTimer)
+     if(!available){
+       clearTimeout(delay)
+       slot.inert=true
+       ready=false
+       unavailableTimer=setTimeout(cleanup,500)
+       return
+     }
+     if(ready)return
      clearTimeout(timer)
      ready=true
      slot.setAttribute('aria-busy','false')
