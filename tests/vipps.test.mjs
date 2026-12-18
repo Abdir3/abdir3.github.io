@@ -10,7 +10,7 @@ const setup=async t=>{
 }
 test('Vipps MT only. A verified capture generates exactly one D ticket, never a live sale, even if callbacks and browser race.',async t=>{
  const {f,base,catalog,api,rpc,staff,draft,hook,service,authorize,counters,calls,faults,env}=await setup(t)
- assert.deepEqual(catalog.paymentMethods,['stripe','vipps'])
+ assert.deepEqual(catalog.paymentMethods,['stripe','vipps','cash'])
  assert.equal(catalog.vippsTest,undefined)
  assert.equal((await staff('catalog')).vippsTest,'enabled')
  for(const secret of Object.values(env).filter(v=>v.length>10))assert.ok(!JSON.stringify(catalog).includes(secret))
@@ -84,7 +84,7 @@ test('No wallet on an incomplete setup. Counter recording is separate. Hosted te
  for(const key of Object.keys(env)){
    const service=await build({[key]:''})
    const cat=await (await api('catalog',{},null,service)).json()
-   assert.deepEqual(cat.paymentMethods,['stripe'])
+   assert.deepEqual(cat.paymentMethods,['stripe','cash'])
    assert.equal((await api('checkout',draft(),null,service)).status,409)
  }
  assert.equal((await base.api('checkout',draft(),null)).status,409)

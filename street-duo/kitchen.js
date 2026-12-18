@@ -54,6 +54,7 @@ function kitchenTools(){
  </div>`,'sheetbody service-tools')
 }
 function connection(){
+ refreshCashCheck()
  const el=$('#connection');if(!el)return;
  const offline=queueStatus==='offline';
  const text=offline?t('Frakoblet','Offline','آفلاین'):isPaused()?paused():t('Tilkoblet','Connected','متصل');
@@ -66,6 +67,95 @@ function connection(){
  if(!sound)flags.push(ic('mute',17)+t('Lyd av','Sound off','صدا قطع است'));
  const markup=flags.map(s=>'<span>'+s+'</span>').join('');
  if(notices.dataset.content!==markup){notices.dataset.content=markup;notices.innerHTML=markup}
+}
+// Keep unpaid numbers below the lanes. Incoming cash requests should not
+// move a cook's next button or affect the queue, timers, audio or voice.
+let cashWaiting=[]
+const cashLabel=()=>channelName('cash')
+const cashTestNotice=()=>t('Testbestilling. Ikke ta imot penger.','Test order. Do not take money.','سفارش آزمایشی است. پول نگیرید.')
+const cashStale=()=>t('Ikke lenger til betaling. Sjekk køen før du tar imot penger.','No longer awaiting payment. Check the queue before taking money.','دیگر در انتظار پرداخت نیست. پیش از دریافت پول، صف را بررسی کنید.')
+const cashOfflineText=()=>t('Vent på tilkobling før du tar imot penger.','Wait for a connection before taking money.','پیش از دریافت پول منتظر اتصال بمانید.')
+const cashBlocked=()=>!navigator.onLine||queueStatus==='offline'||!lastSynced||Date.now()-lastSynced>12000
+function cashStrip(){
+ const strip=$('.cashWaiting')
+ if(!strip)return
+ const orders=cashWaiting.filter(selected)
+ if(!orders.length){strip.replaceChildren();return}
+ let list=strip.querySelector('.cash-list')
+ if(!list){
+   strip.innerHTML=`<div class="cash-heading"><strong>${cashLabel()} <b></b></strong>
+    <small>${t('Ikke betalt','Unpaid','پرداخت‌نشده')}</small></div><div class="cash-list"></div>`
+   list=strip.querySelector('.cash-list')
+ }
+ strip.querySelector('.cash-heading b').textContent=orders.length
+ const ids=new Set(orders.map(o=>o.id))
+ for(const el of [...list.children])if(!ids.has(el.dataset.do.split(':')[1]))el.remove()
+ const mounted=new Set([...list.children].map(el=>el.dataset.do))
+ for(const o of orders){
+   if(mounted.has('cashTicket:'+o.id))continue
+   const detail=`<bdi dir="ltr">${pickupCode(o)}</bdi><span>${mode==='both'?`<bdi>${esc(o.truckName)}</bdi>`:''}<bdi>${money(o.amount)}</bdi></span>`
+   list.insertAdjacentHTML('beforeend',button('cashTicket:'+o.id,detail,'cash-number','aria-haspopup="dialog"'))
+ }
+}
+function cashDialog(id){
+ if(active!=='kitchen'||!role||editingMove)return
+ const o=cashWaiting.find(row=>row.id===id&&selected(row))
+ if(!o)return say(cashStale())
+ const label=o.siteTest?t('Simuler betaling','Simulate payment','شبیه‌سازی پرداخت'):t('Kontanter mottatt','Cash received','وجه نقد دریافت شد')
+ modal(`<div class="cash-check" data-id="${esc(id)}" data-truck="${esc(o.truck)}" data-pickup="${o.pickup}" data-cents="${Math.round(o.amount*100)}">
+   <strong>${cashLabel()} · ${o.siteTest?'TEST':t('Ikke betalt','Unpaid','پرداخت‌نشده')}</strong>
+   <h3><bdi dir="ltr">${pickupCode(o)}</bdi> <bdi>${money(o.amount)}</bdi></h3>
+   <div><bdi>${esc(o.truckName)}</bdi> · <bdi>${esc(o.name)}</bdi></div>
+   <div class="ticketlines">${lines(o)}</div>
+   <div class="cash-actions">
+    <p>${o.siteTest?cashTestNotice():t('Sjekk nummeret og ta imot pengene før du bekrefter.','Check the number and collect the cash before confirming.','پیش از تأیید، شماره را بررسی و وجه نقد را دریافت کنید.')}</p>
+    <div class="err" role="alert"></div>
+    ${button('confirmCash',ic('check')+label,'btn dark full','disabled')}
+   </div>
+ </div>`,'sheetbody cash-dialog')
+ refreshCashCheck()
+}
+function refreshCashCheck(){
+ const box=sheet.open&&sheet.querySelector('.cash-check')
+ if(!box)return
+ const shown=box.dataset
+ const o=cashWaiting.find(row=>row.id===shown.id&&row.truck===shown.truck&&row.pickup===+shown.pickup&&
+   Math.round(row.amount*100)===+shown.cents&&selected(row))
+ const btn=box.querySelector('[data-do=confirmCash]')
+ const error=box.dataset.error||(!o||Date.parse(o.expiresAt)<=Date.now()?cashStale():cashBlocked()?cashOfflineText():'')
+ const alert=box.querySelector('.err')
+ const message=error||box.dataset.warning||''
+ if(alert.textContent!==message){
+   alert.textContent=message
+   box.querySelector('.cash-actions p').hidden=!!message&&!service.siteTest
+ }
+ btn.disabled=!!(editingMove||error)
+ if(!btn.disabled)return o
+}
+async function confirmCash(btn){
+ const box=btn.closest('.cash-check')
+ if(active!=='kitchen'||!role||!sheet.open||!box?.isConnected||editingMove)return
+ const o=refreshCashCheck()
+ if(!o)return
+ editingMove=true;queueSequence++
+ btn.disabled=true;btn.setAttribute('aria-busy','true')
+ try{
+   await rpc('confirmCash',{id:o.id,truck:o.truck,pickup:o.pickup,cents:Math.round(o.amount*100)})
+   if(active!=='kitchen')return
+   cashWaiting=cashWaiting.filter(row=>row.id!==o.id)
+   if(box.isConnected)close()
+   patchTickets()
+   say(pickupCode(o)+' · '+t('Betalt og lagt i køen','Paid and added to queue','پرداخت شد و به صف اضافه شد'))
+ }catch(e){
+   if(e.message==='unavailable')box.dataset.error=o.siteTest?cashStale():t('Bestillingen er ikke tilgjengelig. Ikke ta betalt. Gi tilbake eventuelle kontanter.','Order unavailable. Do not charge. Return any cash received.','سفارش در دسترس نیست. پول نگیرید. اگر پول گرفته‌اید، آن را برگردانید.')
+   else if(e.message==='stale')box.dataset.error=cashStale()
+   else box.dataset.warning=t('Sjekk køen før du prøver igjen. Ikke ta betalt to ganger.','Check the queue before retrying. Do not collect twice.','پیش از تلاش دوباره صف را بررسی کنید. دوباره پول نگیرید.')
+ }finally{
+   if(active==='kitchen'&&role)await syncQueue().catch(()=>{queueStatus='offline';connection()})
+   editingMove=false
+   btn.removeAttribute('aria-busy')
+   refreshCashCheck()
+ }
 }
 // Delivery belongs to the pickup message, never the payment confirmation.
 // Only the provider's verified 'delivered' status earns the green check.
@@ -139,7 +229,7 @@ function ticketHTML(o){
  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+pickupCode(o)+'"')}</div>
  ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
  <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
- <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+(o.siteTest?(o.channel==='vipps'?'Vipps · TEST':'Stripe · TEST'):esc(channelName(o.channel)))}</span></div><div class="ticketlines">${lines(o)}</div>
+ <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+esc(channelName(o.channel))+(o.siteTest?' · TEST':'')}</span></div><div class="ticketlines">${lines(o)}</div>
  ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
  ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
 }
@@ -211,8 +301,9 @@ function drawKitchen(){
  if(!shell||shell.mode!==mode||shell.language!==lang){
   app.innerHTML=kbar()+`<div id="service-notices" role="status"></div><div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b data-count="${s}">${laneCount(s)}</b>`,"lane"+s)).join("")}</div>
   <div class="lanes" data-mode="${esc(mode)}" data-language="${lang}">${[0,1,2].map(column).join('')}</div>
+  <section class="cashWaiting" aria-label="${cashLabel()}"></section>
   <div id="order-undo" role="status"></div>`;
-  selectStage(activeLane);renderUndo()
+  selectStage(activeLane);cashStrip();renderUndo()
  }else{
   $('.kbar').outerHTML=kbar();patchTickets()
  }
@@ -220,6 +311,7 @@ function drawKitchen(){
 }
 function timers(){
  if(active!=='kitchen')return;
+ refreshCashCheck()
  const byId=new Map(queue.map(o=>[o.num,o])),first=new Map()
  if(!laneInfo[0]?.page)for(const o of queueFor(0))if(!first.has(o.truck))first.set(o.truck,o.num)
  const lead=new Set(first.values())
@@ -241,6 +333,7 @@ function patchTickets(){
  if(active!=='kitchen')return;
  if(frozen()){queueDirty=true;return}
  queueDirty=false;
+ cashStrip()
  for(const lane of $$('.lanes .lane')){
   const s=+lane.dataset.stage,list=queueFor(s),stack=lane.querySelector('.stack');
   for(const counter of $$('[data-count="'+s+'"]'))counter.textContent=laneCount(s);
@@ -288,9 +381,12 @@ sheet.addEventListener('close',flushQueue);
 async function syncQueue(){
  const seq=++queueSequence;
  const station=mode
- const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,pages:kitchenPages});
+ const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages:kitchenPages});
  if(active!=='kitchen'||seq!==queueSequence||mode!==station)return;
  const data=Array.isArray(result)?result:result.tickets
+ const waiting=result.cashWaiting||[]
+ const cashChanged=waiting.length!==cashWaiting.length||waiting.some((o,i)=>o.id!==cashWaiting[i].id)
+ cashWaiting=waiting
  const history=result.pickupMessages||[]
  const historyChanged=JSON.stringify(history)!==JSON.stringify(recentPickup)
  recentPickup=history
@@ -305,14 +401,14 @@ async function syncQueue(){
  laneFilter=station;laneInfo=lanes
  if(lanes.length)kitchenPages=lanes.map(l=>l.page)
  queue=data;lastSynced=Date.now();queueStatus='ok';
- if(!loaded||!$('.lanes'))drawKitchen();else if(changed||historyChanged)patchTickets();
+ if(!loaded||!$('.lanes'))drawKitchen();else if(changed||historyChanged||cashChanged)patchTickets();
  connection();loaded=true;if(incoming)ding()
 }
 async function kitchen(){
  if(!role)return go('manage');
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
- loaded=false;lastSynced=0;activeLane=0;recentPickup=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
+ loaded=false;lastSynced=0;activeLane=0;recentPickup=[];cashWaiting=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false){
  if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
@@ -966,6 +1062,8 @@ function listen(){
 sheet.addEventListener('close',()=>{if(!sheet.open){stopSpeech();voicePending=[];voiceDraft=null}});
 async function kitchenAction(k,v,x,b){
  switch(k){
+ case 'cashTicket':return cashDialog(v);
+ case 'confirmCash':return confirmCash(b);
  case 'jump':return selectStage(+v);
  case 'pageTicket':return turnLane(+v,+x);
  case 'moreKitchen':return kitchenTools();
@@ -990,7 +1088,8 @@ async function kitchenAction(k,v,x,b){
    return modal(`<h3>${pickupCode(o)} · ${esc(o.truckName)}</h3>
    <bdi>${o.demo?demoName():esc(o.name)}</bdi> · ${esc(statusName(o.status))}
    <div class="ticketlines">${lines(o)}</div>
-   ${o.siteTest?`<p>${o.channel==='vipps'?walletTestNote():testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
+   ${o.channel==='cash'?`<p>${cashLabel()} · ${money(o.amount)} · ${o.siteTest?cashTestNotice():t('Betalt','Paid','پرداخت شده')}</p>`:
+   o.siteTest?`<p>${o.channel==='vipps'?walletTestNote():testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
    <p>${t('Refusjon håndteres av eier i salgsoversikten.','The owner can refund this order in Sales.','مالک می‌تواند وجه را از بخش فروش برگرداند.')}</p>`}`,'sheetbody')
  }
  case 'voice':return voiceDialog();
@@ -1029,6 +1128,8 @@ async function poll(){
  }
  if(active==='checkout'&&pending?.payment==='vipps'&&!submitting){
    await pollWallet()
+ }else if(active==='checkout'&&pending?.payment==='cash'&&!submitting){
+   await pollCash()
  }else if(active==='checkout'&&pending&&!pending.demo&&$('#awaiting-payment')&&!submitting){
    const token=pending.token
    const result=await rpc('track',{token})
@@ -1057,6 +1158,8 @@ async function poll(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();wake()}});
 window.addEventListener('offline',()=>{
+ if(active==='kitchen'){queueStatus='offline';connection()}
+ if(active==='checkout'&&pending?.payment==='cash')cashOffline()
  if(active==='checkout'&&!pending&&!submitting&&cart.length)savedReview()
  if(active==='shop'&&rev)viewSavedMenu()
  if(active==='order')showSavedPickup()

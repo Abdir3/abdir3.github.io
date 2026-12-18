@@ -18,7 +18,7 @@ function navigation(){
 }
 const footerLinks=()=>`<div class="footline"><a href="#home">COCO</a><a href="#book">${bookLabel()}</a><a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a><a href="#manage">${management()}</a></div>`
 function resumeLink(){
- return pending?`<a href="#checkout" class="progresslink">${ic('clock')}${pending.demo?orderCopy():t('Fortsett betaling','Continue payment','ادامه پرداخت')}</a>`:
+ return pending?`<a href="#checkout" class="progresslink">${ic('clock')}${pending.demo?orderCopy():pending.payment==='cash'?t('Vis kontantordre','Show cash order','نمایش سفارش نقدی'):t('Fortsett betaling','Continue payment','ادامه پرداخت')}</a>`:
  receipt?.token?`<a href="#order" class="progresslink">${ic('bag')} ${receipt.num?pickupCode(receipt):''} ${t('Følg ordren','Track order','پیگیری سفارش')}</a>`:''
 }
 function home(){
@@ -730,16 +730,23 @@ const walletTestNote=()=>t(
  'Use the separate Vipps test app. No money moves and no food will be made.',
  'از برنامهٔ آزمایشی Vipps استفاده کنید. پولی برداشت و غذایی آماده نمی‌شود.')
 const hasVippsTest=()=>service.siteTest&&service.paymentMethods?.includes('vipps')
+const cashPaymentName=()=>t('Kontant','Cash','نقدی')
+const cashTestNote=()=>t('Kontanttest. Ikke betal. Det lages ikke mat.','Cash test. Do not pay. No food will be made.','آزمایش پرداخت نقدی. پولی ندهید. غذایی آماده نمی‌شود.')
+const testPaymentNote=method=>method==='cash'?cashTestNote():method==='vipps'?walletTestNote():testNotice()
 function checkoutMethods(preferred){
- if(!hasVippsTest())return ''
- const selected=preferred==='vipps'||!service.paymentMethods.includes('stripe')?'vipps':'stripe'
+ const vipps=hasVippsTest(),cash=service.cash&&!site.sandbox
+ if(!vipps&&!cash)return ''
+ const card=service.paymentMethods?.includes('stripe')??!!service.pk
+ const methods=[card&&'stripe',vipps&&'vipps',cash&&'cash'].filter(Boolean)
+ const selected=methods.includes(preferred)?preferred:methods[0]
  const option=(value,label,hint)=>`<label class="method-choice">
    <input type="radio" name="payment" value="${value}" ${selected===value?'checked':''}>
-   <span><b dir="ltr">${label}</b><small>${hint}</small></span></label>`
+   <span><b dir="auto">${label}</b><small>${hint}</small></span></label>`
  return `<fieldset class="checkout-methods">
-   <legend>${t('Velg testbetaling','Choose test payment','انتخاب پرداخت آزمایشی')}</legend>
-   ${service.paymentMethods.includes('stripe')?option('stripe',service.googlePay?'Google Pay / Stripe':'Stripe',t('Testkort','Test card','کارت آزمایشی')):''}
-   ${option('vipps','Vipps',t('Testapp','Test app','برنامهٔ آزمایشی'))}
+   <legend>${service.siteTest?t('Velg testbetaling','Choose test payment','انتخاب پرداخت آزمایشی'):t('Betalingsmåte','Payment method','روش پرداخت')}</legend>
+   ${card?option('stripe',service.siteTest?service.googlePay?'Google Pay / Stripe':'Stripe':t('Kort','Card','کارت'),service.siteTest?t('Testkort','Test card','کارت آزمایشی'):t('Betal nå','Pay now','پرداخت آنلاین')):''}
+   ${vipps?option('vipps','Vipps',t('Testapp','Test app','برنامهٔ آزمایشی')):''}
+   ${cash?option('cash',cashPaymentName(),t('Ved vognen','At the truck','کنار ماشین')):''}
  </fieldset>`
 }
 let nextWalletRead=0,walletReading=false
@@ -794,6 +801,10 @@ function pendingRecovery(){
  // A missing network answer is not proof a payment failed. Keep the private
  // checkout attempt until the server confirms its state, including on return.
  online=false
+ if(pending?.payment==='cash'&&pending.pickup){
+   app.innerHTML=`<section id="unverified-payment" class="checkoutbox reviewpage"><div id="paymentbody"></div></section>`
+   return cashView($('#paymentbody'),'offline')
+ }
  app.innerHTML=`<section class="receipt" id="unverified-payment">
   ${logo()}<h2>${t('Sjekker betalingen','Checking payment','در حال بررسی پرداخت')}</h2>
   <p role="status">${t('Vi mangler forbindelse. Vi sjekker igjen når du er på nett. Ikke betal på nytt.',
@@ -816,10 +827,11 @@ function walletDifferentDevice(){
   'به مرورگری برگردید که سفارش را از آن شروع کردید یا از پیوند پیامک استفاده کنید. قبل از پرداخت دوباره وضعیت را بررسی کنید.')}</p>
   <a href="#market" class="btn dark">${menuWord()}</a></section>`
 }
+const guestLabel=cash=>cash?(service.siteTest?t('Få testnummer','Get test number','دریافت شماره آزمایشی'):t('Få nummer og betal ved vognen','Get number and pay at truck','دریافت شماره و پرداخت حضوری')):t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')
 function guestActions(){
- const label=t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')
+ const label=guestLabel(false)
  const terms=t('Coco Food · 2 SMS om bestillingen','Coco Food · 2 order texts','دو پیامک سفارش از کوکو فود')
- return `<button type="submit" class="paybtn wide" value="${service.sms?'updates':'web'}"><span>${label}${service.sms?'<small>'+terms+'</small>':''}</span>${ic('arrow')}</button>
+ return `<button type="submit" class="paybtn wide" value="${service.sms?'updates':'web'}"><span><span class="guest-label">${label}</span>${service.sms?'<small>'+terms+'</small>':''}</span>${ic('arrow')}</button>
  ${service.sms&&!site.sandbox?`<button type="submit" class="web-only" value="web">${t('Fortsett uten SMS','Continue without texts','ادامه بدون پیامک')}</button>`:''}`
 }
 function lockGuest(f,locked){
@@ -913,7 +925,7 @@ const recentTickets=saved=>{
      !(Date.parse(r.point.paid)>cutoff)||seen.has(r.token))return false
    seen.add(r.token)
    return true
- }).map(({token,num,demo,siteTest,point,payment,reference})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true,...(payment==='vipps'?{payment,reference}:{})}:{}),point:{truck:point.truck,location:point.location,paid:point.paid}}))
+ }).map(({token,num,demo,siteTest,point,payment,reference})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true,...(payment==='vipps'?{payment,reference}:payment==='cash'?{payment}:{})}:{}),point:{truck:point.truck,location:point.location,paid:point.paid}}))
 }
 function saveTicket(ticket){
  const next={...ticket}
@@ -1068,7 +1080,11 @@ async function checkoutView(update=''){
  </form>`
  const f=$('#guest')
  if(f.elements.payment){
-   const updateHint=()=>{f.querySelector('.test-note span').textContent=f.elements.payment.value==='vipps'?walletTestNote():testNotice()}
+   const updateHint=()=>{
+     const method=f.elements.payment.value
+     if(service.siteTest)f.querySelector('.test-note span').textContent=testPaymentNote(method)
+     f.querySelector('.guest-label').textContent=guestLabel(method==='cash')
+   }
    f.querySelector('.checkout-methods').onchange=updateHint
    updateHint()
  }
@@ -1091,8 +1107,8 @@ async function checkoutView(update=''){
     const name=f.elements.name.value.trim()
     if(!/\p{L}/u.test(name))throw Error('name')
     const data={token:cart[0].attempt||uid(),...selection,...phoneData(f,e.submitter),name,lang,...(service.siteTest?{siteTest:true}:{})}
-    if(hasVippsTest())data.payment=f.elements.payment?.value||'stripe'
-    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),...(service.siteTest?{siteTest:true,payment:data.payment||'stripe'}:{})})){
+    if(f.elements.payment)data.payment=f.elements.payment.value
+    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),payment:data.payment||'stripe',...(service.siteTest?{siteTest:true}:{})})){
       pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
     }
     guestDraft=null;removedLine=null
@@ -1387,10 +1403,67 @@ function showTestCard(box,token,wallet){
    }finally{submitting=false}
  }
 }
+// A gray number identifies an unpaid order. Only the server's paid transition
+// saves a receipt, clears the basket and starts showing the kitchen queue.
+function cashOffline(){
+ const status=$('#cash-status')
+ if(!status)return
+ status.textContent=t('Frakoblet. Be personalet sjekke nummeret. Ikke betal to ganger.','Offline. Ask staff to check your number. Don’t pay twice.','اتصال قطع است. از کارکنان بخواهید شماره را بررسی کنند. دوباره پرداخت نکنید.')
+ status.classList.add('offline-menu')
+ const cancel=$('#cash-waiting [data-do=abandon]')
+ if(cancel)cancel.disabled=true
+}
+function cashView(box,mode='waiting'){
+ const o=pending
+ if(!box||!Number.isSafeInteger(o.pickup)||o.pickup<1)return
+ const status=mode==='checking'?t('Sjekker nummeret …','Checking this number…','در حال بررسی شماره…'):
+   t('Du kommer i kø når betjeningen bekrefter betalingen. Siden oppdateres automatisk.','You’ll join the queue when staff confirm payment. This page updates automatically.','پس از تأیید پرداخت توسط کارکنان وارد صف می‌شوید. این صفحه خودکار به‌روز می‌شود.')
+ const card=box.querySelector('#cash-waiting')
+ if(!card){
+   const heading=box.parentElement.querySelector('h1')
+   if(heading)heading.hidden=true
+   box.parentElement.prepend(box)
+   const time=new Date(o.expiresAt).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})
+   box.innerHTML=`<section id="cash-waiting" aria-labelledby="cash-title">
+     <div class="cash-slip">
+       ${o.siteTest?`<span class="demo-stamp">${testLabel()}</span>`:''}
+       <h1 id="cash-title" tabindex="-1">${t('Vis nummeret ved kassen','Show this number at the till','این شماره را به صندوق‌دار نشان دهید')}</h1>
+       <strong dir="ltr" id="cash-number">${pickupCode(o)}</strong>
+       <bdi>${esc(o.label)}</bdi>
+       ${o.location&&o.location!==o.label?`<small>${ic('pin',16)}<bdi>${esc(o.location)}</bdi></small>`:''}
+       <div class="cash-total"><span>${o.siteTest?cashPaymentName():t('Betal kontant','Pay cash','پرداخت نقدی')}</span><bdi>${money(o.cents/100,'NOK')}</bdi></div>
+       <small>${ic('clock',16)} ${t('Gyldig til','Valid until','معتبر تا ساعت')} <bdi>${esc(time)}</bdi></small>
+     </div>
+     ${o.siteTest?`<p class="test-note">${ic('info',18)}${cashTestNote()}</p>`:''}
+     <p role="status" id="cash-status"></p>
+     ${button('abandon',t('Avbryt og endre bestillingen','Cancel and edit order','لغو و ویرایش سفارش'),'addmore')}
+   </section>`
+   $('#cash-title').focus({preventScroll:true})
+   scrollTo({top:0,behavior:'instant'})
+ }
+ if(mode==='offline'||!navigator.onLine)return cashOffline()
+ const hint=box.querySelector('#cash-status')
+ if(hint.textContent!==status)hint.textContent=status
+ hint.classList.remove('offline-menu')
+ box.querySelector('[data-do=abandon]').disabled=mode==='checking'
+}
+async function pollCash(){
+ const token=pending?.token,box=$('#paymentbody')
+ if(!token||!box||!navigator.onLine||submitting)return
+ try{
+   const r=await rpc('track',{token})
+   if(box.isConnected&&!submitting)await renderPayment(r.num?{...r,state:'paid'}:r,token)
+ }catch(e){
+   if(!box.isConnected||submitting||token!==pending?.token)return
+   if(e.message==='missing'&&!pending.pickup)return settle()
+   cashOffline()
+ }
+}
 function pendingUI(){
  clearExpress()
  lockReview()
  const box=$('#paymentbody')
+ if(pending?.payment==='cash'&&pending.pickup)return cashView(box,'checking')
  if(box)box.innerHTML=`<p role="status" id="awaiting-payment">${checkText()}</p>${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}`
 }
 async function settle(){
@@ -1399,7 +1472,12 @@ async function settle(){
  pendingUI()
  const token=pending.token
  try{await renderPayment(await rpc('resume',{token}),token)}
- catch(e){if(token!==pending?.token||active!=='checkout')return;if(e.message==='invalid'){setPending(null);return route()}pendingUI()}
+ catch(e){
+   if(token!==pending?.token||active!=='checkout')return
+   if(pending.payment==='cash'&&pending.pickup)return cashOffline()
+   if(e.message==='invalid'){setPending(null);return route()}
+   pendingUI()
+ }
 }
 async function renderPayment(r,token){
  if(!pending||active!=='checkout'||token!==pending.token)return
@@ -1407,16 +1485,33 @@ async function renderPayment(r,token){
  const box=$('#paymentbody')
  if(r.state==='paid'){
    clearExpress()
-   saveConfirmed(pending,{token,...(pending.siteTest?{siteTest:true,payment:pending.payment,reference:pending.reference}:{})})
+   const point=r.channel==='cash'&&r.created?{num:r.pickup,point:{truck:r.truckName,location:r.location,paid:r.created}}:{}
+   saveConfirmed(pending,{token,...point,...(pending.siteTest?{siteTest:true,payment:pending.payment,reference:pending.reference}:{})})
    return replaceGuestView('order')
  }
  if(r.state==='rejected'){
    clearExpress()
    const saved=savedBasket()
    if(saved.length&&JSON.stringify(saved)===pending.bag&&!commitBasket(saved))return pendingUI()
-   setPending(null);say(t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'));return route()
+   const cash=pending.payment==='cash'
+   setPending(null)
+   say(cash?t('Kontantordren er avbrutt eller utløpt. Kurven er lagret.','Cash order cancelled or expired. Your basket is saved.','سفارش نقدی لغو شده یا منقضی شده است. سبد شما ذخیره شد.'):t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'))
+   return route()
  }
  lockReview()
+ if(pending.payment==='cash'){
+   if(r.state!=='cash'||!Number.isSafeInteger(r.pickup)||r.pickup<=0||r.truck!==pending.truck||
+     !!r.siteTest!==!!pending.siteTest||Math.round(r.amount*100)!==pending.cents||!Number.isFinite(Date.parse(r.expiresAt)))return pendingUI()
+   if(pending.pickup!==r.pickup||pending.expiresAt!==r.expiresAt){
+     const next={...pending,pickup:r.pickup,label:r.truckName,location:r.location,expiresAt:r.expiresAt}
+     if(!setPending(next)){
+       if(get('pending',null)?.token!==token)return queueGuestSync()
+       pending=next
+     }
+     box.querySelector('#cash-waiting')?.remove()
+   }
+   return cashView(box)
+ }
  if(r.vipps&&pending.siteTest&&pending.payment==='vipps'&&service.siteTest)return showWallet(box,r)
  if(r.testCard===true&&pending.siteTest&&pending.payment!=='vipps'&&service.siteTest)return showTestCard(box,token,r.googlePay)
  if(pending.siteTest||service.siteTest){pendingUI();return}
@@ -1627,7 +1722,7 @@ function showSavedPickup(){
  app.innerHTML=nav()+`<section class="orderpaper" id="pickup-gap" data-key="cached">
   ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
    <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b>${saved.point.truck===saved.point.location?'':`<p>${ic('pin',18)} ${esc(saved.point.location)}</p>`}</div>`:''}
-  <p class="pickup-help" role="status">${message} ${receipt.siteTest?(receipt.payment==='vipps'?walletTestNote():testNotice()):receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  <p class="pickup-help" role="status">${message} ${receipt.siteTest?testPaymentNote(receipt.payment):receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
   <div class="other-tickets"></div>
   ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
  </section>`
@@ -1690,7 +1785,7 @@ async function readTicket(){
  }
  const walletReceipt=o.siteTest&&o.channel==='vipps'?[pending,receipt,...recentTickets(get('receipt',null))].find(r=>r?.token===token&&r.payment==='vipps'):null
  receipt={token,num:o.pickup??o.num,demo:!!o.demo,...(o.siteTest?{siteTest:true}:{}),
-   ...(o.siteTest&&o.channel==='vipps'?{payment:'vipps',reference:walletReceipt?.reference}:{})}
+   ...(o.siteTest&&o.channel==='vipps'?{payment:'vipps',reference:walletReceipt?.reference}:o.siteTest&&o.channel==='cash'?{payment:'cash'}:{})}
  if(o.status<3)receipt.point={truck:o.truckName,location:o.location,paid:o.created}
  // A receipt already being watched in a different tab must not overwrite
  // a newer purchase every time the older ticket changes status.
@@ -1703,9 +1798,9 @@ async function readTicket(){
  const justReady=ready&&!wasReady&&!!$('.orderpaper .customer-line')
  const expanded=!justReady&&$('.line-toggle')?.getAttribute('aria-expanded')==='true'
  if(o.status===3)recentCollection=Date.now()
- const pickupNote=o.status>=3?'':o.siteTest?(o.channel==='vipps'?walletTestNote():testNotice()):o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
+ const pickupNote=o.status>=3?'':o.siteTest?testPaymentNote(o.channel):o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}" data-status="${o.status}">
- <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">'+(o.channel==='vipps'?'VIPPS TEST':'STRIPE TEST')+'</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
+ <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">'+(o.channel==='cash'?cashPaymentName()+' · '+testLabel():o.channel==='vipps'?'VIPPS TEST':'STRIPE TEST')+'</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
  ${eta?`<p class="pickup-eta${o.kitchenStale?' outdated':''}">${esc(eta)}</p>`:''}
  ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle()}</button>`:''}</div>

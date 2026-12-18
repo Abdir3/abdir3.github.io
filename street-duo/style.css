@@ -462,6 +462,37 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 #service-notices span{display:flex;gap:7px;align-items:center}
 #service-notices:empty,#order-undo:empty,.voicepanel .heard:empty{display:none}
 .kitchen .lane{border:1px solid #ffffff0e;background:#1b2427;border-radius:22px}
+.kitchen .cashWaiting:empty{display:none}
+.kitchen .cashWaiting{display:flex;align-items:center;gap:14px;flex:none;background:#1b2427;border-top:1px solid #ffffff18;padding:6px 0 max(6px,env(safe-area-inset-bottom));padding-inline-start:clamp(12px,2vw,30px)}
+.cash-heading{flex:none;line-height:1.4}
+.cash-heading strong{display:flex;gap:7px;align-items:center;font-size:1rem}
+.cash-heading b{background:#3f4c50;border-radius:20px;padding:2px 7px;font-size:.85rem}
+.cash-heading small{color:#c8d0d1;font-size:.88rem}
+.cash-list{display:flex;align-items:center;gap:8px;padding:3px;padding-inline-end:14px;overflow-x:auto;overscroll-behavior-inline:contain;scrollbar-width:thin}
+.cash-number{display:flex;align-items:center;gap:10px;flex:none;border-radius:12px;padding:8px 14px;min-height:58px;background:#d7dbdc;color:#192325;text-align:start;font-variant-numeric:tabular-nums}
+.cash-number:active{background:#b6c1c4}
+.cash-number>bdi{font:850 1.6rem/1 'DM Sans',Arial,sans-serif;letter-spacing:-.045em}
+.cash-number>span{display:grid;gap:2px;font-size:.93rem;font-weight:750}
+.cash-number span bdi:first-child:not(:last-child){max-width:13ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem;color:#414e50}
+.cash-dialog{overflow-wrap:anywhere}
+.cash-check{display:flex;flex-direction:column;max-height:calc(90dvh - 72px)}
+.cash-check>*:not(.ticketlines){flex:none}
+.cash-check .ticketlines{overflow-y:auto;min-height:76px;overscroll-behavior:contain}
+.cash-check>strong{display:block;padding-inline-end:42px;color:#415053}
+.cash-check h3{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-block:12px;padding:13px;background:#d7dbdc;border-radius:12px;font-variant-numeric:tabular-nums}
+.cash-check h3 bdi:first-child{font:850 2.2rem/1 'DM Sans',Arial,sans-serif;letter-spacing:-.055em}
+.cash-check .cash-actions{padding-block:12px 6px;border-top:1px solid #202f3326}
+.cash-check .cash-actions p{margin:0 0 12px;font-size:1rem;line-height:1.45}
+.cash-check .err:empty{display:none}
+.cash-check .btn{width:100%;min-height:56px}
+.cash-check .btn[aria-busy]{cursor:progress}
+@media(max-width:450px){
+ .kitchen .cashWaiting{gap:8px}
+ .cash-number{gap:7px;padding:7px 10px}
+ .cash-number>bdi{font-size:1.35rem}
+ .cash-heading strong{font-size:.92rem}
+ .cash-heading small{font-size:.8rem}
+}
 .kitchen .lane0{--color:#ff9e8e}.kitchen .lane1{--color:#ffdb61}.kitchen .lane2{--color:#79eac2}
 .kitchen .lane h3{justify-content:space-between;font-size:clamp(1.15rem,1.75vw,1.65rem);font-weight:750;background:color-mix(in srgb,var(--color) 6%,#1b2427);padding:16px 20px}
 .kitchen .stack{overscroll-behavior:contain;scrollbar-color:#ffffff30 transparent;scrollbar-width:thin}

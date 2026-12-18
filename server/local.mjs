@@ -6,15 +6,19 @@ import {handler} from '../supabase/functions/coco/http.mjs'
 import {randomBytes} from 'node:crypto'
 import {migrateLocal} from './migrate.mjs'
 import {googleLocal} from './google-local.mjs'
+import {siteTestDatabase} from '../supabase/functions/coco/site-test.mjs'
+import {initial} from '../supabase/functions/coco/catalog.mjs'
 
 const google=process.argv.includes('--google')
+const cashPractice=process.argv.includes('--cash')
+if(cashPractice&&google)throw Error('Cash practice runs locally without Google')
 // The Google profile uses the exact local Site URL already configured in Auth.
-const base=path.resolve('street-duo'),port=google?3000:Number(process.env.PORT||47820)
+const base=path.resolve('street-duo'),port=google?3000:cashPractice?47839:Number(process.env.PORT||47820)
 const host=(google?'localhost:':'127.0.0.1:')+port
-const origin='http://'+host,dir=google?'.coco/google-local':process.env.COCO_DIR||'.coco'
+const origin='http://'+host,dir=google?'.coco/google-local':cashPractice?'.coco/cash-local':process.env.COCO_DIR||'.coco'
 const profile=google?await googleLocal(origin):null
 await mkdir(dir,{recursive:true})
-const db=new PGlite(process.env.COCO_EPHEMERAL==='1'?'memory://':path.resolve(dir,'postgres'))
+const db=new PGlite(cashPractice||process.env.COCO_EPHEMERAL==='1'?'memory://':path.resolve(dir,'postgres'))
 await db.waitReady
 await migrateLocal(db)
 const wrap=c=>async(s,p=[])=>(await c.query(s,p)).rows
@@ -26,10 +30,15 @@ if(!google){
   await writeFile(path.join(dir,'COCO Management.url'),'[InternetShortcut]\r\nURL='+origin+'/#operator-'+local+'\r\n',{mode:0o600})
   identity=async token=>token===local?'operator@localhost.invalid':null
 }
-const {respond,work}=await handler({env:profile?.env??{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid',BROWSE_DRAFT_MENU:'true',
+const source={query:wrap(db),tx:f=>db.transaction(q=>f(wrap(q)))}
+// The local D-number rehearsal has its own port and disposable database.
+// It never reads merchant, SMS, Google or discovery credentials.
+if(cashPractice)await source.query('insert into coco.store(config) values ($1::text::jsonb)',[JSON.stringify(initial)])
+const {respond,work}=await handler({env:cashPractice?{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid'}:profile?.env??{SITE_ORIGIN:origin,OWNER_EMAIL:'operator@localhost.invalid',BROWSE_DRAFT_MENU:'true',
   COCO_MARKET_REPORT_KEY:process.env.COCO_LOCAL_REPORT_KEY,DEMO_ORDERS_ENABLED:process.env.COCO_DEMO_ORDERS==='true'?'true':'false'},
   readPlaces:async country=>JSON.parse(await readFile(path.join(base,'assets','places-'+country.toLowerCase()+'.json'),'utf8')),
-  db:{query:wrap(db),tx:f=>db.transaction(q=>f(wrap(q)))},identity})
+  db:cashPractice?siteTestDatabase(source):source,identity,
+  testProfile:cashPractice?{isolated:true,site:true,open:()=>true,finance:source.query,home:origin+'/'}:undefined})
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.jpg':'image/jpeg','.mp4':'video/mp4'}
 const server=http.createServer(async(req,res)=>{
   try{

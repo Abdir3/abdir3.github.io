@@ -3,6 +3,7 @@ import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
+import {cashDesk} from './cash.mjs'
 import {testDomain} from './google-pay.mjs'
 import {walletOrders} from './vipps-orders.mjs'
 import {reportEnabled,reportSummary,marketWeek,recentReports,openReport,pendingRequests,queueRequest,cancelRequest} from './reports.mjs'
@@ -45,9 +46,12 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   const walletEnabled=!!(siteTest&&address&&testProfile.wallet&&testProfile.walletEnabled)
   const domain=siteTest&&stripeOnline?testProfile.domain:null
   const googlePay=()=>domain?.state()==='active'
-  const online=stripeOnline||walletEnabled
   const demo=!testProfile&&env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   const demoOrders=demo&&env.DEMO_ORDERS_ENABLED==='true'
+  // The D storefront rehearses a handoff. A sales host must opt in explicitly.
+  const cashEnabled=siteTest?testProfile.open()&&env.COCO_TEST_CASH!=='off':
+    !!(address&&!testProfile&&!demo&&env.COCO_CASH_ENABLED==='true')
+  const online=stripeOnline||walletEnabled||cashEnabled
   async function access(bearer){
     if(!bearer)return {}
     const actor=(await identity(bearer))?.toLowerCase()
@@ -100,6 +104,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
   }
   const sms=messages({db,env,send,home:address,formatTest:testProfile?.formatMessage})
+  const cash=cashDesk({db,store,price,siteTest,enabled:cashEnabled,clock,ticket})
   const research=markets({db,env,store,request:marketTransport})
   const pay=payments({db,env,stripe,online:stripeOnline,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price,googlePay})
   const wallet=siteTest&&testProfile.wallet?walletOrders({db,env,api:testProfile.wallet,home:address,enabled:walletEnabled,price,store,get,clock}):null
@@ -115,8 +120,10 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   async function submit(p,channel,actor){
     const counter=!!actor
     const webWallet=!counter&&channel==='vipps'
+    const atTruck=!counter&&channel==='cash'
+    if(atTruck)ok(cashEnabled,'closed',409)
     if(webWallet)ok(walletEnabled,'vippsOff',409)
-    ok(uuid(p.token)&&['terminal','vipps','stripe'].includes(channel))
+    ok(uuid(p.token)&&(atTruck||['terminal','vipps','stripe'].includes(channel)))
     ok(typeof (p.name??'')==='string'&&(p.name||'').length<=40)
     const name=(p.name||'').trim()
     if(!counter)ok(name.length&&/\p{L}/u.test(name)&&!/[\u0000-\u001f]/.test(name),'name')
@@ -146,11 +153,11 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         if(!siteTest)ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)
       }
       ok(rev===p.rev,'changed',409)
-      if(!counter)ok((webWallet?walletEnabled:stripeOnline)&&await connected(q,p.truck),'closed',409)
+      if(!counter)ok((atTruck||webWallet||stripeOnline)&&await connected(q,p.truck),'closed',409)
       const snapshot=price(config,p)
       // Keep original selections for the check at authorization. Never consume the client's unit prices.
       snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
-      const pickup=counter?await allocatePickup(q,p.truck):null
+      const pickup=counter||atTruck?await allocatePickup(q,p.truck,siteTest):null
       const [o]=await q(`insert into coco.orders(token,truck,channel,amount,state,num,paid,updated,snapshot,guest,contact,consent,locale,pickup_day,pickup_num)
         values ($1,$2,$3,$4,$5,case when $6 then nextval('coco.pickup') end,
         case when $6 then now() end,now(),$7::text::jsonb,$8,$9,case when $11 then now() end,$10,$12,$13) returning *`,
@@ -159,7 +166,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(counter)await q("insert into coco.audit(actor,action,subject) values($1,'counter',$2)",[actor,String(o.num)])
       return o
     })
-    return counter?ticket(row):webWallet?wallet.begin(row):pay.begin(row)
+    return counter?ticket(row):atTruck?cash.status(row):webWallet?wallet.begin(row):pay.begin(row)
   }
   async function move(p,actor,truck){
     ok(Number.isInteger(p.num)&&Number.isInteger(p.from)&&Number.isInteger(p.status)&&Math.abs(p.status-p.from)===1&&p.status>=0&&p.status<=3)
@@ -214,13 +221,13 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(o.state==='paid')return {...ticket(o),smsOptIn:!!(o.contact&&o.consent),
         ...(o.kitchen_stale?{kitchenStale:true}:{}),
         ...(o.public_queue?{queue:o.public_queue}:{}),...(o.queue_window?{queueWindow:o.queue_window}:{})}
-      return {state:o.state}
+      return o.channel==='cash'?cash.status(o):{state:o.state}
     }
     if(action==='noSMS'){
       ok(uuid(p.token));await db.query('update coco.orders set contact=null where token=$1',[p.token]);return true
     }
     if(action==='checkout'){
-      ok(p.payment===undefined||['stripe','vipps'].includes(p.payment),'method')
+      ok(p.payment===undefined||['stripe','vipps','cash'].includes(p.payment),'method')
       return submit(p,p.payment||'stripe')
     }
     if(action==='confirmTest'){
@@ -234,6 +241,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(action==='cancel'||action==='resume'){
       const row=await get(p.token)
       ok(row)
+      if(row.channel==='cash')return action==='cancel'?cash.cancel(p.token):cash.status(row)
       if(row.channel==='vipps'&&siteTest){
         ok(wallet,'vippsOff',503)
         return wallet[action](row)
@@ -274,10 +282,12 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
       return {role,truck,rev,selling,open,online,demoOrders,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
-        salesSite:address,...(siteTest?{siteTest:true,googlePay:googlePay(),paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:[])],
+        salesSite:address,cash:cashEnabled,
+        ...(siteTest||cashEnabled?{paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:[]),...(cashEnabled?['cash']:[])]}:{}),
+        ...(siteTest?{siteTest:true,googlePay:googlePay(),
           ...(domain&&role==='owner'?{googlePayDomain:domain.state()}:{}),
           ...(role==='owner'?{vippsTest:walletEnabled?'enabled':wallet?'configured':'missing'}:{})}:{}),
-        publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online&&!siteTest?env.STRIPE_PUBLISHABLE_KEY:null,
+        publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:stripeOnline&&!siteTest?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
     ok(role,'denied',403)
@@ -288,7 +298,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     }
     if(action==='membership')return {role,truck}
     if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
-    if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)
+    if(role==='kitchen')ok(['queue','move','counter','confirmCash','availability'].includes(action),'denied',403)
     if(action==='marketReport')return openReport(db,p.id)
     if(action==='requestResearch')return queueRequest(db,env,p,readPlaces)
     if(action==='cancelResearch')return cancelRequest(db,p.id)
@@ -324,12 +334,14 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
           if(o.stage===2&&o.message_state)row.pickupSms=o.message_state
           return row
         })
-        if(batch)return {tickets,lanes:batch.lanes,pickupMessages:p.withPickupSms&&!p.demo?await pickupMessages(scope):[]}
+        const waiting=p.withCash===true?{cashWaiting:cashEnabled&&!p.demo?await cash.waiting(scope):[]}:{}
+        if(batch)return {tickets,lanes:batch.lanes,pickupMessages:p.withPickupSms&&!p.demo?await pickupMessages(scope):[],...waiting}
         if(siteTest)tickets.unshift(...await practice.queue(truck))
         // Older clients and voice commands still expect the original array.
-        if(p.withPickupSms!==true)return tickets
-        return {tickets,pickupMessages:await pickupMessages(scope)}
+        if(p.withPickupSms!==true&&p.withCash!==true)return tickets
+        return {tickets,pickupMessages:p.withPickupSms?await pickupMessages(scope):[],...waiting}
       }
+      case 'confirmCash':return cash.confirm(p,actor,truck)
       case 'counter':
         ok(!demoOrders,'closed',409)
         ok(!truck||p.truck===truck,'denied',403)
@@ -415,6 +427,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         await sms.drain()
       }while(repeat)
       if(clock()-lastSweep>30000){
+        if(!testProfile||siteTest)await cash.sweep()
         await pay.recover()
         if(wallet)await wallet.recover()
         if(siteTest)await db.query(`update coco.orders set guest='',contact=null,consent=null,

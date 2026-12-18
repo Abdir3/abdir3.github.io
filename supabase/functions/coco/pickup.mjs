@@ -106,9 +106,10 @@ export async function allocatePickup(q,truck,siteTest=false){
     returning day::text as day,last_num as number`,[truck])
   // A festival may stay open past midnight. Include orders that can still be
   // restored with Undo. The upsert locks today's counter while we skip numbers.
-  const earlier=await q(`select pickup_num from coco.orders where truck=$1 and state='paid'
+  const earlier=await q(`select pickup_num from coco.orders where truck=$1
     and pickup_day<>$2::date and pickup_num>=$3
-    and (stage<3 or (stage=3 and updated>=now()-interval '10 seconds'))`,[truck,row.day,row.number])
+    and ((state='paid' and (stage<3 or (stage=3 and updated>=now()-interval '10 seconds')))
+      or (channel='cash' and state='pending'))`,[truck,row.day,row.number])
   // Unexpired D tickets created before the switch share the same display.
   const previous=siteTest?await q(`select number as pickup_num from coco_demo.tickets
     where truck=$1 and number>=$2 and created>now()-interval '24 hours'

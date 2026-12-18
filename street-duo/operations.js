@@ -1,5 +1,5 @@
 'use strict'
-const channelName=c=>({stripe:'Stripe',terminal:'Terminal',vipps:'Vipps'})[c]||c
+const channelName=c=>({stripe:'Stripe',terminal:'Terminal',vipps:'Vipps',cash:t('Kontant','Cash','نقدی')})[c]||c
 const counterTitle=()=>t('Salg ved vognen','Counter order','سفارش حضوری')
 // Names, prices and allergens stay in separate fields. Avoid a delimiter
 // language for operators and preserve commas or punctuation in real labels.
@@ -83,13 +83,13 @@ function dailyReport(){
  const feeText=fees.some(s=>s.pending)?t('Avventer','Pending','در انتظار'):money(sum(fees,'fee')/100,'NOK')
  const row=(name,rows)=>`<div class="tally"><b>${esc(name)}</b><span>${shiftNumber(sum(rows,'count'))}</span><b>${money(sum(rows),'NOK')}</b></div>`
  return `<h3>${t('I dag','Today','امروز')}</h3>${metrics([[t('Salg','Sales','فروش'),money(sum(day,'gross'),'NOK')],[t('Refundert','Refunds','بازپرداخت'),money(sum(day,'refunded'),'NOK')],[t('Etter refusjoner','After refunds','پس از بازپرداخت'),money(sum(day),'NOK')],[t('Forsinket','Overdue','دیرکرد'),late],[t('Snittid','Avg. prep','میانگین زمان'),prep]])}
- <div class="totals"><div>${fleet(true).map(v=>row(v.name,day.filter(s=>s.truck===v.id))).join('')}</div><div>${['stripe','terminal','vipps'].map(c=>row(channelName(c),day.filter(s=>s.channel===c))).join('')}<div class="tally">Stripe · ${t('Gebyr','Fee','کارمزد')} <b>${feeText}</b></div></div></div>`
+ <div class="totals"><div>${fleet(true).map(v=>row(v.name,day.filter(s=>s.truck===v.id))).join('')}</div><div>${['stripe','terminal','vipps','cash'].map(c=>row(channelName(c),day.filter(s=>s.channel===c))).join('')}<div class="tally">Stripe · ${t('Gebyr','Fee','کارمزد')} <b>${feeText}</b></div></div></div>`
 }
 function teamPanel(){
  const manager=t('Leder · alle vogner og salg','Manager · all trucks and sales','مدیر · همه ماشین‌ها و فروش‌ها')
  const kitchen=id=>t('Kjøkken','Kitchen','آشپزخانه')+' · '+truckName(id)
  const options=[['',t('Velg tilgang','Choose access','انتخاب دسترسی')],...fleet(true).map(v=>['truck:'+v.id,kitchen(v.id)]),['manager',manager]]
- const stripe=service.online&&(!service.siteTest||!service.paymentMethods||service.paymentMethods.includes('stripe'))
+ const stripe=service.online&&(!service.paymentMethods||service.paymentMethods.includes('stripe'))
  const vipps=hasVippsTest()?'Vipps · TEST':service.vippsTest?'Vipps · '+t('Av','Off','خاموش'):''
  return `<div class="notice">Stripe · ${stripe&&service.siteTest?'Sandbox':stripe?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} ${service.googlePay?' &nbsp; Google Pay · TEST':''} ${vipps?' &nbsp; '+vipps:''} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
  ${button('salesCheck',ic('check',17)+salesCheckLabel(),'pill')}

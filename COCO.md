@@ -61,6 +61,22 @@ The shared store and staff permissions remain authoritative. The new private `co
 - To pause ordering, pause the trucks. Let outstanding events and jobs settle before switching modes. To stop new SMS immediately, set `COCO_SITE_SMS=off`. To return to the legacy D-only rehearsal, leave live switches off, set `COCO_SITE_TEST=off`, `BROWSE_DRAFT_MENU=true` and `DEMO_ORDERS_ENABLED=true`. No database reset is required. Prior D-only tickets in `coco_demo.tickets` remain visible for their original 24 hours during site testing. Do not roll back while guests still need the new site-test receipts.
 - Run `node tests/hosted.mjs --site-test` for read-only hosted checks. After publishing the matching build, run `node tests/hosted-worker.mjs` to check the offline menu and reconnection against the current worker. `node --test tests/site-test.test.mjs` and `node tests/site-test.mjs` use in-memory databases and intercepted provider requests. `node tests/queue.mjs` checks both phone layouts, Norwegian, English, Persian, connection loss, undo and synthetic queues up to 40,000 tickets. `npm run test:capacity` checks SQL boundaries and paged responses. `npm run test:festival` is an optional longer exercise of 40,000 local orders in groups of 400. Both use a local in-memory database. The tests use simulated Stripe and messaging providers and do not certify simultaneous hosted users.
 
+## Cash at the truck
+
+Choose **Kontant** in checkout and show the gray number at the matching truck. An unpaid number is valid for 15 minutes. It reserves no place in the cooking queue. The guest can cancel and edit while the order is unpaid.
+
+In Order Mode, tap the matching gray number below the cooking lanes. Verify the truck, name, dishes and amount. For a D number choose **Simulate payment** and never take money. For an approved sales site, collect the cash and then tap **Cash received**. Wait for the paid ticket before preparing food. The same number appears on the guest phone and pickup display. An eligible receipt SMS is queued at confirmation, and a pickup SMS follows Ready.
+
+If a device loses its connection, check the queue before retrying. Do not collect twice. If payment cannot be confirmed because the slip expired, the guest cancelled or the dish changed, return any cash and have the guest review the basket again.
+
+### Local practice and rollout
+
+- Run `npm run start:cash` for an isolated in-memory session at `http://127.0.0.1:47839/#menu-taco`. In another tab use the generated private shortcut `.coco/cash-local/COCO Management.url` and open Order Mode. Use synthetic details. No provider credentials are loaded and no text messages are sent. Restarting clears this practice database.
+- Run `node --test tests/cash.test.mjs` for payment, permissions, numbering and reporting. Run `node tests/cash.mjs --walkthrough` for guest, kitchen and display checks across phone and tablet layouts.
+- Apply `20261218120844_coco_cash.sql` before releasing the functions. Both functions share the order code. Publish the static site last and refresh the kitchen devices. Confirm the D profile separately from any approved sales host.
+- A configured public D checkout can simulate cash. Set `COCO_TEST_CASH=off` to disable that option. Its SMS settings still apply. Staff must finish any outstanding cash slips or let them expire before disabling the method.
+- Real cash intake requires an approved sales address, verified menu, active kitchen and explicit `COCO_CASH_ENABLED=true`. The default is off. Staff confirmation records one cash sale. No Stripe intent is involved. Reconcile physical cash separately from card settlements.
+
 ## Owner sandbox
 
 Use the [private test screen](https://abdir3.github.io/street-duo/sandbox.html) only for the single approved COCO Taco test. Sign in to [Management](https://abdir3.github.io/street-duo/#manage) with the owner’s Google account in the same browser. The shell is public. Server-side owner authorization protects the controls. Only someone holding the private receipt link can follow that order without a staff account. Use the ordinary truck QR for the public Stripe test.

@@ -70,7 +70,7 @@ for(const engine of [chromium,webkit]){
  try{
    const p=await page()
    await dish(p)
-   assert.equal(await p.locator('#guest input[name=payment]').count(),2)
+   assert.deepEqual(await p.locator('#guest input[name=payment]').evaluateAll(rows=>rows.map(row=>row.value)),['stripe','vipps','cash'])
    assert.ok(await p.isChecked('#guest input[value=stripe]'))
    await details(p)
    await p.locator('.method-choice',{hasText:'Vipps'}).tap()
@@ -163,7 +163,7 @@ for(const engine of [chromium,webkit]){
    provider=await s.build({COCO_TEST_VIPPS_ENABLED:'false'})
    const noWallet=await page()
    await dish(noWallet)
-   assert.equal(await noWallet.locator('.checkout-methods').count(),0)
+   assert.deepEqual(await noWallet.locator('#guest input[name=payment]').evaluateAll(rows=>rows.map(row=>row.value)),['stripe','cash'])
    assert.deepEqual(issues,[])
    console.log('PASS',name,'Vipps MT QR basket + wallet redirect + private return + paid ticket + kitchen + ready + cancel to Stripe + off switch (isolated)')
  }finally{await b.close();await f.close()}
