@@ -37,7 +37,10 @@ for(const [engine,phone,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webki
   const offline=await p.locator('.buyline').count()
   assert.equal(offline,3)
   await ctx.setOffline(false)
-  await p.waitForFunction(()=>document.body.innerText.includes('Se meny')&&!document.body.innerText.includes('Lagret meny')&&document.querySelector('.buyline:enabled'))
+  // “Se meny” belongs to the truck picker. The menu shows its dish count.
+  await p.waitForFunction(()=>navigator.onLine&&online&&!service.cached&&
+    document.querySelector('.truckcover .subrow')?.innerText.includes('Meny · 3 retter')&&
+    !document.body.innerText.includes('Lagret meny')&&document.querySelector('.buyline:enabled'))
   assert.doesNotMatch(await p.innerText('#app'),/Testbestilling|Demoordre|Stripe|4242/i)
   assert.deepEqual(bad,[])
   console.log('PASS',phone,'live worker active, offline menu, reconnect, no film, payment or unexpected actions',engine===chromium?'with offline reload':'in active tab')
