@@ -393,6 +393,7 @@ dialog#sheet.pickup-pass[open]{display:flex;align-items:center;flex-direction:co
 .orderpaper .sms-issue{padding:11px 13px;background:#fff0bf;border-radius:12px;color:#663700}
 /* The waiting screen is a boarding pass. Keep the summary in reach even
    with a long queue and leave the full receipt in a native disclosure. */
+.storefront[data-view="order"] #app{min-height:0;display:flow-root}
 .ticket-details{border-top:1px solid #e2ddd2}
 .ticket-details summary{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:48px;list-style:none;font-weight:760;text-align:start}
 .ticket-details summary::-webkit-details-marker{display:none}

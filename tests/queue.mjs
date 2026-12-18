@@ -25,6 +25,9 @@ for(const engine of [chromium,webkit]){
  const shot=async id=>{
    await p.evaluate(()=>document.fonts.ready)
    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),id+' overflow')
+   if(['active','long','english','ready','40k','collected'].includes(id)){
+     assert.ok(await p.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1),id+' needs vertical scrolling')
+   }
    await p.screenshot({fullPage:true,animations:'disabled',scale:'css',path:'.coco/office/'+name+'-line-'+id+'.png'})
  }
  try{

@@ -20,7 +20,7 @@ function login(){
 const siteBase=()=>site.sandbox?location.origin+location.pathname:location.origin+location.pathname.replace(/\/index\.html$/,'/').replace(/\/?$/,'/');
 async function pkce(){
  const verifier=uid()+uid()
- sessionStorage.setItem('coco.pkce',JSON.stringify({verifier,at:Date.now()}))
+ sessionStorage.setItem('coco.pkce',JSON.stringify({verifier,at:Date.now(),kitchen:history.state?.staffNext==='kitchen'}))
  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))
  return btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_')
 }
@@ -38,6 +38,7 @@ async function signInCheck(){
    if(!flow?.verifier||!(Date.now()-flow.at<600000))throw Error('expired')
    const s=await auth('token?grant_type=pkce',{auth_code:code,code_verifier:flow.verifier})
    setSession(s)
+   if(flow.kitchen===true)history.replaceState(null,'',siteBase()+'#kitchen')
  }catch{say(t('Lenken er utløpt eller feil nettleser.','Link expired or opened in another browser.','لینک منقضی شده یا مرورگر متفاوت است.'))}
 }
 async function staffModule(file){

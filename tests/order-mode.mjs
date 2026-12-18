@@ -1,0 +1,101 @@
+// A busy local board. No hosted calls, staff sessions, orders or messages.
+import assert from 'node:assert/strict'
+import {randomUUID} from 'node:crypto'
+import {office} from './office-fixture.mjs'
+
+const sizes=[[320,568],[360,640],[393,740],[430,932],[568,320],[640,360],
+ [740,360],[760,1024],[768,1024],[820,1180],[879,940],[880,610],
+ [912,1368],[1024,768],[1180,820],[1366,768],[1920,1080]]
+const check=async(p,label)=>{
+ const issues=await p.evaluate(()=>{
+   const selectors=['html','body','#app','.shift-title','.shift-nav','.kbar','.ktools','.kjump',
+     '.lanes','.lane','.lane-pages','.stack','.ticket','.ticket-top','.ticketlines','.priority',
+     '.nextstage','.cashWaiting','.cash-list','.cash-number','#order-undo','dialog[open]']
+   const failures=[]
+   for(const el of document.querySelectorAll(selectors.join(','))){
+     const {x,width}=el.getBoundingClientRect()
+     if(width>0&&(el.scrollWidth>el.clientWidth+1||x< -1||x+width>innerWidth+1)){
+       failures.push([el.className||el.tagName,el.clientWidth,el.scrollWidth,x])
+     }
+   }
+   for(const el of document.querySelectorAll('.cash-number>bdi,.ticket-top .num')){
+     if(el.offsetHeight>1.4*parseFloat(getComputedStyle(el).fontSize))failures.push(['wrapped ID',el.textContent])
+   }
+   return failures.slice(0,4)
+ })
+ assert.deepEqual(issues,[],label+' overflow '+JSON.stringify(issues))
+}
+for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url,tap,local,snap})=>{
+ const tickets=Array.from({length:9},(_,i)=>({
+   truck:i%2?'taco':'crepe',truckName:i%2?'COCO Taco':'COCO Crêpe',num:30000+i,pickup:30000+i,
+   status:i%3,created:new Date(Date.now()-(1800-i*15)*1000).toISOString(),siteTest:true,
+   channel:'vipps',vippsSimulated:true,name:i?'Nora':'S'.repeat(40),
+   items:[{qty:2,title:'Pollo Asado',omit:['Løk'],extras:[{name:'Guacamole'}],note:i?'':'L'.repeat(85)}],
+   amount:288,ready:i%3===2?new Date().toISOString():null
+ }))
+ const waiting=Array.from({length:17},(_,i)=>({...tickets[i%9],id:randomUUID(),channel:'cash',
+   pickup:31000+i,amount:1254,expiresAt:new Date(Date.now()+600000).toISOString()}))
+ await p.route(local+'api',async r=>{
+   const {action}=r.request().postDataJSON()
+   if(action!=='queue')return r.fallback()
+   return r.fulfill({json:{tickets,cashWaiting:waiting,pickupMessages:[],
+     lanes:[0,1,2].map(()=>({count:40000,page:0,size:48,newest:30008}))}})
+ })
+ await p.goto(url)
+ await p.waitForSelector('.shift-grid')
+ await p.selectOption('[data-lang]','nb')
+ await p.waitForSelector('html[lang=nb] .shift-mode')
+ await p.setViewportSize({width:360,height:680})
+ await snap('orders-shortcut')
+ await p.evaluate(()=>scrollTo(0,document.documentElement.scrollHeight))
+ await p.waitForTimeout(90)
+ assert.ok(await p.locator('.shift-mode').evaluate(el=>el.getBoundingClientRect().top>=0&&el.getBoundingClientRect().bottom<=innerHeight))
+ await check(p,engine+' management')
+ await tap('ordersNow')
+ await p.waitForSelector('.cashWaiting .cash-number')
+ assert.ok(p.url().endsWith('#kitchen'))
+ assert.equal(await p.locator('dialog[open]').count(),0)
+ assert.equal(await p.getAttribute('.lanes','data-mode'),'both')
+ for(const lang of ['nb','en','fa']){
+   await p.evaluate(lang=>replaceLang(lang),lang)
+   await p.waitForSelector('.lanes[data-language="'+lang+'"] .ticket')
+   for(const [width,height] of sizes){
+     await p.setViewportSize({width,height})
+     await p.evaluate(()=>document.fonts.ready)
+     const label=engine+' '+lang+' '+width+'x'+height
+     await check(p,label)
+     const tabbed=width<880
+     assert.equal(await p.locator('.lane:visible').count(),tabbed?1:3,label)
+     assert.equal(await p.locator('.kjump button:visible').count(),tabbed?3:0,label)
+     assert.ok(await p.locator('.stack:visible').first().evaluate(el=>el.clientHeight>=100),label+' no ticket space')
+     if((lang==='nb'&&[360,768,880,1024].includes(width))||(lang==='fa'&&[320,740,820].includes(width))){
+       await snap('board-'+lang+'-'+width)
+     }
+   }
+ }
+ await p.setViewportSize({width:320,height:568})
+ for(const stage of [1,2,0]){
+   await tap('jump:'+stage)
+   assert.ok(await p.locator('.lane.selected[data-stage="'+stage+'"]').isVisible())
+   await check(p,engine+' RTL '+stage)
+ }
+ await tap('allCash')
+ await p.waitForSelector('.cash-directory')
+ assert.equal(await p.locator('.cash-directory .cash-number').count(),waiting.length)
+ await check(p,engine+' all unpaid')
+ await p.locator('.cash-directory .cash-number').last().click()
+ await p.waitForSelector('.cash-check')
+ assert.match(await p.innerText('.cash-check h3'),/31016/)
+ await check(p,engine+' cash check')
+ await tap('close')
+ await tap('mode')
+ await tap('focus:taco')
+ await p.waitForSelector('.lanes[data-mode=taco]')
+ await tap('moreKitchen')
+ await tap('quit')
+ await p.waitForSelector('.shift-mode')
+ await tap('ordersNow')
+ await p.waitForSelector('.lanes[data-mode=taco]')
+ assert.equal(await p.locator('.ticket-truck').count(),0)
+ console.log('PASS',engine,'one-tap Order Mode, saved truck, 17 screen sizes × 3 languages, 40k totals, all unpaid numbers and confirmation')
+})

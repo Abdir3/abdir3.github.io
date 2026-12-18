@@ -234,6 +234,16 @@ At 200 kr per basket, 200 or 300 payments a day cost 1,396 or 2,094 kr at the st
 1. Verify the merchant, sales units, settlement accounts and the [direct integration checklist](https://developer.vippsmobilepay.com/docs/APIs/epayment-api/checklist/). The existing counter label records a transaction taken elsewhere.
 2. Before commercial use, verify settlement, cancellations, refunds and per-provider fees against the actual agreement and POS.
 
+### Storefront and Order Mode on 18 December 2026
+
+The primary address is [cocofood.no](https://cocofood.no/). The www and HTTP addresses redirect there. Existing GitHub Pages QR codes still work. The branded site serves its film from media.cocofood.no. Both sites use the same isolated D queue. Both frontend origins are available for staff sign-in.
+
+Continue to payment validates the first name and phone in the current tab. Selecting Vipps, cash or card does not submit an order. Confirmation creates a single attempt. Cash numbers stay outside the kitchen queue until staff confirm the handover. The total, live position, outstanding order count and pickup code stay visible on mobile. Open the receipt or queue for details.
+
+Use [Order Mode](https://cocofood.no/#kitchen) directly or the yellow shortcut in management. A manager returns to the last truck or all trucks, while assigned staff receive only their own station. The top truck selector changes the station. Smaller screens use stage tabs, with a side rail on short landscape screens. The cash area opens a full list of unpaid numbers. Staff must verify the selected number and amount before confirming.
+
+Local checks include `node tests/order-mode.mjs` for layout, `node tests/auth.mjs` for access, `node tests/queue.mjs` for tracking and `npm run test:cocofood` for a clean build and isolated orders. Public checks with `node tests/hosted.mjs --cocofood` stop before submission. Do not send an external message or create an order for deployment verification.
+
 ### Vipps Merchant Test
 
 **18 December 2026.** For the current D storefront the merchant application is deferred. With `COCO_TEST_VIPPS_SIMULATION=on`, a guest can select Vipps and confirm locally. Both phone browsers and the kitchen use the same D receipt as other practice orders. The isolated handler checks the menu, totals, phone, consent and order token. It writes one simulated ticket and queues normal order messages when selected. There is no Vipps or Stripe transaction for this selection. The dashboard and kitchen label the simulation. A D number is never evidence of payment or a request to collect money or prepare food.

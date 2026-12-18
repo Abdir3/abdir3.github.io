@@ -26,7 +26,7 @@ function controlRoom(){
   <div class="shift-content">
    <header class="shift-title">
     <h2>${titles[section]}</h2>
-    <div>${button('voice',ic('mic',23),'shift-mic','aria-label="'+t('Snakk','Speak','دستور صوتی')+'"')+button('mode',ic('screen',20)+orderMode(),'shift-mode')}</div>
+    <div>${button('voice',ic('mic',23),'shift-mic','aria-label="'+t('Snakk','Speak','دستور صوتی')+'"')+button('ordersNow',ic('screen',20)+'<span>'+orderMode()+'</span>','shift-mode')}</div>
    </header>
    <div id="panel">${panel()}</div>
   </div>
@@ -239,7 +239,7 @@ function shiftSummary(){
    ${button('seeSales',`<span>${t('Salg i dag','Sales today','فروش امروز')}${ic('revenue',18)}</span>
     <strong class="${sales.length>12?'wide':''}"><bdi>${sales}</bdi></strong>
     <small>${ready?salesCount(sumSales(rows,'orders')):salesUnavailable()}${ic('down',14)}</small>`,'today-sales')}
-   ${button('mode',`<span>${service.siteTest?t('Testkø','Test queue','صف آزمایشی'):service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
+   ${button('ordersNow',`<span>${service.siteTest?t('Testkø','Test queue','صف آزمایشی'):service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
     <strong>${salesValid(count)?shiftNumber(count):'—'}</strong>
     <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(current.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
  </div>${window.pickupSummary?.()||''}${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`

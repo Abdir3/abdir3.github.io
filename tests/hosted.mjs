@@ -161,7 +161,7 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
    }
   }
   if(process.argv.includes('--demo')){
-   const choice=p.locator('.markettruck').filter({hasText:/Demomeny/}).first()
+   const choice=p.locator('.markettruck').filter({hasText:/Se meny/}).first()
    await choice.click()
    await p.locator('.buyline:enabled').first().click()
    await p.click('#buildmeal .paybtn')
@@ -169,7 +169,7 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
    assert.ok(p.url().endsWith('#checkout'))
    if(data.demoOrders){
      await p.waitForSelector('[data-do=confirmDemo]:enabled')
-     assert.match(await p.innerText('.demoinfo'),/Ingen betaling/i)
+     assert.match(await p.innerText('.collection-terms'),/0 kr/i)
    }else assert.match(await p.innerText('.closednote'),/Ingen bestilling er sendt/i)
    assert.equal(await p.locator('#guest, #stripeform, .checkoutbox input').count(),0)
    await snap('summary')

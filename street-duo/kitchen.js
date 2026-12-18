@@ -76,6 +76,19 @@ const cashTestNotice=()=>t('Testbestilling. Ikke ta imot penger.','Test order. D
 const cashStale=()=>t('Ikke lenger til betaling. Sjekk køen før du tar imot penger.','No longer awaiting payment. Check the queue before taking money.','دیگر در انتظار پرداخت نیست. پیش از دریافت پول، صف را بررسی کنید.')
 const cashOfflineText=()=>t('Vent på tilkobling før du tar imot penger.','Wait for a connection before taking money.','پیش از دریافت پول منتظر اتصال بمانید.')
 const cashBlocked=()=>!navigator.onLine||queueStatus==='offline'||!lastSynced||Date.now()-lastSynced>12000
+function cashButton(o){
+ const detail=`<bdi dir="ltr">${pickupCode(o)}</bdi><span>${mode==='both'?`<bdi>${esc(o.truckName)}</bdi>`:''}<bdi>${money(o.amount)}</bdi></span>`
+ return button('cashTicket:'+o.id,detail,'cash-number','aria-haspopup="dialog"')
+}
+function allCash(){
+ if(active!=='kitchen'||!role)return
+ const rows=cashWaiting.filter(selected)
+ if(!rows.length)return say(cashStale())
+ // Freeze positions during selection. cashDialog resolves the ID against
+ // the current queue before allowing staff to confirm an amount.
+ modal(`<h3>${cashLabel()} · ${rows.length}</h3><p>${t('Velg nummeret kunden viser.','Select the customer’s number.','شمارهٔ مشتری را انتخاب کنید.')}</p>
+   <div class="cash-directory">${rows.map(cashButton).join('')}</div>`,'sheetbody cash-directory-sheet')
+}
 function cashStrip(){
  const strip=$('.cashWaiting')
  if(!strip)return
@@ -83,8 +96,8 @@ function cashStrip(){
  if(!orders.length){strip.replaceChildren();return}
  let list=strip.querySelector('.cash-list')
  if(!list){
-   strip.innerHTML=`<div class="cash-heading"><strong>${cashLabel()} <b></b></strong>
-    <small>${t('Ikke betalt','Unpaid','پرداخت‌نشده')}</small></div><div class="cash-list"></div>`
+   strip.innerHTML=`<button type="button" class="cash-heading" data-do="allCash" aria-haspopup="dialog"><strong>${cashLabel()} <b></b></strong>
+    <small>${t('Vis alle','View all','مشاهدهٔ همه')} ${ic('next',15)}</small></button><div class="cash-list"></div>`
    list=strip.querySelector('.cash-list')
  }
  strip.querySelector('.cash-heading b').textContent=orders.length
@@ -93,8 +106,7 @@ function cashStrip(){
  const mounted=new Set([...list.children].map(el=>el.dataset.do))
  for(const o of orders){
    if(mounted.has('cashTicket:'+o.id))continue
-   const detail=`<bdi dir="ltr">${pickupCode(o)}</bdi><span>${mode==='both'?`<bdi>${esc(o.truckName)}</bdi>`:''}<bdi>${money(o.amount)}</bdi></span>`
-   list.insertAdjacentHTML('beforeend',button('cashTicket:'+o.id,detail,'cash-number','aria-haspopup="dialog"'))
+   list.insertAdjacentHTML('beforeend',cashButton(o))
  }
 }
 function cashDialog(id){
@@ -405,7 +417,10 @@ async function syncQueue(){
  connection();loaded=true;if(incoming)ding()
 }
 async function kitchen(){
- if(!role)return go('manage');
+ if(!role){
+   history.replaceState({staffNext:'kitchen'},'','#manage')
+   return route()
+ }
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
  loaded=false;lastSynced=0;activeLane=0;recentPickup=[];cashWaiting=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
@@ -1062,12 +1077,18 @@ function listen(){
 sheet.addEventListener('close',()=>{if(!sheet.open){stopSpeech();voicePending=[];voiceDraft=null}});
 async function kitchenAction(k,v,x,b){
  switch(k){
+ case 'allCash':return allCash();
  case 'cashTicket':return cashDialog(v);
  case 'confirmCash':return confirmCash(b);
  case 'jump':return selectStage(+v);
  case 'pageTicket':return turnLane(+v,+x);
  case 'moreKitchen':return kitchenTools();
  case 'pickupLog':return openPickupLog();
+ case 'ordersNow':{
+   if(active!=='manage'||!role)return
+   const saved=role==='kitchen'?service.truck:get('mode','both')
+   return enterMode(fleet().some(v=>v.id===saved)?saved:'both')
+ }
  case 'mode':return chooseMode();
  case 'focus':return enterMode(v);
  case 'full':if(sheet.open)close();focused=true;if(active==='kitchen')initAudio();toggleFull();return;

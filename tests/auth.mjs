@@ -11,7 +11,7 @@ const session={access_token:'fixture-access',refresh_token:'fixture-refresh',exp
 const kitchen={...initial,trucks:initial.trucks.filter(v=>v.id==='taco'),menu:initial.menu.filter(v=>v.truck==='taco')}
 const headers={'Access-Control-Allow-Origin':new URL(home).origin,'Access-Control-Allow-Headers':'authorization, apikey, content-type'}
 const browser=await chromium.launch({channel:'chrome',headless:true})
-async function check(outcome){
+async function check(outcome,direct=false){
  const context=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'})
  const page=await context.newPage()
  page.setDefaultTimeout(5000)
@@ -61,7 +61,7 @@ async function check(outcome){
  })
  try{
   const entry=outcome==='owner'?'index.html':outcome==='kitchen'?'?source=staff':''
-  await page.goto(home+entry+'#manage')
+  await page.goto(home+entry+(direct?'#kitchen':'#manage'))
   await page.click('[data-do=google]')
   await page.waitForURL(supabase+'/auth/v1/authorize?*')
   const params=new URL(page.url()).searchParams
@@ -70,8 +70,9 @@ async function check(outcome){
   assert.equal(params.get('code_challenge_method')?.toLowerCase(),'s256')
   const prefix=outcome==='denied-hash'?'#':'?'
   await page.goto(home+(denied?prefix+'error=access_denied&error_description=Cancelled':'?code=offline-code'))
-  await page.waitForSelector(invited?(outcome==='kitchen'?'.lanes':'.workspace'):'[data-do=google]')
-  assert.equal(page.url(),home+(outcome==='kitchen'?'#kitchen':'#manage'))
+  const onBoard=invited&&(direct||outcome==='kitchen')
+  await page.waitForSelector(invited?(onBoard?'.lanes':'.workspace'):'[data-do=google]')
+  assert.equal(page.url(),home+(onBoard?'#kitchen':'#manage'))
   assert.equal(exchanges.length,denied?0:1)
   if(!denied){
    const [{grant,key,body}]=exchanges
@@ -83,7 +84,7 @@ async function check(outcome){
    assert(calls.some(c=>c.action==='catalog'&&c.auth==='Bearer '+session.access_token))
   }
   if(outcome==='owner'){
-   assert(calls.some(c=>c.action==='desk'))
+   assert(calls.some(c=>c.action===(direct?'queue':'desk')))
    const before=calls.length
    await page.goto(home+'#display')
    await page.waitForSelector('.pickup')
@@ -132,9 +133,10 @@ async function check(outcome){
    assert.equal(exchanges.length,denied?0:1)
   }
   assert.deepEqual(errors,[])
-  console.log('PASS offline staff sign-in · '+outcome)
+  console.log('PASS offline staff sign-in · '+outcome+(direct?' via kitchen':''))
  }finally{await context.close()}
 }
 try{
  for(const outcome of ['owner','uninvited','denied','denied-hash','kitchen'])await check(outcome)
+ for(const outcome of ['owner','uninvited','kitchen'])await check(outcome,true)
 }finally{await browser.close()}

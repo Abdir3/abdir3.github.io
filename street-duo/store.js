@@ -14,7 +14,7 @@ function nav(){
    ${iconBtn('nav','bars',menuWord(),'mobilemenu')}</div></div>`
 }
 function navigation(){
- modal(`<div class="linklist">${cocoMark()}${navLinks()}<a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a><a href="#manage">${management()}</a></div>`,'sheetbody')
+ modal(`<div class="linklist">${cocoMark()}${navLinks()}<a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a><a href="#manage">${management()}</a><a href="#kitchen">${ic('screen',20)} ${orderMode()}</a></div>`,'sheetbody')
 }
 const footerLinks=()=>`<div class="footline"><a href="#home">COCO</a><a href="#book">${bookLabel()}</a><a href="personvern.html">${t('Personvern','Privacy','حریم خصوصی')}</a><a href="#manage">${management()}</a></div>`
 function resumeLink(){
@@ -1251,7 +1251,7 @@ async function checkDemoOrder(){
   if(e.message==='missing'){
     // The original request might still be in flight. An explicit retry
     // reuses exactly the same selection, revision and idempotency token.
-    box.innerHTML=`<p role="status">${t('Vi finner ikke demoordren ennå. Du kan prøve igjen uten å få to ordrer.','We haven’t found this demo order yet. You can retry without creating a duplicate.','سفارش نمایشی هنوز پیدا نشده است. می‌توانید بدون ثبت سفارش تکراری دوباره تلاش کنید.')}</p>
+    box.innerHTML=`<p role="status">${t('Vi finner ikke bestillingen ennå. Du kan prøve igjen uten å få to ordrer.','We haven’t found this order yet. You can retry without creating a duplicate.','سفارش هنوز پیدا نشده است. می‌توانید بدون ثبت سفارش تکراری دوباره تلاش کنید.')}</p>
     ${button('confirmDemo',t('Prøv igjen','Try again','تلاش دوباره'),'paybtn wide')}`
   }else if(e.message==='closed'){
     setPending(null);return route()
