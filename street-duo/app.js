@@ -394,7 +394,7 @@ function updateModel(){
 const stepper=(a,n,b)=>`<div class="flex stepper">${iconBtn(a,'minus',t('Færre','Less','کمتر'))}<strong>${n}</strong>${iconBtn(b,'plus',t('Flere','More','بیشتر'))}</div>`;
 const paused=()=>t('Bestilling er midlertidig stengt','Orders temporarily paused','سفارش موقتاً متوقف است');
 const statusName=s=>[t('Ny','New','جدید'),t('Tilberedes','Preparing','در حال آماده‌سازی'),t('Klar','Ready','آماده'),t('Hentet','Collected','تحویل شده'),t('Kansellert','Cancelled','لغو شد')][s];
-const lines=(o,prices=false)=>o.items.map(i=>`<div class="row"><span><b>${i.qty}×</b> ${esc(nameOf(i))}
+const lines=(o,prices=false)=>o.items.map(i=>`<div class="row"><span><span class="line-dish"><bdi dir="ltr"><b>${i.qty}×</b></bdi> <bdi>${esc(nameOf(i))}</bdi></span>
  ${i.omit?.length?`<small class="omission">${t('Uten','No','بدون')} ${esc(i.omit.map(optionName).join(', '))}</small>`:''}
  ${i.extras?.map(x=>`<small>+ ${esc(optionName(x.name))}</small>`).join('')||''}
  ${i.note?`<small class="omission">${esc(i.note)}</small>`:''}</span>${prices?money(i.price*i.qty):''}</div>`).join('')

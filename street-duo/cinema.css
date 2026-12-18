@@ -6,7 +6,7 @@
 .storefront{background:#fffbf1;color:var(--ink);min-height:100svh}
 .storefront #app{overflow:clip;min-height:100svh}
 .storefront a:active,.storefront button:active{opacity:.76}
-.topline,.toptools,.bagbtn,.mobilemenu,.maincta,.footline,.subrow,.bagbar,.option,.paybtn,.addmore,.optionrow,.backlink,.choicecopy,.listhead,.progresslink{display:flex;align-items:center}
+.topline,.toptools,.bagbtn,.mobilemenu,.maincta,.footline,.subrow,.bagbar,.option,.paybtn,.addmore,.optionrow,.backlink,.choicecopy,.progresslink{display:flex;align-items:center}
 .topline{width:100%;height:clamp(78px,11.5svh,115px);padding-inline:5.4vw;justify-content:space-between;position:relative;z-index:3;gap:20px}
 .topline .mark,.linklist .mark{color:inherit;display:flex}
 .topline .mark svg{width:clamp(100px,8.7vw,154px);margin-top:-6px}
@@ -76,43 +76,106 @@
 .scenephoto .truck-mini.own-truck{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;filter:none;transform:none}
 .truckcover .truck-mini.own-truck{border-radius:15px;aspect-ratio:1/1;object-fit:cover;filter:none;transform:none}
 .menu-intro,.pickup-note{font-size:16px;line-height:1.45;max-width:60ch;overflow-wrap:anywhere}
-.categories{display:flex;align-items:center;overflow-x:auto;overscroll-behavior-inline:contain;gap:9px;margin:0 0 18px;scrollbar-width:thin}
-.category{padding:11px 17px;border-radius:26px;border:1px solid #d8d4cc;background:#fff;min-height:46px;white-space:nowrap;font-size:15px;font-weight:760}
+.categories{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.category{padding:10px 15px;border-radius:26px;border:1px solid #d8d4cc;background:#fff;min-height:44px;max-width:100%;overflow-wrap:anywhere;font-size:15px;font-weight:760}
 .category[aria-pressed=true]{background:#1c1b15;color:#fff;border-color:#1c1b15}
 .buyline[hidden]{display:none}
 .footline{flex-wrap:wrap;gap:16px;justify-content:center;font-weight:750;font-size:14px;padding:32px 0 110px}
 .orderwrap{width:min(90%,1120px);margin:30px auto 60px}
 .orderwrap h1,.checkoutbox h1{font:400 clamp(2.9rem,5.6vw,6rem)/1.12 var(--display);letter-spacing:-.02em;margin:0 0 22px;text-transform:uppercase;overflow-wrap:anywhere}
-.trucksgrid,.foodgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
-.markettruck{background:white;border-radius:24px;overflow:hidden;box-shadow:0 4px 18px #3518000b;border:1px solid #1917151c;transition:transform .2s}
-.markettruck:hover,.buyline:enabled:hover{transform:translateY(-3px);border-color:var(--ink)}
-.scenephoto{background:var(--paint);display:grid;place-items:center;aspect-ratio:3.15;overflow:hidden}
-.scenephoto img{width:100%;height:100%;min-height:0;object-fit:cover;object-position:50% 67%}
-.gyros .scenephoto{background:#07304a}
-.gyros img{object-fit:contain}
-.scenephoto .truck-mini{width:clamp(115px,18%,165px)}
-.choicecopy,.listhead,.truckcover{justify-content:space-between;gap:12px}
-.choicecopy{padding:20px 24px}
-.choicecopy h2,.listhead h2,.tickethead h2{font:900 clamp(22px,2.15vw,38px)/1.18 'DM Sans',sans-serif;letter-spacing:-.04em}
-.choicecopy small{display:block;margin-top:4px;font-size:15px;font-weight:650}
+.tickethead h2{font:900 clamp(22px,2.15vw,38px)/1.18 'DM Sans',sans-serif;letter-spacing:-.04em}
 .available{color:#006849}
 .backlink,.addmore,.modify{width:max-content;gap:6px;display:inline-flex;align-items:center;font-weight:750;padding:12px 0}
-.truckcover{background:color-mix(in srgb,var(--paint) 68%,#fff1af);border-radius:26px;display:flex;align-items:center;padding:32px 6%}
-.truckcover h1{margin-bottom:10px}
-.truckcover .truck-mini{width:22%;max-width:230px;transform:rotate(5deg)}
-.subrow{gap:8px;font-weight:750;flex-wrap:wrap}
-.truckcover>div:first-child{min-width:0}
+
+/* The same van artwork anchors the market and each menu. */
+.orderwrap:is(.chooser,.food-menu){--gap:clamp(10px,1.32vw,20px);width:min(92%,1320px);margin:clamp(10px,2.35vw,34px) auto 30px}
+.chooser h1{font-size:clamp(36px,5vw,76px);margin-bottom:clamp(18px,2vw,30px)}
+.chooser .menu-intro{margin-bottom:18px}
+.trucksgrid,.foodgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.markettruck,.truckcover{--wrap:color-mix(in srgb,var(--paint) 70%,#fff4d5);isolation:isolate;position:relative;background:var(--wrap);border-radius:clamp(18px,2vw,28px);overflow:hidden;overflow-wrap:anywhere}
+:is(.markettruck,.truckcover).taco{--wrap:#ffdb39}
+:is(.markettruck,.truckcover).crepe{--wrap:#ffa9cc}
+:is(.markettruck,.truckcover).gyros{--wrap:#80dfef}
+:is(.markettruck,.truckcover).thai{--wrap:#ffac78}
+.markettruck{display:grid;grid-template-rows:auto 1fr auto;min-width:0;container-type:inline-size;transition:transform .2s}
+.markettruck:only-child{grid-column:1/-1;width:min(100%,420px)}
+.markettruck h2{width:100%;margin:0;padding:clamp(14px,7cqi,26px) 6% 0;font:400 clamp(21px,14.9cqi,52px)/1.14 Anton,Impact,sans-serif;letter-spacing:-.02em;text-transform:uppercase;text-align:start;transform:none}
+.scenephoto{display:grid;place-items:center;align-self:center;position:relative;isolation:isolate;aspect-ratio:2.27;width:100%;margin:2cqi 0 3cqi;min-width:0}
+.scenephoto:before,.truckcover:before{content:"";position:absolute;z-index:-1;inset:0 4%;transform:rotate(-9deg);background:radial-gradient(ellipse, #ffffff65 0 51%,#ffffff20 51.5% 61%,#fffb 61.5% 62%,transparent 62.5%)}
+.scenephoto .truck-mini{width:85%;position:absolute;transition:transform .28s ease}
+.scenephoto .truck-mini.own-truck{width:88%;margin:auto;border-radius:12px}
+.choicecopy{padding:clamp(9px,5cqi,17px) clamp(10px,6cqi,24px);gap:5px;justify-content:space-between;border-top:1px solid #20181324}
+.choicecopy>div{min-width:0}
+.choicecopy strong{font-size:clamp(14px,6.3cqi,21px);font-weight:850;line-height:1.2;letter-spacing:-.02em}
+.choicecopy small{display:flex;gap:3px;margin-top:5px;font-size:14px;line-height:1.25;font-weight:650}
+.choicecopy>svg{width:clamp(30px,15cqi,44px);height:auto;aspect-ratio:1;padding:clamp(5px,3cqi,10px);border-radius:50%;background:#171713;color:white}
+.markettruck:not(.browsable) .choicecopy strong{font-size:clamp(13px,5.75cqi,18px);font-weight:650}
+.markettruck:not(.browsable) .choicecopy>svg{background:#ffffff6e;color:var(--ink)}
+.food-menu .backlink{margin-bottom:6px;font-size:15px;min-height:44px}
+.truckcover{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:clamp(12px,1.4vw,22px) 4%;margin-bottom:clamp(14px,2vw,28px)}
+.truckcover:before{width:clamp(165px,36%,430px);inset:auto;inset-inline-end:0;transform:none;height:150%;background:radial-gradient(ellipse,#fff9 0 46%,#fff5 46.5% 56%,#fff9 56.5% 57%,transparent 57.5%)}
+.truckcover>div{min-width:0}
+.food-menu .truckcover h1{font-size:clamp(29px,5vw,68px);margin:0 0 6px}
+.truckcover .truck-mini{flex:none;width:clamp(96px,30%,220px)}
+.subrow{gap:6px 16px;font-size:clamp(14px,1.2vw,18px);font-weight:720;flex-wrap:wrap}
 .subrow span{display:flex;gap:6px;align-items:flex-start;line-height:1.32;overflow-wrap:anywhere}
 .subrow span svg{flex:none;margin-top:.07em}
-.listhead{margin:34px 0 14px}
-.listhead b{font-size:14px;color:#615e55}
-.buyline{padding:13px;text-align:start;border-radius:21px;display:flex;gap:18px;align-items:center;border:1px solid #19171521;background:#fff;transition:transform .16s}
-.buyline .dish{width:29%;border-radius:16px;border:0;flex-shrink:0;align-self:center}
-.itemdetails{flex:1;display:grid;gap:5px}
-.itemdetails b{font-size:clamp(19px,1.55vw,25px);font-weight:850;letter-spacing:-.035em}
-.itemdetails>span{font-size:.9rem;line-height:1.35;color:#5b584d}
-.itemdetails strong{margin-top:6px;font-weight:850}
-.plus{display:grid;place-items:center;width:39px;height:39px;border-radius:50%;background:var(--gold);flex-shrink:0;align-self:flex-end}
+.foodgrid{grid-template-columns:repeat(auto-fill,minmax(min(100%,345px),1fr))}
+.buyline{min-width:0;display:grid;grid-template-columns:clamp(88px,31%,175px) minmax(0,1fr);align-items:stretch;gap:clamp(12px,1.25vw,20px);padding:0;text-align:start;border-radius:20px;box-shadow:inset 0 0 0 1px #19171529;background:white;position:relative;transition:box-shadow .18s,transform .18s;overflow-wrap:anywhere}
+.buyline .dish{width:100%;height:100%;min-height:104px;aspect-ratio:auto;border-radius:20px;border:0;align-self:center}
+.buyline .dish.artplate:before{width:min(95cqw,96cqh)}
+.itemdetails{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:5px;padding:14px 0;min-width:0;padding-inline-end:13px}
+.itemdetails b{font-size:clamp(19px,1.45vw,24px);line-height:1.12;font-weight:850;letter-spacing:-.03em}
+.itemdetails>span{font-size:clamp(14px,1.04vw,17px);line-height:1.32;color:#59584e}
+.itemdetails strong{padding-top:5px;padding-inline-end:43px;margin-top:auto;font-size:17px;line-height:1.35;font-weight:850}
+.plus{display:grid;place-items:center;width:35px;height:35px;border-radius:50%;background:var(--gold);position:absolute;inset-inline-end:11px;bottom:9px}
+.buyline:disabled .plus{background:#e5e3de}
+[dir=rtl] .markettruck h2:dir(ltr),[dir=rtl] .truckcover h1 bdi:dir(ltr){font-family:Anton,Impact,sans-serif;letter-spacing:-.02em}
+@media(min-width:700px){
+ .trucksgrid{grid-template-columns:repeat(auto-fit,minmax(21%,1fr))}
+ .trucksgrid:has(>:nth-child(5)){grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(min-width:900px){
+ .trucksgrid:has(>:nth-child(5)) .markettruck{grid-template-columns:46% minmax(0,1fr);grid-template-rows:1fr 1fr}
+ .trucksgrid:has(>:nth-child(5)) h2{grid-column:2;align-self:end;text-align:start;font-size:clamp(22px,7.9cqi,38px);padding:15px 5px}
+ .trucksgrid:has(>:nth-child(5)) .scenephoto{grid-column:1;grid-row:1/3}
+ .trucksgrid:has(>:nth-child(5)) .choicecopy{grid-column:2;padding:8px 12px 12px 6px}
+ .trucksgrid:has(>:nth-child(5)) .choicecopy strong{font-size:16px}
+ .trucksgrid:has(>:nth-child(5)) .choicecopy>svg{width:32px;padding:6px}
+}
+@media(min-width:480px) and (max-height:500px){
+ .storefront:is([data-view=market],[data-view^="menu-"]) .topline{height:56px}
+ .storefront .orderwrap:is(.chooser,.food-menu){margin-top:4px}
+ .orderwrap.chooser h1{font-size:32px;margin-bottom:12px}
+ .food-menu .truckcover{padding-block:9px;margin-bottom:12px}
+ .food-menu .truckcover .truck-mini{width:105px}
+ .food-menu .truckcover h1{font-size:31px}
+ .storefront .food-menu .backlink{margin:0;padding-block:6px}
+ .foodgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .choicecopy{padding-block:8px}
+}
+@media(min-width:480px) and (max-width:699px) and (max-height:500px){
+ .markettruck{grid-template-columns:45% minmax(0,1fr);grid-template-rows:auto 1fr}
+ .markettruck h2{grid-column:2;font-size:8.8cqi;padding:12px 3px 7px}
+ .markettruck .scenephoto{grid-area:1/1/3/2}
+ .markettruck .choicecopy{grid-column:2;padding:6px 8px;font-size:13px;gap:4px}
+ .markettruck .choicecopy strong{font-size:13px}
+ .markettruck .choicecopy>svg{width:28px;padding:5px}
+}
+@media(max-width:460px){
+ .food-menu .truckcover{margin-bottom:12px;padding-inline:14px}
+ .food-menu .backlink{padding-block:4px;margin:0}
+ .orderwrap.food-menu{margin-top:0}
+ .itemdetails{padding-block:11px}
+ .plus{width:31px;height:31px;bottom:8px;inset-inline-end:9px}
+ .itemdetails strong{font-size:16px;padding-inline-end:31px}
+ .markettruck h2{font-size:clamp(20px,14.6cqi,29px)}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference){
+ .markettruck:hover,.buyline:enabled:hover{transform:translateY(-3px)}
+ .markettruck:hover .realvan{transform:translateX(-3px) scale(1.05)}
+ .buyline:enabled:hover{box-shadow:inset 0 0 0 2px var(--ink)}
+}
 .bagbar,.progresslink{position:fixed;bottom:calc(env(safe-area-inset-bottom) + 20px);inset-inline:0;margin:auto;z-index:5;justify-content:center;padding:15px 24px;background:var(--ink);color:white;border-radius:50px;box-shadow:0 7px 26px #33280035;gap:14px;width:min(90%,460px);font-weight:750}
 .bagbar b{display:grid;place-items:center;color:var(--ink);background:var(--gold);width:30px;height:30px;border-radius:50%}
 .bagbar b,.bagbar strong{flex:none}
@@ -171,21 +234,14 @@ label.option b{margin-inline-start:auto}
 @media(max-width:950px){
  .topline nav{display:none}.mobilemenu{display:flex;padding:6px}.mobilemenu svg{width:27px;height:27px}
  .orderwrap{margin-top:15px}
- .buyline{gap:10px;padding:11px}.itemdetails>span{font-size:13px}.plus{width:32px;height:32px}
+
 }
 @media(max-width:740px),(max-aspect-ratio:4/5){
  .topline{height:clamp(68px,9.4svh,96px);padding-inline:5.2vw;gap:8px}
  .topline .mark svg{width:90px}.toptools{gap:14px}.toptools .language{font-size:14px;gap:4px}
  .toptools .language svg:first-child{width:17px}.bagbtn{height:39px;padding:0 13px;font-size:14px;gap:7px}.bagbtn svg{width:18px}
- .markettruck{border-radius:18px}.trucksgrid,.foodgrid{grid-template-columns:minmax(0,1fr);gap:13px}
- .markettruck{display:flex;min-height:106px}.scenephoto{aspect-ratio:auto;width:34%;position:relative;flex-shrink:0}
- .scenephoto img{position:absolute;inset:0}.gyros img{object-fit:cover;object-position:78% 50%}
- .scenephoto .truck-mini{width:90%}
- .choicecopy{padding:14px;flex:1;gap:5px}.choicecopy h2{font-size:22px}.choicecopy small{font-size:13px}
- .choicecopy>svg{width:19px}.orderwrap h1{font-size:clamp(36px,10.6vw,60px);margin-bottom:14px}
- .truckcover{padding:21px 18px;border-radius:18px;gap:0}.truckcover .truck-mini{width:28%}
- .truckcover h1{font-size:clamp(30px,8.2vw,46px);margin-bottom:6px}.subrow{font-size:14px;gap:5px}
- .listhead{margin-top:24px}.orderwrap{width:92%}.buyline{gap:12px}
+ .orderwrap h1{font-size:clamp(36px,10.6vw,60px);margin-bottom:14px}
+ .orderwrap{width:92%}
  .storefront dialog{width:100vw;max-width:100%;border-radius:24px 24px 0 0;border:0;margin:auto 0 0;max-height:94dvh}
  .orderpaper{padding:14px}.ordersteps{font-size:12px}
  .progresslink{inset-inline-end:16px;bottom:12px;font-size:14px}
@@ -195,17 +251,7 @@ label.option b{margin-inline-start:auto}
 .truck-mini.realvan{aspect-ratio:1.5;background-image:url(assets/vans.webp);background-size:200% 200%;background-repeat:no-repeat;transform:none;filter:drop-shadow(0 5px 2px #18171325)}
 .van0{background-position:0 0}.van1{background-position:100% 0}.van2{background-position:0 100%}.van3{background-position:100% 100%}
 
-.scenephoto .realvan{width:min(49%,276px);transition:transform .28s ease}
-.scenephoto{background:radial-gradient(ellipse at 50% 78%,#c055003d 0,transparent 36%),#ffdb39}
-.gyros .scenephoto{background:radial-gradient(ellipse at 50% 76%,#00627447,transparent 35%),#85dfef}
-.crepe .scenephoto{background:radial-gradient(ellipse at 50% 76%,#bb427d42,transparent 35%),#ffaccd}
-.thai .scenephoto{background:radial-gradient(ellipse at 50% 76%,#b01c1e38,transparent 35%),#ffae7e}
-.markettruck:hover .realvan{transform:translateX(-5px) scale(1.07)}
-.priority,.tally{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
-.priority{margin-top:9px;font-size:.98rem}
-.priority strong{border-radius:6px;background:#ffda39;color:#161511;padding:4px 9px;letter-spacing:.02em;font-weight:1000}
-.ticket.urgent{box-shadow:inset 0 0 0 4px #d42b1a}
-.ticket.urgent .priority strong{background:#cd281b;color:white}
+.tally{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
 .team,.tally{padding:14px 0}
 .team{margin-bottom:25px}
 .totals,.walkgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:14px 0 28px}
@@ -215,13 +261,18 @@ label.option b{margin-inline-start:auto}
 .walkgrid{gap:6px}
 .walkgrid button{white-space:normal;min-height:56px}
 @media(max-width:740px),(max-aspect-ratio:4/5){
- .scenephoto .realvan{width:98%}
- .truckcover .realvan{width:35%}
  .totals{grid-template-columns:1fr;gap:10px}
- .kitchen .ktools{gap:4px}
- .kitchen .ktools .kbutton{width:39px;height:41px}
- .kitchen .ktools .audio-toggle{display:none}
- .kitchen .kbar{flex-wrap:wrap}
+}
+@media(max-width:360px) and (max-height:640px){
+ .storefront[data-view^="menu-"] .topline{height:56px}
+ .food-menu .truckcover{padding:8px 12px}
+ .food-menu .truckcover h1{font-size:26px;margin-bottom:4px}
+ .food-menu .truckcover .truck-mini{width:82px}
+ .food-menu .buyline{grid-template-columns:80px minmax(0,1fr);gap:10px}
+ .food-menu .buyline .dish{min-height:96px}
+ .food-menu .itemdetails{padding:9px 0;gap:4px;padding-inline-end:10px}
+ .food-menu .itemdetails strong{padding-top:2px}
+ .food-menu .itemdetails>span{font-size:13px}
 }
 
 

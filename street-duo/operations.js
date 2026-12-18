@@ -139,7 +139,7 @@ function walkup(id){
    const w=walk
    try{
      const ticket=await rpc('counter',{truck:w.id,token:w.token,channel:d.method,items:w.items,rev:w.rev,name:d.name,...phoneData(f),lang,cents:amount*100})
-     walk=null;close();say(pickupCode(ticket)+' ✓');selectStage(0);await syncQueue()
+     walk=null;close();say(pickupCode(ticket)+' ✓');if(activeLane!==allStages)selectStage(0);await syncQueue()
    }catch(e){throw problem(paymentError(e))}
  })
 }

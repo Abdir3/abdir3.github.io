@@ -129,13 +129,21 @@ try{
  await board.goto(url+'#display')
  await board.waitForSelector('.pickup')
  assert(!/Nora/.test(await board.innerText('.pickup')))
- await tap(staff,'move:1:0')
- await tap(staff,'move:1:1')
+ // In All, the next control can occupy exactly the same spot. Allow the
+ // accidental double-tap window to close before each deliberate new stage.
+ const advance=async stage=>{
+   const id='move:1:'+stage
+   await staff.waitForSelector('[data-do="'+id+'"]')
+   await staff.waitForFunction(()=>!orderTap||orderTap.frame!=null&&performance.now()-orderTap.frame>550)
+   await tap(staff,id)
+ }
+ await advance(0)
+ await advance(1)
  await board.waitForSelector('.pickup[data-ready="1"]')
  await tap(staff,'undo')
  await staff.waitForSelector('[data-do="move:1:1"]')
- await tap(staff,'move:1:1')
- await tap(staff,'move:1:2')
+ await advance(1)
+ await advance(2)
  await staff.waitForSelector('.ticket',{state:'hidden'})
  await staff.goto(url+'#manage')
  await staff.waitForSelector('.workspace')

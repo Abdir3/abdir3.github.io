@@ -117,6 +117,8 @@ for(const engine of [chromium,webkit]){
    assert.doesNotMatch(await p.innerText('.tickethead'),/TEST/)
    assert.equal(new URL(p.url()).hash,'#order')
    assert.ok(!p.url().includes(reference))
+   await p.click('.ticket-details summary')
+   await p.waitForSelector('.ticket-details[open]')
    for(const line of ['+ Guacamole','Uten løk']){
      const mod=p.locator('.orderpaper small').filter({hasText:line})
      assert.ok(await mod.first().isVisible(),line+' must be visible on the receipt')

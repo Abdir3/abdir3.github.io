@@ -9,7 +9,7 @@ const sizes=[[320,568],[360,640],[393,740],[430,932],[568,320],[640,360],
 const check=async(p,label)=>{
  const issues=await p.evaluate(()=>{
    const selectors=['html','body','#app','.shift-title','.shift-nav','.kbar','.ktools','.kjump',
-     '.lanes','.lane','.lane-pages','.stack','.ticket','.ticket-top','.ticketlines','.priority',
+     '.lanes','.lane','.lane-pages','.stack','.ticket','.ticket-top','.ticket-copy','.ticket-actions','.ticketlines','.priority',
      '.nextstage','.cashWaiting','.cash-list','.cash-number','#order-undo','dialog[open]']
    const failures=[]
    for(const el of document.querySelectorAll(selectors.join(','))){
@@ -18,8 +18,10 @@ const check=async(p,label)=>{
        failures.push([el.className||el.tagName,el.clientWidth,el.scrollWidth,x])
      }
    }
-   for(const el of document.querySelectorAll('.cash-number>bdi,.ticket-top .num')){
-     if(el.offsetHeight>1.4*parseFloat(getComputedStyle(el).fontSize))failures.push(['wrapped ID',el.textContent])
+   for(const el of document.querySelectorAll('.cash-number>bdi,.ticket-top .num,.kjump b')){
+     const style=getComputedStyle(el)
+     const h=el.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
+     if(h>1.4*parseFloat(style.fontSize)||el.scrollWidth>el.clientWidth+1)failures.push(['wrapped ID',el.textContent])
    }
    return failures.slice(0,4)
  })
@@ -35,9 +37,11 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
  }))
  const waiting=Array.from({length:17},(_,i)=>({...tickets[i%9],id:randomUUID(),channel:'cash',
    pickup:31000+i,amount:1254,expiresAt:new Date(Date.now()+600000).toISOString()}))
+ let rush=true
  await p.route(local+'api',async r=>{
    const {action}=r.request().postDataJSON()
    if(action!=='queue')return r.fallback()
+   if(!rush)return r.fulfill({json:{tickets,cashWaiting:[],pickupMessages:[]}})
    return r.fulfill({json:{tickets,cashWaiting:waiting,pickupMessages:[],
      lanes:[0,1,2].map(()=>({count:40000,page:0,size:48,newest:30008}))}})
  })
@@ -64,10 +68,15 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
      await p.evaluate(()=>document.fonts.ready)
      const label=engine+' '+lang+' '+width+'x'+height
      await check(p,label)
-     const tabbed=width<880
-     assert.equal(await p.locator('.lane:visible').count(),tabbed?1:3,label)
-     assert.equal(await p.locator('.kjump button:visible').count(),tabbed?3:0,label)
-     assert.ok(await p.locator('.stack:visible').first().evaluate(el=>el.clientHeight>=100),label+' no ticket space')
+     assert.equal(await p.locator('.ticket:visible').count(),tickets.length,label)
+     assert.equal(await p.locator('.kjump button:visible').count(),4,label)
+     assert.equal(await p.locator('.kjump button[aria-pressed=true] b').innerText(),'120000',label)
+     assert.ok(await p.locator('.lanes').evaluate(el=>el.clientHeight>=100),label+' no ticket space')
+     assert.ok(await p.locator('.ticket').first().evaluate(el=>{
+       const stub=el.querySelector('.ticket-top').getBoundingClientRect()
+       const food=el.querySelector('.ticketlines').getBoundingClientRect()
+       return document.dir==='rtl'?stub.left>=food.right:stub.right<=food.left
+     }),label+' horizontal ticket')
      if((lang==='nb'&&[360,768,880,1024].includes(width))||(lang==='fa'&&[320,740,820].includes(width))){
        await snap('board-'+lang+'-'+width)
      }
@@ -76,9 +85,12 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
  await p.setViewportSize({width:320,height:568})
  for(const stage of [1,2,0]){
    await tap('jump:'+stage)
-   assert.ok(await p.locator('.lane.selected[data-stage="'+stage+'"]').isVisible())
+   assert.equal(await p.locator('.lane.selected[data-stage="'+stage+'"] .ticket:visible').count(),3)
+   assert.equal(await p.locator('.ticket:visible').count(),3)
    await check(p,engine+' RTL '+stage)
  }
+ await tap('jump:-1')
+ assert.equal(await p.locator('.ticket:visible').count(),tickets.length)
  await tap('allCash')
  await p.waitForSelector('.cash-directory')
  assert.equal(await p.locator('.cash-directory .cash-number').count(),waiting.length)
@@ -97,5 +109,32 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
  await tap('ordersNow')
  await p.waitForSelector('.lanes[data-mode=taco]')
  assert.equal(await p.locator('.ticket-truck').count(),0)
+ // A new order must not stretch or move the button under an operator's hand.
+ rush=false
+ tickets.splice(0,tickets.length,{...tickets[3],name:'Nora',num:42,pickup:42})
+ await p.setViewportSize({width:1024,height:768})
+ await p.evaluate(()=>syncQueue())
+ const first=p.locator('[data-do="move:42:0"]')
+ await first.waitFor()
+ const rect=await first.boundingBox()
+ const point=[rect.x+rect.width/2,rect.y+rect.height/2]
+ await p.mouse.move(...point)
+ await p.mouse.down()
+ tickets.push({...tickets[0],num:43,pickup:43,created:new Date().toISOString()})
+ await p.evaluate(()=>syncQueue())
+ assert.equal(await p.locator('.ticket').count(),1)
+ await p.mouse.move(0,0)
+ await p.mouse.up()
+ await p.waitForSelector('[data-do="move:43:0"]')
+ assert.deepEqual(await first.boundingBox(),rect)
+ const cards=await p.locator('.ticket').evaluateAll(els=>els.map(t=>t.getBoundingClientRect().top))
+ assert.equal(cards[0],cards[1],engine+' side-by-side orders on a tablet')
+ await tap('jump:2')
+ assert.equal(await p.locator('.vacant:visible').count(),1)
+ await tap('jump:-1')
+ tickets.length=0
+ await p.evaluate(()=>syncQueue())
+ assert.equal(await p.locator('.vacant:visible').count(),1)
+ assert.equal(await p.locator('.kjump [data-count="-1"]').innerText(),'0')
  console.log('PASS',engine,'one-tap Order Mode, saved truck, 17 screen sizes × 3 languages, 40k totals, all unpaid numbers and confirmation')
 })

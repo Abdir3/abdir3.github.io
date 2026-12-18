@@ -172,13 +172,14 @@ function condition(id){
  return t('Åpent','Open','باز')+' · '+(v.eta||config.eta)+' '+t('min','min','دقیقه')
 }
 function market(){
- const order=fleet(true).sort((a,b)=>Number(readyToSell(b.id))-Number(readyToSell(a.id)))
+ const order=fleet(true).sort((a,b)=>Number(readyToSell(b.id))-Number(readyToSell(a.id))||Number(canBrowse(b.id))-Number(canBrowse(a.id)))
  return `<div class="orderwrap chooser"><h1>${chooseTruckLabel()}</h1>
  ${copyFor('intro')?'<p class="menu-intro">'+esc(copyFor('intro'))+'</p>':''}
- <div class="trucksgrid">${order.map(v=>`<a class="markettruck ${v.id}" href="#menu-${v.id}" style="--paint:${currentPaint(v.id)}">
+ <div class="trucksgrid">${order.map(v=>`<a class="markettruck ${v.id}${canBrowse(v.id)?' browsable':''}" href="#menu-${v.id}" style="--paint:${currentPaint(v.id)}">
+ <h2 dir="auto">${esc(v.name)}</h2>
  <div class="scenephoto">${miniature(v.id)}</div>
- <div class="choicecopy"><div><h2>${esc(v.name)}</h2><small class="${readyToSell(v.id)?'available':''}">${condition(v.id)}</small>
- ${v.location?`<small>${ic('pin',15)} ${esc(v.location)}</small>`:''}</div>${ic('next',24)}</div></a>`).join('')}</div></div>`
+ <div class="choicecopy"><div><strong>${condition(v.id)}</strong>
+ ${v.location?`<small>${ic('pin',15)} ${esc(v.location)}</small>`:''}</div>${ic('arrow',20)}</div></a>`).join('')}</div></div>`
 }
 function categoriesFor(list){
  const categories=[...new Set(list.map(d=>d.category).filter(Boolean))]
@@ -191,14 +192,13 @@ function itemsView(id){
  truck=id
  if(!canBrowse(id))return `<div class="orderwrap closed-truck"><p>${esc(v.name)}</p><h1>${condition(id)}</h1>
    ${v.location?`<p>${ic('pin',16)} ${esc(v.location)}</p>`:''}<a class="maincta" href="#market">${allTrucksLabel()} ${ic('arrow')}</a></div>`
- return `<div class="orderwrap">
+ return `<div class="orderwrap food-menu">
   <a class="backlink" href="#market">${ic('prev',16)} ${allTrucksLabel()}</a>
-  <div class="truckcover" style="--paint:${currentPaint(id)}">
-   <div><h1>${esc(v.name)}</h1><div class="subrow"><span>${ic('clock',18)} ${condition(id)}</span>
+  <div class="truckcover ${id}" style="--paint:${currentPaint(id)}">
+   <div><h1><bdi>${esc(v.name)}</bdi></h1><div class="subrow"><span>${readyToSell(id)&&!service.siteTest?ic('clock',17)+' '+condition(id):service.cached?condition(id):menuWord()} · ${list.length} ${list.length===1?t('rett','dish','غذا'):t('retter','dishes','غذا')}</span>
    ${v.location?'<span>'+ic('pin',18)+esc(v.location)+'</span>':''}</div></div>
    ${miniature(id)}
   </div>
-  <div class="listhead"><h2>${menuWord()}</h2><b>${list.length} ${t('retter','dishes','غذا')}</b></div>
   ${categoriesFor(list)}
   <div class="foodgrid">${list.map(d=>`<button class="buyline" type="button" data-category="${esc(d.category||'')}" data-do="dish:${d.id}" ${d.sold?'disabled':''}>
     ${photo(d)}<span class="itemdetails"><b>${esc(nameOf(d))}</b><span>${esc(descOf(d))}</span><strong>${d.sold?sold():money(d.price)}</strong></span>

@@ -17,8 +17,9 @@ function toggleFull(){try{if(document.fullscreenElement)document.exitFullscreen(
 function exitFocus(){
  if(wakeLock)wakeLock.release().catch(()=>{});if(focused&&document.fullscreenElement)document.exitFullscreen().catch(()=>{});focused=false;loaded=false;lastMove=null;queueSequence++;fingers.clear();clearTimeout(undoTimer)
 }
-function enterMode(m){if(m!==mode){lastMove=null;clearTimeout(undoTimer);kitchenPages=[0,0,0];laneInfo=[];queueSequence++}activeLane=0;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else{drawKitchen();return syncQueue()}}
-let activeLane=0,lastSynced=0,queueSequence=0,queueDirty=false,barDirty=false,undoTimer;
+const allStages=-1
+function enterMode(m){if(m!==mode){lastMove=null;clearTimeout(undoTimer);kitchenPages=[0,0,0];laneInfo=[];queueSequence++}activeLane=allStages;mode=m;put('mode',mode);close();initAudio();focused=true;if(!document.fullscreenElement)toggleFull();if(active!=='kitchen')go('kitchen');else{drawKitchen();selectStage(allStages);return syncQueue()}}
+let activeLane=allStages,lastSynced=0,queueSequence=0,queueDirty=false,barDirty=false,undoTimer;
 const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
 
 const undoText=()=>t('Angre','Undo','بازگردانی');
@@ -30,7 +31,7 @@ function kbar(){
  if(site.sandbox)return `<div class="kbar"><div class="flex"><bdi>COCO Taco · TEST</bdi>
   <span class="connection" id="connection" role="status"></span></div>
   <div class="ktools">${langSelect()}${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}${iconBtn('home','close',t('Lukk','Close','بستن'),'kbutton')}</div></div>`
- return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">COCO${service.siteTest?' · TEST':service.demoOrders?' · DEMO':''}</span>
+ return `<div class="kbar"><div class="flex"><span class="kbrand" dir="ltr">${cocoScript()}${service.siteTest?'<small>TEST</small>':service.demoOrders?'<small>DEMO</small>':''}</span>
  ${role==='kitchen'?`<bdi class="kselect">${esc(truckName(mode))}</bdi>`:button('mode','<bdi>'+esc(truckName(mode))+'</bdi>'+ic('down',18),'kselect')}
  <span class="connection" id="connection" role="status"></span></div>
  <div class="ktools">
@@ -232,24 +233,44 @@ function openPickupLog(){
 }
 const ticketKey=o=>o.num+'-'+o.status;
 const queueFor=s=>queue.filter(o=>o.status===s&&selected(o)).sort((a,b)=>Date.parse(a.created)-Date.parse(b.created)||(a.pickup??a.num)-(b.pickup??b.num));
-const ticketStamp=o=>JSON.stringify([o.items,o.pickup,o.note,o.created,o.name,o.ready,o.refunded,truckName(o.truck),truckPaint(o.truck)]);
+const ticketStamp=o=>JSON.stringify([o.items,o.pickup,o.note,o.created,o.name,o.ready,o.refunded,o.channel,o.vippsSimulated,o.siteTest,truckName(o.truck),truckPaint(o.truck)]);
 function ticketHTML(o){
- const s=o.status;
+ const s=o.status,code=pickupCode(o)
+ const channel=o.demo?demoName():o.vippsSimulated?simulatedWalletLabel():channelName(o.channel)+(o.siteTest?' · TEST':'')
+ const action=s===0?t('Start','Start','شروع'):readyLabels()[s]
  return `<article class="ticket" data-stamp="${esc(ticketStamp(o))}" data-ticket="${ticketKey(o)}">
- <div class="ticket-top"><bdi class="num" dir="ltr">${pickupCode(o)}</bdi>
- <span class="timer" data-time="${o.num}" dir="ltr">${tickTime(o)}</span>
- ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+pickupCode(o)+'"')}</div>
- ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
- <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
- <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+(o.vippsSimulated?simulatedWalletLabel():esc(channelName(o.channel))+(o.siteTest?' · TEST':''))}</span></div><div class="ticketlines">${lines(o)}</div>
- ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
- ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
+ <div class="ticket-top">
+   <span class="ticket-stage">${statusName(s)}</span>
+   <bdi class="num${code.length>5?' extended':''}" dir="ltr">${code}</bdi>
+   <span class="ticket-clock" dir="ltr">${ic('clock',15)}<span class="timer" data-time="${o.num}">${tickTime(o)}</span></span>
+   <strong data-priority="${o.num}"></strong>
+ </div>
+ <div class="ticket-copy">
+   <div class="priority">
+    ${mode==='both'?`<span class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></span>`:''}
+    ${o.name&&!o.demo?`<bdi>${esc(o.name)}</bdi>`:''}<span class="ticket-channel">${esc(channel)}</span>
+   </div>
+   <div class="ticketlines">${lines(o)}</div>
+   ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
+   <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
+ </div>
+ <div class="ticket-actions">
+  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+code+'"')}
+  ${button('move:'+o.num+':'+s,action+ic(s===2?'check':'arrow',19),'btn nextstage','aria-label="'+readyLabels()[s]+' '+code+'"')}
+ </div></article>`
 }
 const emptyLane=s=>`<div class="vacant">${ic(s===0?'clock':s===1?'fork':'check',26)}<p>${s===0?t('Venter på ordrer','Waiting for orders','منتظر سفارش'):t('Ingen ordrer','No orders','سفارشی نیست')}</p></div>`;
 // Keep a separate page for incoming, preparing and ready tickets. The full
 // counts come from the same database snapshot as the visible tickets.
 let kitchenPages=[0,0,0],laneInfo=[],laneFilter=null
 const laneCount=s=>laneFilter===mode&&laneInfo[s]?laneInfo[s].count:queueFor(s).length
+const stageTotal=()=>laneCount(0)+laneCount(1)+laneCount(2)
+function stageFilters(){
+ const label=s=>s===allStages?t('Alle','All','همه'):statusName(s)
+ return `<div class="kjump" role="group" aria-label="${orderMode()}">${[allStages,0,1,2].map(s=>button('jump:'+s,
+   `<span>${label(s)}</span><b data-count="${s}">${s===allStages?stageTotal():laneCount(s)}</b>`,
+   s===allStages?'every-stage':'lane'+s)).join('')}</div>`
+}
 function laneNav(s){
  const info=laneFilter===mode&&laneInfo[s]
  if(!info||info.count<=info.size)return ''
@@ -257,7 +278,7 @@ function laneNav(s){
  const nav=(dest,text,label)=>button('pageTicket:'+s+':'+dest,text,'lane-turn',
    'aria-label="'+label+'"'+(dest<0||dest===p||dest>=pages?' disabled':''))
  return nav(0,'«',t('Først','First','اول'))+nav(p-1,'‹',t('Forrige side','Previous page','صفحهٔ قبلی'))+
-   '<strong dir="ltr">'+(p+1).toLocaleString(locale())+' / '+pages.toLocaleString(locale())+'</strong>'+
+   '<strong><small>'+statusName(s)+'</small><bdi dir="ltr">'+(p+1).toLocaleString(locale())+' / '+pages.toLocaleString(locale())+'</bdi></strong>'+
    nav(p+1,'›',t('Neste side','Next page','صفحهٔ بعدی'))+nav(pages-1,'»',t('Sist','Last','آخر'))
 }
 async function turnLane(s,page){
@@ -266,8 +287,7 @@ async function turnLane(s,page){
  kitchenPages[s]=page
  try{
    await syncQueue()
-   const stack=$('.lanes .lane'+s+' .stack')
-   if(stack)stack.scrollTop=0
+   $('.lanes .lane'+s+' .lane-pages')?.scrollIntoView({block:'start',behavior:'instant'})
  }catch{
    kitchenPages[s]=before
    queueStatus='offline';connection()
@@ -276,11 +296,15 @@ async function turnLane(s,page){
 }
 function column(s){
  const arr=queueFor(s);
- return `<section class="lane lane${s}" data-stage="${s}"><h3>${statusName(s)} <b data-count="${s}">${laneCount(s)}</b></h3>
+ return `<section class="lane lane${s}" data-stage="${s}" aria-label="${statusName(s)}"><h3>${statusName(s)} <b data-count="${s}">${laneCount(s)}</b></h3>
  <div class="lane-pages">${laneNav(s)}</div><div class="stack">${arr.map(ticketHTML).join('')||emptyLane(s)}</div></section>`
 }
 function selectStage(n){
  activeLane=n;
+ const board=$('.lanes')
+ if(!board)return
+ board.classList.toggle('all-stages',n===allStages)
+ board.scrollTop=0
  for(const el of $$('.lane'))el.classList.toggle('selected',+el.dataset.stage===n);
  for(const el of $$('.kjump button'))el.setAttribute('aria-pressed',String(el.dataset.do==='jump:'+n))
 }
@@ -311,7 +335,7 @@ function drawKitchen(){
  barDirty=false;queueDirty=false;
  const shell=$('.lanes')?.dataset;
  if(!shell||shell.mode!==mode||shell.language!==lang){
-  app.innerHTML=kbar()+`<div id="service-notices" role="status"></div><div class="kjump">${[0,1,2].map(s=>button("jump:"+s,statusName(s)+` <b data-count="${s}">${laneCount(s)}</b>`,"lane"+s)).join("")}</div>
+  app.innerHTML=kbar()+`<div id="service-notices" role="status"></div>`+stageFilters()+`
   <div class="lanes" data-mode="${esc(mode)}" data-language="${lang}">${[0,1,2].map(column).join('')}</div>
   <section class="cashWaiting" aria-label="${cashLabel()}"></section>
   <div id="order-undo" role="status"></div>`;
@@ -333,19 +357,24 @@ function timers(){
    const late=o.status<2&&min>=goal,soon=o.status<2&&min>=goal*.8
    el.className='timer '+(late?'late':soon?'soon':'')
    const over=Math.floor(min-goal)
-   el.textContent=tickTime(o)+(late&&over>=1?'  +'+over+' min':'')
+   el.textContent=tickTime(o)
    const node=el.closest('.ticket')
    node.classList.toggle('urgent',late)
    const pickupAction=o.smsIssue?t('Rop opp','Call out','صدا بزنید'):t('Venter','Waiting','منتظر')
-   node.querySelector('[data-priority]').textContent=lead.has(o.num)?t('NESTE','NEXT','بعدی'):o.status===2?pickupAction:goal+' min'
+   const flag=node.querySelector('[data-priority]')
+   flag.classList.toggle('lead',lead.has(o.num))
+   const target=t('Mål','Goal','هدف')+' '+goal+' '+t('min','min','دقیقه')
+   const delay=late&&over>=1?'+'+over+' '+t('min','min','دقیقه'):''
+   flag.textContent=lead.has(o.num)?t('NESTE','NEXT','بعدی'):o.status===2?pickupAction:delay||target
  })
 }
-// Keep existing controls and each column's scroll position during polling.
+// Keep the current filter, scroll position and control nodes during polling.
 function patchTickets(){
  if(active!=='kitchen')return;
  if(frozen()){queueDirty=true;return}
  queueDirty=false;
  cashStrip()
+ $('.kjump [data-count="-1"]').textContent=stageTotal()
  for(const lane of $$('.lanes .lane')){
   const s=+lane.dataset.stage,list=queueFor(s),stack=lane.querySelector('.stack');
   for(const counter of $$('[data-count="'+s+'"]'))counter.textContent=laneCount(s);
@@ -423,7 +452,7 @@ async function kitchen(){
  }
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
- loaded=false;lastSynced=0;activeLane=0;recentPickup=[];cashWaiting=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
+ loaded=false;lastSynced=0;activeLane=allStages;recentPickup=[];cashWaiting=[];laneInfo=[];kitchenPages=[0,0,0];await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false){
  if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
