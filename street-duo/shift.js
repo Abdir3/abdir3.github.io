@@ -43,6 +43,7 @@ const salesCheckLabel=()=>t('Sjekk nettbestilling','Check online ordering','بر
 function googlePayStatus(){
  if(service.googlePay)return t('Testdomene aktivt · Sjekk denne enheten','Test domain active · Check this device','دامنهٔ آزمایشی فعال است. این دستگاه را بررسی کنید')
  if(service.googlePayDomain==='missing')return t('Registrer testdomenet hos Stripe','Register the test domain with Stripe','دامنهٔ آزمایشی را در Stripe ثبت کنید')
+ if(service.googlePayDomain==='method_off')return t('Domenet er aktivt. Slå på Google Pay under Betalingsmåter i Stripe Sandbox.','Domain active. Enable Google Pay under Payment methods in Stripe Sandbox.','دامنه فعال است. در بخش روش‌های پرداخت در محیط آزمایشی Stripe، گزینهٔ Google Pay را فعال کنید.')
  if(service.googlePayDomain==='unavailable')return t('Kan ikke sjekke Stripe nå. Prøv igjen.','Cannot check Stripe right now. Try again.','فعلاً بررسی Stripe ممکن نیست. دوباره تلاش کنید.')
  return t('Sjekk domenet i Stripe Sandbox.','Check the domain in Stripe Sandbox.','دامنه را در محیط آزمایشی Stripe بررسی کنید.')
 }
@@ -116,8 +117,8 @@ async function googlePayRegister(id,_,btn){
  try{
    const result=await rpc('registerGooglePayTest',{domain:'abdir3.github.io',siteTest:true})
    if(!btn.isConnected)return
-   if(result.status!=='active')throw Error('domain')
-   say(t('Google Pay er klart for test.','Google Pay is ready for testing.','Google Pay برای آزمایش آماده است.'))
+   if(!['active','method_off'].includes(result.status))throw Error('domain')
+   say(t('Testdomenet er registrert.','Test domain registered.','دامنهٔ آزمایشی ثبت شد.'))
    await checkOrdering(id)
  }catch{
    if(btn.isConnected){

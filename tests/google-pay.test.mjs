@@ -43,6 +43,30 @@ test('Only a verified owner can register the fixed sandbox domain. Guest reads a
  assert.equal(f.intents.size,1)
  assert.equal(f.messages.length,0)
 })
+test('An active domain cannot override an unavailable wallet or a non-default, foreign or live configuration',async t=>{
+ const {f,draft,control,api,rpc,build,pay}=await fixture(t)
+ const [enabled]=control.methods
+ const off={...enabled,google_pay:{available:false}}
+ control.methods=[off,{...enabled,is_default:false},{...enabled,application:'other'}]
+ // The fixture's draft already read the initial catalog. Use a new instance
+ // to exercise the merchant check without relying on its earlier cached value.
+ const instance=await build()
+ assert.equal((await rpc('catalog',{},'boss',instance)).googlePayDomain,'method_off')
+ assert.equal((await rpc('catalog',{},null,instance)).googlePay,false)
+ assert.equal((await rpc('quote',{...draft,walletPreview:true},null,instance)).googlePay,undefined)
+ assert.deepEqual(await rpc('checkout',draft,null,instance),{state:'pending',testCard:true})
+ assert.equal((await api('googlePayTest',pay,null,instance)).status,403)
+ assert.equal(control.tokens.length,0)
+ for(const patch of [{is_default:false},{active:false},{livemode:true},{parent:'other'},{google_pay:null}]){
+   control.methods=[{...enabled,...patch}]
+   const other=await build()
+   assert.equal((await rpc('catalog',{},'boss',other)).googlePayDomain,'unavailable')
+ }
+ control.failure='configuration'
+ assert.deepEqual(await rpc('resume',draft,null,await build()),{state:'pending',testCard:true})
+ assert.equal(control.creates,0)
+ assert.equal(f.messages.length,0)
+})
 test('Google Pay uses the same Stripe intent, reserves once, and waits for the signed sandbox event before releasing a D ticket',async t=>{
  const {f,control,api,rpc,draft,pay,shop,signed}=await fixture(t)
  const preview=await rpc('quote',{...draft,walletPreview:true})

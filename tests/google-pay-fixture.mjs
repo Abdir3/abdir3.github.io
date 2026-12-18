@@ -11,6 +11,11 @@ export async function googleFixture(state='active'){
  await f.db.query('update coco.store set config=$1::text::jsonb',[JSON.stringify(initial)])
  const record=()=>({enabled:true,domain_name:domainName,google_pay:{status:'active'},livemode:false})
  const control={domain:state==='missing'?null:record(),reads:0,creates:0,confirmations:[],tokens:[],change:{},failure:null}
+ control.methods=[{is_default:true,livemode:false,active:true,google_pay:{available:true}}]
+ f.stripe.paymentMethodConfigurations={async list(){
+   if(control.failure==='configuration')throw Error('unavailable')
+   return {data:control.methods}
+ }}
  f.stripe.paymentMethodDomains={
    async list(input){
      assert.equal(input.domain_name,domainName)
