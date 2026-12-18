@@ -23,7 +23,7 @@ export function mobileNumber(raw){
 
 export const stamp=d=>d?new Date(d).toISOString():null
 export function ticket(o){
-  const {selection,...details}=o.snapshot
+  const {selection,receiptHome,...details}=o.snapshot
   return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:o.stage,...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
     created:stamp(o.paid),ready:stamp(o.ready),currency:'NOK',name:o.guest,channel:o.channel,refunded:o.refunded/100}
 }
@@ -155,6 +155,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       ok(rev===p.rev,'changed',409)
       if(!counter)ok((atTruck||webWallet||stripeOnline)&&await connected(q,p.truck),'closed',409)
       const snapshot=price(config,p)
+      if(siteTest&&testProfile.custom)snapshot.receiptHome=address
       // Keep original selections for the check at authorization. Never consume the client's unit prices.
       snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
       const pickup=counter||atTruck?await allocatePickup(q,p.truck,siteTest):null

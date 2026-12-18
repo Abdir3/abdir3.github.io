@@ -104,6 +104,18 @@ for(const [engine,name,opts] of [[chromium,'Pixel 7',{channel:'chrome'}],[webkit
        assert.ok(await p.locator('#guest .web-only').isVisible())
        assert.equal(await p.getAttribute('#guest .paybtn','value'),'updates')
        assert.match(await p.innerText('.test-note'),/Stripe/)
+       if(process.argv.includes('--cash')){
+         assert.ok(data.cash&&data.paymentMethods.includes('cash'))
+         await p.check('#guest input[value=cash]')
+         assert.match(await p.innerText('.test-note'),/Kontanttest\. Ikke betal/)
+         assert.equal(await p.innerText('#guest .guest-label'),'Få testnummer')
+         if(i===0){
+           await p.locator('#guest input[value=cash]').scrollIntoViewIfNeeded()
+           await snap('cash-'+truck)
+         }
+         await p.check('#guest input[value=stripe]')
+         assert.match(await p.innerText('.test-note'),/Stripe/)
+       }
        if(i===0)await snap('test-'+truck)
        // A same-page QR transition keeps the in-memory basket. Removing via
        // the UI keeps both copies consistent and also exercises that action.

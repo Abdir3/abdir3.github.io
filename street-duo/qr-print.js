@@ -33,7 +33,7 @@ function signArt(canvas,dest,name,url){
   c.fillStyle=fill;c.fillText(text,C,at,max)
  }
  // A removable reminder prevents a mockup being sent to the print shop.
- if(!service.salesSite||service.salesSite!==site.publicUrl){
+ if(service.siteTest||!service.salesSite||service.salesSite!==site.publicUrl){
   c.save()
   c.strokeStyle=ink;c.lineWidth=1.7
   c.beginPath();c.roundRect(465,49,80,30,15);c.stroke()

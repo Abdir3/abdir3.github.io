@@ -151,7 +151,7 @@ async function checkOrdering(id){
  }
  const change='truckEdit:'+v.id
  const count=available.length+' / '+menu.length
- const stripeOn=service.online&&(!service.siteTest||!service.paymentMethods||service.paymentMethods.includes('stripe'))
+ const stripeOn=service.online&&(!service.paymentMethods||service.paymentMethods.includes('stripe'))
  const methods=[stripeOn?'Stripe Sandbox':'',service.googlePay?'Google Pay':'',hasVippsTest()?'Vipps Test':''].filter(Boolean)
  const orders=service.siteTest?[testLabel(),...methods].join(' · '):t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
  const closed=t('Nettbestilling er stengt','Online ordering is closed','سفارش آنلاین بسته است')
