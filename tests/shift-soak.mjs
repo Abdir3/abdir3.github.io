@@ -7,15 +7,17 @@ import {generateKeyPairSync,randomUUID,sign} from 'node:crypto'
 import {setTimeout as delay} from 'node:timers/promises'
 import {providers} from './provider-fixture.mjs'
 
-const minutes=Number(process.argv[2]??1)
-assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600]')
+const reconnect=process.argv.includes('--reconnect')
+const args=process.argv.slice(2).filter(v=>v!=='--reconnect')
+const minutes=Number(args[0]??1)
+assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect]')
 const home='https://coco.invalid/street-duo/'
 const origin=new URL(home).origin
 const supabase='https://local-shift.invalid'
 const site={supabase,api:supabase+'/functions/v1/coco',publishable:'sb_publishable_local_shift_only'}
 const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Headers':'authorization, apikey, content-type'}
 const engines={chromium,webkit}
-const selected=process.argv[3]?[process.argv[3]]:Object.keys(engines)
+const selected=args[1]?[args[1]]:Object.keys(engines)
 
 async function exercise(name){
  const engine=engines[name]
@@ -27,7 +29,8 @@ async function exercise(name){
  const errors=[]
  const counters={refresh:0,marketFeed:0,shift:0,queue:0,orders:0,reports:0}
  const makeSession=(n,ttl)=>({flowId:'local-shift',refresh_token:'fixture-r-'+n,access_token:'fixture-'+n,expires_at:Math.floor(Date.now()/1000)+ttl})
- let auth=makeSession(0,51)
+ let disconnected=false
+ let auth=makeSession(0,reconnect&&minutes>5?3600:51)
  const seconds=()=>Math.round((Date.now()-began)/1000)
  const began=Date.now()
  const serviceRoute=async route=>{
@@ -40,9 +43,14 @@ async function exercise(name){
      if(/^(?:index\.html|[a-z-]+\.(?:js|css)|assets\/[\w.-]+)$/.test(file))return route.fulfill({path:'street-duo/'+file})
    }
    if(url.origin!==supabase){
+     if(reconnect&&!bearer&&url.origin==='https://tile.openstreetmap.org'){
+       // The local image represents a healthy tile. No external requests.
+       return route.fulfill({path:'street-duo/assets/nord-elevation.png',contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*'}})
+     }
      if(bearer)errors.push('staff session on an external request')
      return route.abort()
    }
+   if(disconnected)return route.abort('internetdisconnected')
    if(req.method()==='OPTIONS')return route.fulfill({headers,status:204})
    if(url.pathname==='/auth/v1/token'){
      await delay(150)
@@ -69,11 +77,11 @@ async function exercise(name){
    if(!res.ok)errors.push('fixture '+action+' returned '+res.status)
    return route.fulfill({headers,status:res.status,json:await res.json()})
  }
- async function report(markets,n){
+ async function publish(n,location={}){
    const update={
      title:'Mat på kaia 2034',country:'NO',location:'Bergen',date:'2034-05-17',
      checked:new Date().toISOString().slice(0,10),source:'https://market.example.invalid/info',
-     fee:'NOK '+n,region:'Vestland',applicationState:'open'
+     fee:'NOK '+n,region:'Vestland',applicationState:'open',...location
    }
    const body=JSON.stringify({id:randomUUID(),summary:'Local fixture '+n,createdAt:new Date().toISOString(),items:[update]})
    const time=Math.floor(Date.now()/1000).toString()
@@ -84,12 +92,93 @@ async function exercise(name){
    assert.equal(received.accepted,1)
    assert.equal(received[n===1?'added':'updated'],1)
    assert.equal((await (await submit()).json()).duplicate,true)
-   await markets.waitForFunction(id=>desk.reports?.[0]?.id===id,received.id,{timeout:41000})
+   counters.reports++
+   return {...update,id:received.id}
+ }
+ async function report(markets,n){
+   const update=await publish(n)
+   await markets.waitForFunction(id=>desk.reports?.[0]?.id===id,update.id,{timeout:41000})
    const item=markets.locator('.market-line').filter({hasText:update.title})
    assert.equal(await item.count(),1)
    const current=await markets.evaluate(()=>desk.leads.find(l=>l.data.title==='Mat på kaia 2034')?.data.fee)
    assert.equal(current,update.fee)
-   counters.reports++
+ }
+ // One map and one unsaved form, sharing a staff login. Reports still
+ // arrive at the server while both screens are disconnected.
+ async function checkReconnect(ctx,mapPage,draft){
+   const send=n=>publish(n,n===6?{clearPoint:true}:{
+     lat:n===1?60.390:60.348,lng:n===1?5.325:5.386,mapSource:'https://market.example.invalid/venue'
+   })
+   const waitFor=(page,id)=>page.waitForFunction(id=>desk.reports?.[0].id===id,id,{timeout:56000})
+   const first=await send(1)
+   await Promise.all([mapPage,draft].map(async page=>{
+     await page.goto(home+'#manage')
+     await page.waitForSelector('.workspace')
+     await page.click('[data-do="section:markets"]')
+     await page.waitForSelector('.sky-ready')
+   }))
+   await draft.click('[data-do="atlasMode:list"]')
+   await draft.click('[data-do="editMarket:new"]')
+   const field=draft.locator('#market-editor [name="title"]')
+   const title='Unsaved local draft'
+   await field.fill(title)
+   await mapPage.locator('.sky-ticket').filter({hasText:'Mat på kaia'}).click()
+   await mapPage.waitForSelector('.sky-focus')
+   await mapPage.waitForFunction(()=>marketMap.getZoom()>11)
+   const id=await mapPage.getAttribute('.sky-focus','data-market')
+   const pinInView=()=>mapPage.waitForFunction(id=>{
+     const point=desk.leads.find(v=>v.id===id)?.data
+     if(point?.lat==null||!document.querySelector('.atlas-pin.chosen'))return false
+     const {x,y}=marketMap.project([point.lng,point.lat])
+     return x>0&&x<innerWidth&&y>0&&y<innerHeight
+   },id,{timeout:9500})
+   await pinInView()
+   const start=Date.now(),span=minutes*60000
+   console.log(name,'isolating two staff tabs for',minutes,'minutes')
+   disconnected=true
+   await ctx.setOffline(true)
+   let latest
+   for(let n=2;n<=4;n++){
+     await delay(Math.max(0,start+(n-1)*span/4-Date.now()))
+     latest=await send(n)
+     assert.equal(await field.inputValue(),title)
+     assert.equal(await mapPage.evaluate(()=>desk.reports?.[0].id),first.id)
+     console.log(name,seconds(),'s, offline draft intact, signed report and retry',n)
+   }
+   await delay(Math.max(0,start+span-Date.now()))
+   disconnected=false
+   await ctx.setOffline(false)
+   await waitFor(mapPage,latest.id)
+   assert.equal(await field.inputValue(),title)
+   assert.equal(await mapPage.getAttribute('.sky-focus','data-market'),id)
+   await pinInView()
+   await draft.click('[data-do="close"]')
+   await waitFor(draft,latest.id)
+
+   // A new price leaves manual zoom alone. A retraction removes the
+   // selected pin and exits street view without discarding the finding.
+   // Short screens leave zooming to pinch gestures. Give the explicit
+   // controls room for this step, retaining the same narrow width.
+   if(!await mapPage.locator('[data-do="mapZoom:out"]').isVisible()){
+     await mapPage.setViewportSize({...mapPage.viewportSize(),height:780})
+     await mapPage.waitForSelector('[data-do="mapZoom:out"]')
+     await pinInView()
+   }
+   const zoom=()=>mapPage.evaluate(()=>marketMap.getZoom())
+   const before=await zoom()
+   await mapPage.click('[data-do="mapZoom:out"]')
+   await mapPage.waitForFunction(z=>marketMap.getZoom()<z-.7,before)
+   const manual=await zoom()
+   await waitFor(mapPage,(await send(5)).id)
+   assert.ok(Math.abs(await zoom()-manual)<.01)
+   await waitFor(mapPage,(await send(6)).id)
+   await mapPage.waitForFunction(()=>!document.querySelector('.sky-focus')&&marketMap.getZoom()<8)
+   assert.equal((await f.db.query('select count(*)::int n from coco.market_leads'))[0].n,1)
+   assert.equal((await f.db.query('select count(*)::int n from coco.market_reports'))[0].n,6)
+   assert.equal(f.intents.size,0)
+   if(minutes>61)assert.equal(counters.refresh,1)
+   assert.deepEqual(errors,[])
+   console.log('PASS',name,seconds(),'s, renewals',counters.refresh,'draft, reconnect, moved and withdrawn pins, manual zoom, zero external traffic')
  }
  async function serve(kitchen,desk,n){
    const taco=n%2===1
@@ -122,19 +211,23 @@ async function exercise(name){
  }
  try{
    browser=await engine.launch({headless:true,...(name==='chromium'?{channel:'chrome'}:{})})
-   const ctx=await browser.newContext({viewport:name==='webkit'?{width:320,height:568}:{width:360,height:740},serviceWorkers:'block',hasTouch:true})
+   const ctx=await browser.newContext({viewport:name==='webkit'?{width:320,height:568}:{width:360,height:740},serviceWorkers:'block',hasTouch:true,reducedMotion:reconnect?'reduce':'no-preference'})
    ctx.setDefaultTimeout(24000)
    ctx.on('page',p=>p.on('pageerror',e=>errors.push(e.message)).on('crash',()=>errors.push('tab crashed')))
    await ctx.route('**/*',r=>serviceRoute(r).catch(async e=>{
      if(!stopping)errors.push(String(e.message).slice(0,90))
      await r.abort().catch(()=>{})
    }))
-   const [overview,markets,kitchen]=await Promise.all([ctx.newPage(),ctx.newPage(),ctx.newPage()])
+   const [overview,markets,kitchen]=await Promise.all([ctx.newPage(),ctx.newPage(),reconnect?null:ctx.newPage()])
    await overview.goto(home+'state')
    await overview.evaluate(s=>{
      localStorage.setItem('coco.session',JSON.stringify(s))
      localStorage.setItem('coco.staffLang',JSON.stringify('en'))
    },auth)
+   if(reconnect){
+     await checkReconnect(ctx,overview,markets)
+     return
+   }
    await Promise.all([overview.goto(home+'#manage'),markets.goto(home+'#manage'),kitchen.goto(home+'#kitchen')])
    await Promise.all([overview.waitForSelector('.workspace'),markets.waitForSelector('.workspace'),kitchen.waitForSelector('.lanes')])
    await markets.click('[data-do="section:markets"]')

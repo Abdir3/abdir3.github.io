@@ -713,9 +713,18 @@ const nordic=(()=>{
  })
  function update(){
    if(!isOpen()||!session.extents)return
-   const track=$('.sky-track')?.scrollLeft
-   dock(session)
+   const s=session,track=$('.sky-track')?.scrollLeft
+   const prev=s.id&&s.rows.find(r=>r.id===s.id)?.data
+   dock(s)
    if(track&&$('.sky-track'))$('.sky-track').scrollLeft=track
+   if(!prev||!marketMap)return
+   // Keep a correction in view, including after a long offline period.
+   // Other updates (fees, deadlines) must respect the operator's camera.
+   const next=s.id&&s.rows.find(r=>r.id===s.id)?.data
+   if(next&&prev.lat===next.lat&&prev.lng===next.lng)return
+   if(!next)stop(s)
+   s.lift=null
+   camera(s,false)
  }
  function showLead(id){
    if(!isOpen())return
