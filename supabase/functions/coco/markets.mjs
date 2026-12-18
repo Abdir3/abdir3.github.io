@@ -2,7 +2,7 @@ import {requireOK as ok,uuid} from './catalog.mjs'
 import {reviewed} from './sources.mjs'
 import {persistConfig} from './shift.mjs'
 
-export const marketActions=new Set(['importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters'])
+export const marketActions=new Set(['marketLead','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters'])
 const states=['plan','apply','sent','confirmed','declined','done']
 const date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().slice(0,10)===x
 const osloDay=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Oslo'}).format(new Date())
@@ -22,8 +22,20 @@ function link(s,required=false,mail=false){
  return u.href
 }
 const edition=d=>d.date?.slice(0,4)||d.title.match(/\b20\d\d\b/)?.[0]||''
-export const locator=d=>d.source.replace(/[#?].*$/,'').replace(/\/$/,'')+'|'+edition(d)+'|'+d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').trim()
+const page=d=>d.source?.replace(/[#?].*$/,'').replace(/\/$/,'')
+const place=d=>d.location.toLowerCase().normalize('NFC').replace(/\s+/g,' ').trim()
+// A single website and festival name can cover many cities and weekends.
+// Old storage keys remain valid. Match on facts before allocating a new key.
+export const locator=d=>[page(d),edition(d),eventName(d),d.country||'',d.date||'',place(d)].join('|')
 const eventName=d=>d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').replace(/['’]/g,'').replace(/\s+/g,' ').trim()
+// A first notice may name only a city. A later report often adds the
+// fairground before a comma. Shared generic venue words are not evidence.
+const genericPlaces=new Set(['sentrum','centrum','park','parken','torget','stora','lilla','område','norge','sverige','sweden','norway'])
+function sameTown(a,b){
+ const names=d=>place(d).split(',').at(-1).match(/\p{L}{2,}/gu)||[]
+ const words=new Set(names(b))
+ return names(a).some(s=>words.has(s)&&!genericPlaces.has(s))
+}
 // Some organizer pages append a department to the event title, e.g.
 // "Tons of Rock 2027 – Mat og handel". Keep the date and venue in the match
 // so separate tour stops on one organizer site remain separate.
@@ -33,20 +45,21 @@ export function sameEvent(a,b){
  // or a venue. Only match the same named edition on the organizer's domain.
  // Don't use a previous edition's dates or a generic city as an identity.
  if(!a.date||!b.date){
+   if(!a.date&&!b.date&&locator(a)===locator(b))return true
    if(!edition(a)||edition(a)!==edition(b)||!a.source||!b.source)return false
    const name=d=>eventName(d).replace(/\s+\((?:tidl\.?|tidigare|tidligere|formerly)\s+[^()]+\)$/u,'')
    if(name(a)!==name(b))return false
    const host=d=>new URL(d.source).hostname.replace(/^www\./,'')
    try{if(host(a)!==host(b))return false}catch{return false}
-   const names=d=>d.location.toLowerCase().match(/\p{L}{3,}/gu)||[]
-   const place=new Set(names(b))
-   return a.location.toLowerCase()===b.location.toLowerCase()||names(a).some(s=>place.has(s)&&
-     !['sentrum','centrum','park','torget','område','norge','sverige','sweden','norway'].includes(s))
+   return place(a)===place(b)||sameTown(a,b)
  }
- if(a.date!==b.date)return false
- const x=eventName(a),y=eventName(b),page=d=>d.source?.replace(/[#?].*$/,'').replace(/\/$/,'')
- const venue=a.location.toLowerCase()===b.location.toLowerCase()||a.lat!=null&&b.lat!=null&&
-   Math.abs(a.lat-b.lat)<.025&&Math.abs(a.lng-b.lng)<.04
+ // An adjustment within a multi-day event can change its start. A later,
+ // non-overlapping weekend is a separate opportunity, even at the same venue.
+ if(a.date!==b.date&&((a.end||a.date)<b.date||(b.end||b.date)<a.date||page(a)!==page(b)))return false
+ const x=eventName(a),y=eventName(b)
+ const venue=place(a)===place(b)||(a.lat!=null&&b.lat!=null
+   ?Math.abs(a.lat-b.lat)<.025&&Math.abs(a.lng-b.lng)<.04
+   :page(a)===page(b)&&sameTown(a,b))
  const base=s=>s.split(/\s+[–—-]\s+/)[0]
  return venue&&(x===y||page(a)&&page(a)===page(b)&&base(x)===base(y))
 }
@@ -87,7 +100,8 @@ export const initialLeads=reviewed.map(v=>({id:v.id,kind:'market',suggested:true
 export const parseLeads=rows=>{
  ok(Array.isArray(rows)&&rows.length>0&&rows.length<=30,'marketCount')
  const markets=rows.map(v=>normalizeMarket(v))
- ok(new Set(markets.map(locator)).size===markets.length,'duplicate')
+ ok(markets.every((item,i)=>markets.findIndex(v=>sameEvent(v,item))===i),'duplicate')
+ for(const item of markets)ok(new TextEncoder().encode(locator(item)).length<2300,'marketLink')
  return markets
 }
 const profileKeys=['name','org','contact','email','phone','site','menu','power','space','photos','certificates','notes']
@@ -150,10 +164,17 @@ export function markets({db,env,store,request=fetch}){
    ok(r,'marketMissing',404);return r
  }
  const company=async q=>(await q("select data from coco.records where kind='profile' order by changed desc limit 1"))[0]?.data||{}
- async function leads(records){
+ async function leads(records,{index=false,id=null}={}){
    const saved=records.filter(r=>r.kind==='market')
    const today=osloDay()
-   const rows=await db.query("select id,locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc,id limit 1500",[today])
+   // Keep every upcoming venue searchable. Only the compact client asks
+   // for a map index. Older clients and detail requests get complete rows.
+   // Exclude lengthy terms before transferring a large result to the worker.
+   const columns=index?`count(*) over()>64 as brief,
+     case when count(*) over()>64 then data - array['requirements','terms','apply','fee','evidence','mapSource','dateSource','feeSource']
+      else data end as data`:'data'
+   const rows=await db.query(`select id,locator,${columns} from coco.market_leads
+     where coalesce(data->>'end','9999')>=$1 ${id?'and id=$2':''} order by checked desc,id`,id?[today,id]:[today])
    const all=new Map(initialLeads.map(row=>[locator(row.data),row]))
    for(const row of rows){
      const reviewed=initialLeads.find(v=>sameEvent(v.data,row.data))
@@ -163,12 +184,13 @@ export function markets({db,env,store,request=fetch}){
      if(known){
        // A matching reviewed deadline keeps its evidence. A changed date must
        // be checked by a person even if the report calls it verified.
-       const agreed=known.verified&&data.deadline===known.deadline&&data.source===known.source
+       const agreed=known.verified&&data.deadline===known.deadline&&data.source===known.source&&
+         data.date===known.date&&data.end===known.end
        data={...data,verified:!!agreed,...(agreed?{evidence:known.evidence}:{})}
        for(const field of ['dateSource','feeSource'])if(!data[field]&&known[field])data[field]=known[field]
        if(!data.research&&data.lat==null&&known.lat!=null&&known.location===data.location&&known.date===data.date)Object.assign(data,{lat:known.lat,lng:known.lng,mapSource:known.mapSource})
      }
-     all.set(key,{id:row.id,kind:'market',suggested:true,data})
+     all.set(key,{id:row.id,kind:'market',suggested:true,data,...(row.brief?{brief:true}:{})})
    }
    const result=[]
    for(const [key,v] of all){
@@ -176,6 +198,9 @@ export function markets({db,env,store,request=fetch}){
      const savedRow=saved.find(x=>x.id===v.id||x.data.source&&([key,locator(v.data)].includes(locator(x.data))||sameEvent(x.data,v.data)))
      if(savedRow){
        if(v.data.research)savedRow.research={...v.data.research,lead:v.id}
+     }else if(v.brief){
+       const {title,location,region,country,date,end,deadline,verified,applicationState,checked,lat,lng,status,research}=v.data
+       result.push({...v,data:{title,location,region,country,date,end,deadline,verified,applicationState,checked,lat,lng,status,research}})
      }else result.push(v)
    }
    return result
@@ -191,9 +216,14 @@ export function markets({db,env,store,request=fetch}){
  }
  async function saveLeads(items){
    return db.tx(async q=>{
+     await q('select pg_advisory_xact_lock(617714159)')
+     const leads=await q("select locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc",[osloDay()])
      for(const item of items){
+       const match=leads.find(row=>sameEvent(row.data,item))
+       const key=match?.locator||locator(item)
        await q(`insert into coco.market_leads(locator,data) values($1,$2::text::jsonb)
-        on conflict(locator) do update set data=excluded.data,checked=now()`,[locator(item),JSON.stringify(item)])
+        on conflict(locator) do update set data=excluded.data,checked=clock_timestamp()`,[key,JSON.stringify(item)])
+       if(match)match.data=item
      }
      return items.length
    })
@@ -217,7 +247,7 @@ export function markets({db,env,store,request=fetch}){
      }
      const others=await q("select data,kind from coco.records where kind in ('market','booking') and id<>$1",[p.id])
      for(const {data:d,kind} of others){
-       if(kind==='market'&&d.source)ok(locator(d)!==locator(data),'duplicate',409)
+       if(kind==='market'&&d.source)ok(!sameEvent(d,data),'duplicate',409)
        if(!d.archived&&d.status==='confirmed'&&data.status==='confirmed'){
          ok(!(d.truck==='both'||data.truck==='both'||d.truck===data.truck)||d.date>data.end||(d.end||d.date)<data.date,'collision',409)
        }
@@ -337,6 +367,12 @@ export function markets({db,env,store,request=fetch}){
    return {state}
  }
  async function command(action,p,actor,role){
+   if(action==='marketLead'){
+     ok(uuid(p.id))
+     const result=(await leads([],{id:p.id})).find(row=>row.id===p.id)
+     ok(result,'marketMissing',404)
+     return result
+   }
    if(action==='marketSave')return saveMarket(p,actor)
    if(action==='profileSave')return saveProfile(p,actor)
    if(action==='importPreview')return parseLeads(p.items)

@@ -3,7 +3,7 @@
 // are distinct records. The map does not create or submit market applications.
 const nordic=(()=>{
  const both=['NO','SE']
- let earth,loading,session
+ let earth,loading,session,preferFlat=false
  const countries=new WeakMap()
  const motion=ms=>matchMedia('(prefers-reduced-motion: reduce)').matches?0:ms
  const isCurrent=s=>s===session&&s?.root.isConnected&&active==='manage'&&section==='markets'&&!!role
@@ -162,6 +162,20 @@ const nordic=(()=>{
      ${s.rows.length>1?`<div class="sky-steps">${command('mapStep:prev','prev',prev,'sky-step')}${playButton(s)}${command('mapStep:next','next',next,'sky-step')}</div>`:''}
     </div>`
  }
+ function timeline(rows,start=0,end=start+marketChunk){
+   const cards=rows.slice(start,end).map(card).join('')
+   return end<rows.length?cards+button('moreStops',t('Flere datoer','More dates','تاریخ‌های بیشتر')+ic('next',16),'sky-find sky-more'):cards
+ }
+ function moreStops(_,x,b){
+   if(!isOpen())return
+   const prev=b.previousElementSibling
+   const start=b.parentElement.querySelectorAll('.sky-ticket').length
+   b.insertAdjacentHTML('beforebegin',timeline(session.rows,start))
+   b.remove()
+   const first=prev?.nextElementSibling
+   first?.focus({preventScroll:true})
+   first?.scrollIntoView({block:'nearest',inline:'start',behavior:'instant'})
+ }
  function dock(s){
    const grok=$('.sky-reports')
    if(grok){
@@ -185,8 +199,9 @@ const nordic=(()=>{
       scope?t('Ingen registrerte markeder i '+scope,'No saved markets in '+scope,'بازاری در '+scope+' ثبت نشده است'):
        t('Ingen markeder på kartet ennå','No mapped markets yet','هنوز بازاری روی نقشه نیست')
    const action=hasFilters()?button('clearFilter',t('Fjern filtre','Clear filters','پاک کردن فیلترها'),'sky-find'):button('grok',ic('fileIn',16)+t('Søk med Grok','Find with Grok','جست‌وجو با Grok'),'sky-find')
+   const rendered=Math.max(marketChunk,bar.querySelectorAll('.sky-ticket').length)
    bar.innerHTML=r?selection(s,r):s.rows.length?
-    `<div class="sky-timeline">${s.rows.length>1?playButton(s):''}<div class="sky-track">${s.rows.map(card).join('')}${missing}</div></div>`:
+    `<div class="sky-timeline">${s.rows.length>1?playButton(s):''}<div class="sky-track">${timeline(s.rows,0,rendered)}${missing}</div></div>`:
     missing||`<div class="sky-empty">${!localArea||hasFilters()?'<span>'+esc(empty)+'</span>':''}${action}</div>`
    s.root.classList.toggle('with-focus',!!r)
    s.root.classList.toggle('with-area',!!localArea&&!r)
@@ -246,7 +261,7 @@ const nordic=(()=>{
      const first=placeName(best.data)
      const labelText=g.rows.every(row=>placeName(row.data)===first)?first:''
      const txt=labelText.length>21?labelText.slice(0,19)+'…':labelText
-     const tip=g.rows.map(v=>v.data.title).join(' · ')
+     const tip=g.rows.slice(0,4).map(v=>v.data.title).join(' · ')+(g.rows.length>4?' · +'+shiftNumber(g.rows.length-4):'')
      const labelWidth=Math.ceil(txt.length*7.6)+24
      const gap=many?20:16
      const near=group.some(q=>q!==g&&Math.abs(q.x-g.x)<44&&Math.abs(q.y-g.y)<42)
@@ -370,6 +385,7 @@ const nordic=(()=>{
    const s=session
    if(!isOpen())return
    stop(s);s.id=''
+   resetStreet(s)
    dock(s);camera(s)
    $('.area-selection')?.focus({preventScroll:true})
  }
@@ -437,7 +453,7 @@ const nordic=(()=>{
  }
  function visit(s,id,auto=false){
    if(!isCurrent(s)||!s.rows.some(r=>r.id===id))return
-   if(!auto)stop(s)
+   if(!auto){stop(s);resetStreet(s)}
    s.id=id
    s.lift=null
    dock(s)
@@ -463,7 +479,8 @@ const nordic=(()=>{
    const box=nordMaps.bounds(g.rows.map(r=>coord(r.data)),s.root.clientWidth*.47,s.root.clientHeight*.36,0,17)
    if(box.zoom-marketMap.getZoom()<.65){
      // Identical coordinates remain individually accessible even at street scale.
-     modal(`<div class="atlas"><h3>${status(g.rows.length)}</h3>${g.rows.map(marketRow).join('')}</div>`,'sheetbody market-sheet')
+     modal(`<div class="atlas cluster-list"><h3>${status(g.rows.length)}</h3>${marketPage(g.rows)}</div>`,'sheetbody market-sheet')
+     sheet.querySelector('.cluster-list').venues=g.rows
      return
    }
    s.id='';s.atHome=false;s.lift=null
@@ -476,6 +493,42 @@ const nordic=(()=>{
    const n=$('.sky-notice')
    n.hidden=!txt
    n.textContent=txt
+ }
+ function resetStreet(s){
+   clearTimeout(s.scan)
+   if(s.pendingStreet||s.tileError)notice(s,'')
+   s.pendingStreet=false;s.tileError=false
+ }
+ function hasStreet(s,m){
+   const row=s.rows.find(r=>r.id===s.id)
+   let target=row?coord(row.data):localArea&&localCenter(localArea)
+   if(target){
+     const {x,y}=m.project(target)
+     if(x<0||x>s.root.clientWidth||y<0||y>s.root.clientHeight)target=null
+   }
+   return m.hasStreet(target||localCenter(m.getCenter()),m.getZoom())
+ }
+ function checkStreet(s,m){
+   clearTimeout(s.scan)
+   if(m.getZoom()<8){
+     if(s.pendingStreet||(!s.id&&!localArea&&s.tileError))resetStreet(s)
+     return
+   }
+   resetStreet(s)
+   if(hasStreet(s,m))return
+   // A radio can stall without ever emitting a tile error. Start the deadline
+   // once the camera settles and never extend it on unrelated tile events.
+   s.pendingStreet=true;s.earlyScan=false
+   notice(s,t('Laster gatekart …','Loading street map…','در حال بارگذاری نقشه خیابان‌ها…'))
+   s.scan=setTimeout(()=>regional(s,m),3800)
+ }
+ function regional(s,m){
+   if(!isCurrent(s)||!s.pendingStreet||m!==marketMap)return
+   if(m.getZoom()<8||hasStreet(s,m)){resetStreet(s);return}
+   s.pendingStreet=false;s.tileError=true
+   notice(s,t('Gatekart utilgjengelig. Bruk områdekartet.','Street detail unavailable. The regional map still works.','جزئیات خیابان‌ها در دسترس نیست. نقشه منطقه فعال است.'))
+   if(s.id||localArea)camera(s,false)
+   else m.to({center:localCenter(m.getCenter()),zoom:7},motion(440))
  }
  function dispose(){
    const s=session
@@ -542,12 +595,10 @@ const nordic=(()=>{
    })
    for(const node of [s.root,s.top,s.bottom])s.watch.observe(node)
    return {
-     motion,grab,draw:()=>draw(s),settle:()=>{
+     motion,grab,moving:()=>{if(isCurrent(s)&&s.pendingStreet)resetStreet(s)},draw:()=>draw(s),settle:()=>{
        if(!isCurrent(s))return
        draw(s)
-       if(marketMap&&marketMap.getZoom()<7.6&&!s.id&&s.tileError){
-         s.tileError=false;clearTimeout(s.scan);notice(s,'')
-       }
+       if(marketMap)checkStreet(s,marketMap)
      },
      click:p=>{
        if(!isCurrent(s)||!marketMap||marketMap.getZoom()>=7||s.id||localArea)return
@@ -564,28 +615,22 @@ const nordic=(()=>{
        }
      },
      streets:ok=>{
-       if(!isCurrent(s)||s.tileError===!ok)return
-       s.tileError=!ok
-       clearTimeout(s.scan)
-       if(!ok){
-         // A failed street layer must never leave a venue floating on a
-         // magnified colour patch. Keep the card and use the local terrain.
-         const region=()=>{
-           if(!isCurrent(s)||!s.tileError||!marketMap)return
-           if(marketMap.getZoom()<7.6){s.tileError=false;notice(s,'');return}
-           const r=s.rows.find(r=>r.id===s.id)
-           if(r||localArea)camera(s,false)
-           else marketMap.to({center:localCenter(marketMap.getCenter()),zoom:7},motion(440))
-         }
-         s.scan=setTimeout(region,590)
+       const m=marketMap
+       if(!isCurrent(s)||!m||!s.pendingStreet)return
+       if(ok&&hasStreet(s,m))resetStreet(s)
+       if(!ok&&!s.earlyScan){
+         s.earlyScan=true
+         clearTimeout(s.scan)
+         s.scan=setTimeout(()=>regional(s,m),650)
        }
-       notice(s,ok?'':t('Gatekart utilgjengelig. Bruk områdekartet.','Street detail unavailable. The regional map still works.','جزئیات خیابان‌ها در دسترس نیست. نقشه منطقه فعال است.'))
      },
      ready:()=>{
        if(!isCurrent(s))return
        s.ready=true
        s.root.classList.add('sky-ready')
        $('.sky-loading').hidden=true
+       // A deep link can finish moving before the renderer finishes loading.
+       if(!s.pendingStreet&&marketMap?.getZoom()>=8)checkStreet(s,marketMap)
        if(marketMap?.gl){
          $('.sky-tilt').hidden=false
          $('.sky-north').hidden=false
@@ -596,12 +641,18 @@ const nordic=(()=>{
        if(!isCurrent(s))return
        notice(s,t('Høydedata mangler. Viser kart med skygger.','Height data unavailable. Showing shaded relief.','داده ارتفاع در دسترس نیست. نقشه با سایه‌روشن نمایش داده می‌شود.'))
      },
-     noMap:()=>retire(s),fallback:()=>connect(s,false)
+     noMap:()=>retire(s),fallback:()=>{
+       if(!isCurrent(s))return
+       preferFlat=true
+       connect(s,false)
+     }
    }
  }
  async function connect(s,gl){
    if(!isCurrent(s))return
    const id=++s.run
+   // Keep the regional view if street detail has already failed.
+   if(!s.tileError)resetStreet(s)
    if(marketMap)marketMap.remove()
    marketMap=null
    s.ready=false;s.tilt=false
@@ -621,7 +672,7 @@ const nordic=(()=>{
      camera(s,false)
    }catch{
      if(!isCurrent(s)||id!==s.run)return
-     if(gl)return connect(s,false)
+     if(gl)return s.events.fallback()
      retire(s)
    }
  }
@@ -641,12 +692,12 @@ const nordic=(()=>{
      for(const k of both)s.extents[k]=earth.countries[k].flatMap(poly=>poly[0]).filter(p=>p[1]<73&&p[0]>0)
      s.extents['']=s.extents.NO.concat(s.extents.SE)
      dock(s)
-     await connect(s,nordMaps.supportsGPU())
+     await connect(s,!preferFlat&&nordMaps.supportsGPU())
      if(isCurrent(s)&&s.initialLead)visit(s,s.initialLead)
    }catch{retire(s)}
  }
  Object.assign(ops,{
-   mapCountry:country,mapExtent:home,mapGroup:pickPin,mapInfo:help,mapExit:refresh,
+   moreStops,mapCountry:country,mapExtent:home,mapGroup:pickPin,mapInfo:help,mapExit:refresh,
    mapTown:i=>focusOn(session,+i),mapPlay:play,mapStep:step,mapStop:id=>visit(session,id),
    mapZoom:k=>{
      if(!isOpen()||!marketMap)return

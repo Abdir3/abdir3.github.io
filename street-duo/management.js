@@ -54,7 +54,7 @@ async function staffModule(file){
   })
   modules.set(src,load);return load
 }
-const deskQuery=page=>({section:page,overview:page==='overview',finance:page==='finance',...(page==='finance'?{filter:bookFilter()}:{})})
+const deskQuery=page=>({section:page,overview:page==='overview',marketIndex:page==='markets',finance:page==='finance',...(page==='finance'?{filter:bookFilter()}:{})})
 let deskRun=0
 async function manage(){
  if(!role){login();return}

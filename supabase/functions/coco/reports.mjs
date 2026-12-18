@@ -81,7 +81,10 @@ function normalizeFinding(v,lastDate){
   if(!data.mapSource||!inArea(data,v.country))data.lat=data.lng=null
   return data
 }
-const byKey=(rows,d)=>rows.find(r=>r.locator===locator(d))||rows.find(r=>sameEvent(r.data,d))
+const byKey=(rows,d)=>{
+  const key=locator(d)
+  return rows.find(r=>r.locator===key)||rows.find(r=>sameEvent(r.data,d))
+}
 const known=initialLeads.map(r=>({...r,locator:locator(r.data)}))
 
 export async function receiveReport(req,db,env,now=Date.now()){
@@ -135,6 +138,10 @@ export async function receiveReport(req,db,env,now=Date.now()){
         const [saved]=await q('insert into coco.market_leads(locator,data) values($1,$2::text::jsonb) '+
           'on conflict(locator) do update set data=excluded.data,checked=clock_timestamp() returning id',[key,JSON.stringify(suggestion)])
         lead=saved.id
+        // A provisional, undated listing can become several dates in a
+        // single report. Only the first occurrence inherits its history.
+        if(match)match.data=suggestion
+        else leads.push({id:lead,locator:key,data:suggestion})
       }
       receipt[change]++
       if(data.lat!=null)receipt.mapped++

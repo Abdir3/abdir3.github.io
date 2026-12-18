@@ -87,6 +87,87 @@ for(const [engine,port,flat] of [['chromium',47931,true],['webkit',47932,false]]
    await p.waitForSelector('.market-line')
    assert.equal(await p.locator('.sky').count(),0)
    assert.equal(await p.evaluate(()=>marketMap===null),true)
+   // A mobile radio may stall forever without raising tileerror. The map
+   // must keep the same selected venue, then recover when tiles are available.
+   const roads='https://tile.openstreetmap.org/**'
+   const png=Buffer.from(await p.evaluate(()=>{
+     const canvas=document.createElement('canvas')
+     canvas.width=canvas.height=256
+     const ctx=canvas.getContext('2d')
+     ctx.fillStyle='#fa00f0'
+     ctx.fillRect(0,0,256,256)
+     return canvas.toDataURL().split(',')[1]
+   }),'base64')
+   const fixture={body:png,contentType:'image/png',headers:{'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'}}
+   await p.setViewportSize({width:360,height:740})
+   await p.route(roads,route=>route.fulfill(fixture))
+   await tap('atlasMode:map')
+   await p.waitForSelector('.sky-ready .sky-ticket',{timeout:16000})
+   // Use a different venue for the success case so Chromium cannot reuse
+   // a decoded image from this document during the outage below.
+   await p.locator('.sky-ticket').last().click()
+   await p.waitForFunction(()=>marketMap.getZoom()>10)
+   await p.waitForTimeout(4200)
+   assert.ok(await p.evaluate(()=>marketMap.getZoom()>10),'Healthy street tiles should stay in focus')
+   assert.equal(await p.locator('.sky-notice:visible').count(),0)
+   // A successful network response and a high zoom alone are insufficient.
+   // Sample the real composited viewport to detect a layer hiding the roads.
+   const photo=await p.screenshot({scale:'css'})
+   const fraction=await p.evaluate(async src=>{
+     const img=new Image()
+     img.src='data:image/png;base64,'+src
+     await img.decode()
+     const canvas=document.createElement('canvas')
+     canvas.width=img.width;canvas.height=img.height
+     const ctx=canvas.getContext('2d')
+     ctx.drawImage(img,0,0)
+     const pixels=ctx.getImageData(0,0,img.width,img.height).data
+     let visible=0
+     for(let i=0;i<pixels.length;i+=4){
+       if(pixels[i]>130&&pixels[i+1]<95&&pixels[i+2]>120)visible++
+     }
+     return visible/(img.width*img.height)
+   },photo.toString('base64'))
+   assert.ok(fraction>.12,'Street fixture is obscured, visible fraction '+fraction)
+   const renderer=await p.getAttribute('.sky','data-engine')
+   await tap('atlasMode:list')
+   await p.waitForSelector('.market-line')
+   await p.unroute(roads)
+   let release,hits=0
+   const blocked=new Promise(resolve=>{release=resolve})
+   await p.route(roads,async route=>{hits++;await blocked;await route.abort().catch(()=>{})})
+   try{
+     await tap('atlasMode:map')
+     await p.waitForSelector('.sky-ready .sky-ticket',{timeout:16000})
+     await p.locator('.sky-ticket').first().click()
+     await p.waitForFunction(()=>marketMap.getZoom()>10)
+     await p.waitForSelector('.sky-notice:visible')
+     const chosen=await p.getAttribute('.sky-focus','data-market')
+     await p.waitForFunction(()=>marketMap.getZoom()<=7.5&&marketMap.getZoom()>6,null,{timeout:8500})
+     assert.ok(hits>0)
+     assert.match(await p.innerText('.sky-notice'),/regional map/)
+     assert.equal(await p.getAttribute('.sky-focus','data-market'),chosen)
+     await snap('markets-stalled')
+     if(await p.evaluate(()=>marketMap.gl)){
+       // Simulate the renderer switching mid-visit on a low-power device.
+       await tap('mapStep:next')
+       await p.waitForFunction(()=>marketMap.getZoom()>10)
+       const target=await p.getAttribute('.sky-focus','data-market')
+       await p.evaluate(()=>document.querySelector('#venue-map canvas').dispatchEvent(new Event('webglcontextlost',{cancelable:true})))
+       await p.waitForFunction(()=>marketMap&&!marketMap.gl&&marketMap.getZoom()>6&&marketMap.getZoom()<=7.5,null,{timeout:12500})
+       assert.equal(await p.getAttribute('.sky-focus','data-market'),target)
+       await snap('markets-renderer')
+       console.log('PASS',engine,'regional fallback after losing terrain during a venue search')
+     }
+   }finally{release();await p.unroute(roads)}
+   await tap('atlasMode:list')
+   await p.waitForSelector('.market-line')
+   if(renderer==='terrain'){
+     await tap('atlasMode:map')
+     await p.waitForSelector('.sky-ready[data-engine="flat"]')
+     await tap('atlasMode:list')
+   }
+   console.log('PASS',engine,renderer,'healthy streets, stalled fallback and map recovery')
    assert.deepEqual((await op('desk')).leads.filter(x=>x.data.lat!=null),markets)
    console.log('PASS',engine,'Nordic map, country filters, cluster, tour, offline fallback, landscape, no market mutations')
  })

@@ -143,6 +143,8 @@ body:has(.sky-desk){overflow:hidden;overscroll-behavior:none}
 .sky :is(.sky-ticket,.sky-focus).urgent{--pin:#ff709e}
 .sky-ticket i,.sky-facts i{border-radius:50%;display:inline-block;width:8px;height:8px;background:var(--pin);flex:none}
 .sky .sky-play,.sky .sky-find{background:var(--gold);color:#112028;gap:6px;padding:0 16px;min-height:52px;border-radius:18px}
+.sky .sky-more{flex:none;min-width:120px;font-size:14px;scroll-snap-align:start}
+[dir=rtl] .sky-more svg{transform:scaleX(-1)}
 .sky-play svg path{fill:currentColor}
 .sky .sky-play[aria-pressed=true]{color:#091e28;background:var(--accent)}
 .sky .sky-empty{font-size:14px;line-height:1.25;padding:6px;font-weight:685;max-width:min(460px,100%);color:var(--fog)}

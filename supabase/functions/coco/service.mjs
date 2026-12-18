@@ -280,7 +280,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(!p.force&&(p.version===undefined||p.version===head.version)&&(head?.id||null)===(p.since||null)&&requests.map(r=>r.id).join(',')===(p.pending||''))return {unchanged:true}
       const reports=await recentReports(db)
       const records=await db.query("select * from coco.records where kind='market' order by changed desc")
-      return {records,leads:await research.leads(records),reports,requests,connected:reportEnabled(env),marketVersion:head.version,marketWeek:await marketWeek(db.query)}
+      return {records,leads:await research.leads(records,{index:p.marketIndex===true}),reports,requests,connected:reportEnabled(env),marketVersion:head.version,marketWeek:await marketWeek(db.query)}
     }
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){

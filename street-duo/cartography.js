@@ -14,6 +14,29 @@ const nordMaps=(()=>{
  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
  const merc=([lng,lat])=>[lng/360,(1-Math.asinh(Math.tan(lat*radians))/Math.PI)/2]
  const at=([x,y])=>[360*x,tileLat(32*y)]
+ // Only count tiles covering the point in view. A neighbouring tile or
+ // a late response from the previous venue cannot make this view usable.
+ function streetCoverage(events){
+   const seen=new Set()
+   const key=c=>c.z+'/'+c.x+'/'+c.y
+   return {
+     forget:c=>{if(c)seen.delete(key(c))},
+     add:c=>{
+       if(!c)return
+       seen.add(key(c))
+       if(seen.size>512)seen.delete(seen.values().next().value)
+       events.streets(true)
+     },
+     has:(p,zoom)=>{
+       const [x,y]=merc(p),level=Math.round(zoom)
+       for(let z=Math.max(8,level-1);z<=Math.min(19,level+1);z++){
+         const n=2**z
+         if(seen.has(key({z,x:Math.floor((x+.5)*n),y:Math.floor(y*n)})))return true
+       }
+       return false
+     }
+   }
+ }
  function offset(center,zoom,right,down){
    if(!right&&!down)return center
    const [x,y]=merc(center),span=256*2**zoom
@@ -129,9 +152,12 @@ const nordMaps=(()=>{
      else if(!loaded||e.sourceId==='terrain')damage()
    })
    map.on('webglcontextlost',damage)
-   map.on('sourcedata',e=>{if(e.sourceId==='roads'&&e.tile?.state==='loaded')events.streets(true)})
+   const coverage=streetCoverage(events)
+   const tile=e=>e.coord?.canonical||e.tile?.tileID?.canonical
+   map.on('sourcedataloading',e=>{if(e.sourceId==='roads')coverage.forget(tile(e))})
+   map.on('sourcedata',e=>{if(!removed&&e.sourceId==='roads'&&e.tile?.state==='loaded')coverage.add(tile(e))})
    map.on('move',events.draw)
-   map.on('movestart',e=>{if(e.originalEvent)events.grab()})
+   map.on('movestart',e=>{events.moving();if(e.originalEvent)events.grab()})
    map.on('moveend',()=>{
      if(removed)return
      const p=map.getCenter(),c=limit(p)
@@ -148,8 +174,10 @@ const nordMaps=(()=>{
      highlight(high)
      events.ready()
    })
-   const timer=setTimeout(()=>{if(!loaded)damage()},12500)
+   // On a slow phone, switch once to the locally bundled flat map.
+   const timer=setTimeout(()=>{if(!loaded)damage()},el.clientWidth<700?7100:12500)
    return {
+     hasStreet:coverage.has,
      gl:true,getZoom:()=>map.getZoom()+1,getCenter:()=>map.getCenter(),bearing:()=>map.getBearing(),pitch:()=>map.getPitch(),
      project:p=>map.project(p),resize:()=>map.resize(),min:z=>map.setMinZoom(z-1),
      zoomBy:n=>map.easeTo({zoom:map.getZoom()+n,duration:events.motion(380)}),
@@ -188,14 +216,22 @@ const nordMaps=(()=>{
    const map=L.map(el,{center:ll(first.center),zoom:first.zoom,minZoom:2.5,maxZoom:19,zoomSnap:0,zoomDelta:.75,
      scrollWheelZoom:true,zoomControl:false,attributionControl:false,preferCanvas:true,trackResize:false})
    let selected='',high='',removed=false,band=0
+   // Leaflet's default image pane sits above street tiles. Keep the local
+   // imagery behind them so loaded street detail is actually visible.
+   const terrainPane=map.createPane('cocoTerrain')
+   terrainPane.style.zIndex='180'
+   terrainPane.style.pointerEvents='none'
    for(const [id,n,s] of art){
-     L.imageOverlay(absolute('nord-'+id+'.webp'),[[s,-11.25],[n,45]],{interactive:false})
+     L.imageOverlay(absolute('nord-'+id+'.webp'),[[s,-11.25],[n,45]],{interactive:false,pane:'cocoTerrain'})
        .on('load',()=>{if(!removed&&id==='terrain')events.ready()})
        .on('error',()=>{if(!removed&&id==='terrain')events.noMap()}).addTo(map)
    }
+   const coverage=streetCoverage(events)
    const roads=L.tileLayer(street,{
      minZoom:8,maxZoom:19,noWrap:true,bounds:[[49,-11],[82,45]],referrerPolicy:'origin',keepBuffer:1
-   }).on('tileerror',()=>events.streets(false)).on('tileload',()=>events.streets(true)).addTo(map)
+   }).on('tileerror',()=>{if(!removed)events.streets(false)})
+     .on('tileload',e=>{if(!removed)coverage.add(e.coords)})
+     .on('tileunload',e=>coverage.forget(e.coords)).addTo(map)
    const shapes=countries.map(code=>L.geoJSON(feature(code,data.countries[code]),{interactive:false}).addTo(map))
    const outline=L.polygon([],{color:'#73ffe2',weight:2,dashArray:'6 5',fillColor:'#25d6ba',fillOpacity:.12,interactive:false}).addTo(map)
    function highlight(code){
@@ -211,7 +247,7 @@ const nordMaps=(()=>{
      highlight(high)
    }
    style()
-   map.on('movestart',events.draw)
+   map.on('movestart',()=>{events.moving();events.draw()})
    map.on('move',events.draw)
    map.on('zoomend',style)
    map.on('dragstart boxzoomstart',events.grab)
@@ -225,6 +261,7 @@ const nordMaps=(()=>{
    map.on('mousemove',e=>events.hover(e.latlng))
    map.on('mouseout',()=>events.hover(null))
    return {
+     hasStreet:coverage.has,
      gl:false,getZoom:()=>map.getZoom(),getCenter:()=>map.getCenter(),bearing:()=>0,pitch:()=>0,
      project:p=>map.latLngToContainerPoint(ll(p)),resize:()=>map.invalidateSize({animate:false}),
      min:z=>map.setMinZoom(z),zoomBy:n=>map.setZoom(map.getZoom()+n,{animate:!!events.motion(1)}),

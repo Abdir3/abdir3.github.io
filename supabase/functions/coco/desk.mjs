@@ -47,9 +47,9 @@ export async function readDesk(p,{role,db,env,finance,research,dashboard,practic
      if(!legacy)result.marketWeek=await marketWeek(db.query)
      result.reports=await recentReports(db)
      result.requests=await pendingRequests(db.query)
-     result.leads=await research.leads(rows)
+     result.leads=await research.leads(rows,{index:p.marketIndex===true})
    }else if(overview){
-     const leads=await research.leads(rows)
+     const leads=await research.leads(rows,{index:true})
      result.leads=leads.filter(r=>r.data.verified&&r.data.deadline).map(planning)
    }
    result.records=legacy?rows:rows.map(row=>{

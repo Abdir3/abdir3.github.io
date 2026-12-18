@@ -74,7 +74,7 @@ test('Only signed, fresh research reaches staff. Replays, collisions, malformed 
  assert.equal(opened.digest,undefined)
  assert.deepEqual(await p.op('olderReports',{before:v.id}),[])
  await p.op('staff',{email:'taco@example.invalid',role:'kitchen',truck:'taco'})
- for(const action of ['marketFeed','marketReport','olderReports','requestResearch','cancelResearch','desk']){
+ for(const action of ['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','desk']){
    await assert.rejects(p.command(action,{id:v.id,before:v.id}),/denied/)
    await assert.rejects(p.command(action,{id:v.id,before:v.id},'taco'),/denied/)
  }
@@ -188,8 +188,48 @@ test('Matching official deadlines retain reviewed evidence and a change always n
    const find=list=>list.find(r=>r.data.title===v.name).data
    assert.equal(find(leads).verified,true)
    assert.equal(find(leads).evidence,v.evidence)
+   assert.equal(find(await upload([{...v,start:v.end}])).verified,false,'a changed event date needs its own review')
    assert.equal(find(await upload([{...v,deadline:null}])).verified,false)
  }
+})
+test('A touring market keeps separate dates and places on one organizer page, including after a later correction',async t=>{
+ const {key,post}=pair()
+ const p=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(p.close)
+ const publish=async items=>{
+   const v=report(items)
+   const res=await p.respond(post(v))
+   assert.equal(res.status,200)
+   const r=await res.json()
+   assert.deepEqual(r.skipped,[])
+   return (await p.op('marketReport',{id:v.id})).findings
+ }
+ const second={...row,start:'2030-07-17',end:'2030-07-18',place:'Malmö',lat:55.60,lng:13.00}
+ const third={...row,start:'2030-08-20',end:'2030-08-21'}
+ const fourth={...row,place:'Umeå',lat:63.82,lng:20.26}
+ // An existing, undated watch may turn into two weekends at the same city.
+ // Use the original key to exercise an upgrade with an existing report history.
+ const [watch]=await publish([{...row,start:null,end:null,deadline:null,terms:'Details to follow',lat:null,lng:null,mapSource:null}])
+ await p.db.query('update coco.market_leads set locator=$1 where id=$2',[row.source+'|2030|mat i parken',watch.lead])
+ const tour=[row,second,third,fourth]
+ const findings=await publish(tour)
+ assert.equal(new Set(findings.map(r=>r.lead)).size,4)
+ assert.equal(findings[0].lead,watch.lead)
+ assert.equal(findings.filter(r=>r.change==='added').length,3)
+ const first=await p.op('marketSave',{id:findings[0].lead,data:findings[0].data})
+ const recheck=await publish([fourth,{...second,fee:'730 SEK'},third,row])
+ assert.deepEqual(recheck.map(r=>r.lead),[3,1,2,0].map(i=>findings[i].lead))
+ assert.deepEqual(recheck.map(r=>r.change),['unchanged','updated','unchanged','unchanged'])
+ let desk=await p.op('desk',{section:'markets'})
+ assert.equal(desk.leads.filter(r=>r.data.title===row.name).length,3)
+ assert.equal(desk.records.find(r=>r.id===first.id).research.lead,first.id)
+ assert.equal(desk.leads.find(r=>r.id===findings[1].lead).data.fee,'730 SEK')
+ assert.equal(Object.keys(desk.marketWeek).length,4)
+ for(const r of recheck.slice(0,3))await p.op('marketSave',{id:r.lead,data:r.data})
+ desk=await p.op('desk',{section:'markets'})
+ assert.equal(desk.records.filter(r=>r.kind==='market').length,4)
+ assert.equal(desk.leads.filter(r=>r.data.title===row.name).length,0)
+ await assert.rejects(p.op('marketSave',{id:randomUUID(),data:findings[1].data}),/duplicate/)
 })
 
 test('An operator can queue only directory areas. A separate signed read returns no staff data. Only a completed report consumes the request.',async t=>{

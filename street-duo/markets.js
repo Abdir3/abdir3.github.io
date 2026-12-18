@@ -158,16 +158,27 @@ const reportSource=r=>reportFor(r)?button(r.suggested?'readReport:'+reportFor(r)
   `<span>${r.suggested?reportTag(r):t('Sammenlign med Grok','Compare with Grok','مقایسه با Grok')}<small>${reportTime(reportFor(r).created)}</small></span>`+ic('next',16),'feed-source'):''
 let reportPoll=0,checkingFeed=false,reportRun=0
 const marketRoom=()=>active==='manage'&&section==='markets'&&['owner','manager'].includes(role)
+// Keep an idle report inbox live. Never replace a draft, an open summary,
+// a scrolled archive or a control under the operator's finger or keyboard.
+function marketInUse(){
+ if(document.hidden||document.activeElement?.matches('input,select,textarea')||$('.atlas button:active'))return true
+ if(!sheet.open)return false
+ const inbox=sheet.querySelector('.feed-home')
+ return !inbox||sheet.scrollTop>2||inbox.querySelector('details[open],button:disabled,button:active,button:focus-visible')
+}
 async function refreshReports(force=false){
- if(!marketRoom()||checkingFeed||!force&&(!hasReports()||sheet.open||document.hidden||Date.now()-reportPoll<15000||
-  document.activeElement?.matches('input,select,textarea')||$('.atlas button:active')))return
+ if(!marketRoom()||checkingFeed||!force&&(!hasReports()||Date.now()-reportPoll<15000||marketInUse()))return
  const before=desk,run=viewKey
  checkingFeed=true
  reportPoll=Date.now()
  try{
-   const res=await rpc('marketFeed',{version:desk.marketVersion,since:desk.reports?.[0]?.id,pending:desk.requests?.map(r=>r.id).join(','),force})
-   if(!marketRoom()||before!==desk||run!==viewKey||res.unchanged||!force&&(sheet.open||document.activeElement?.matches('input,select,textarea')))return
+   const res=await rpc('marketFeed',{marketIndex:true,version:desk.marketVersion,since:desk.reports?.[0]?.id,pending:desk.requests?.map(r=>r.id).join(','),force})
+   if(!marketRoom()||before!==desk||run!==viewKey||res.unchanged||!force&&marketInUse())return
    const previous=desk.reports?.[0]?.id
+   const inbox=sheet.open&&sheet.querySelector('.feed-home')
+   const headerChanged=inbox&&(previous!==res.reports[0]?.id||res.connected!==desk.providers.reports||
+     desk.requests?.map(r=>r.id).join(',')!==res.requests.map(r=>r.id).join(',')||
+     JSON.stringify(desk.marketWeek)!==JSON.stringify(res.marketWeek))
    desk.marketVersion=res.marketVersion
    desk.marketWeek=res.marketWeek
    desk.reports=res.reports
@@ -181,11 +192,14 @@ async function refreshReports(force=false){
      const box=$('.atlas .results-stack')
      if(box){
        const template=document.createElement('template')
-       template.innerHTML=atlas()
+       template.innerHTML=atlas(Math.max(marketChunk,box.querySelectorAll('.market-line').length))
        box.replaceWith(template.content.querySelector('.results-stack'))
+       const area=template.content.querySelector('.area-selection')
+       if(area)$('.atlas .area-selection')?.replaceWith(area)
        if(anchor)document.querySelector('[data-do="'+CSS.escape(anchor)+'"]')?.focus({preventScroll:true})
      }
    }
+   if(!force&&headerChanged&&inbox.isConnected)inbox.innerHTML=reportHome()
    if(!force&&desk.reports[0]?.id!==previous){
      const alert=$('.sky-announcement')
      if(alert)alert.textContent=reportWords().recent+' · '+shiftNumber(desk.reports[0]?.receipt.accepted||0)+' '+reportWords().results.toLowerCase()
@@ -252,20 +266,21 @@ function priorReports(reports){
 async function showReports(){
  if(!hasReports())return importHelp()
  reportRun++
+ modal(`<div class="report-inbox feed-home">${reportHome()}</div>`,'sheetbody market-sheet')
+}
+function reportHome(){
  const w=reportWords(),rows=desk.reports||[],r=rows[0]
- modal(`<div class="report-inbox">
-   <small class="stage-label">${reportMode()}</small>
+ return `<small class="stage-label">${reportMode()}</small>
    <h3>${w.title}</h3>
    ${requestedAreas()}
-   ${r?`<section class="feed-feature"><strong>${w.recent}</strong>
+   ${r?`<section class="feed-feature" aria-live="polite"><strong>${w.recent}</strong>
     ${reportSummary(r)}
     ${button('readReport:'+r.id,t('Se alle funn','View all findings','مشاهده همه یافته‌ها')+' · '+shiftNumber(r.receipt.accepted)+ic('next',18),'btn full')}</section>`:''}
    ${weeklyMarkets()}
    <div class="feed-tools">${button('reportRefresh',t('Oppdater','Refresh','تازه‌سازی'),'soft-action')}
     ${button('grokManual',ic('search',16)+w.manual,'soft-action')}</div>
    ${rows.length>1?`<h4>${w.history}</h4><div class="feed-archive">${priorReports(rows.slice(1))}</div>`:''}
-   ${rows.length===reportSize?button('olderReports:'+rows.at(-1).id,w.more,'addmore'):''}
-   </div>`,'sheetbody market-sheet')
+   ${rows.length===reportSize?button('olderReports:'+rows.at(-1).id,w.more,'addmore'):''}`
 }
 async function earlierReports(id,x,b){
  const box=$('.feed-archive')
@@ -404,7 +419,24 @@ Object.assign(ops,{
  reportRefresh:async(_,x,b)=>{if(b.disabled)return;b.disabled=true;try{await refreshReports(true);if(b.isConnected&&sheet.open)showReports()}finally{b.disabled=false}}
 })
 
-function atlas(){
+// The search index and pins cover the entire set. Only build the next
+// block of rows when requested, including for festivals sharing a venue.
+const marketChunk=36
+function marketPage(list,from=0,end=from+marketChunk){
+ const html=list.slice(from,end).map((r,i)=>marketRow(r,from+i)).join('')
+ if(end>=list.length)return html
+ return html+button('moreMarkets',t('Vis flere','Show more','نمایش بیشتر')+
+   ' · <bdi dir="ltr">'+shiftNumber(end)+' / '+shiftNumber(list.length)+'</bdi>','addmore')
+}
+function moreMarkets(_,x,b){
+ const list=b.closest('.cluster-list')?.venues||cleanMarkets()
+ const from=b.parentElement.querySelectorAll('.market-line').length
+ const before=b.previousElementSibling
+ b.insertAdjacentHTML('beforebegin',marketPage(list,from))
+ b.remove()
+ before?.nextElementSibling?.focus({preventScroll:true})
+}
+function atlas(limit=marketChunk){
  const w=marketWords(),list=cleanMarkets()
  const filtered=!!atlasCountry||Object.values(atlasFilters).some(Boolean)
  const checked=opportunities().map(r=>r.data).filter(d=>verifiedDate(d)&&validDay(d.checked)&&d.checked<=today()).map(d=>d.checked).sort().at(-1)
@@ -431,7 +463,7 @@ function atlas(){
    ${atlasFilters.unmapped?'<p class="needs-point">'+ic('pin',17)+t('Viser kun funn uten kartpunkt','Only showing findings without a pin','فقط یافته‌های بدون نشان روی نقشه')+'</p>':''}
    ${atlasCountry?'<small class="distance-key">'+townSearch.country(atlasCountry)+'</small>':''}
    ${proximity?'<small class="distance-key">'+proximity+'</small>':''}
-   ${list.map(marketRow).join('')||empty(nothing)}
+   ${marketPage(list,0,limit)||empty(nothing)}
   </section>
   <div class="market-actions">${button('profile',ic('user',18)+w.profile,'soft-action')}</div>
   </div></div></div>`
@@ -479,13 +511,35 @@ async function marketRpc(action,p){
  try{return await rpc(action,p)}
  catch(e){throw problem(marketErrors()[e.message]||errorMsg())}
 }
+// A large index omits application URLs, requirements and other long fields.
+// Read those from the staff service before displaying or saving a suggestion.
+async function fullMarket(row,next){
+ const scope=desk,run=++reportRun
+ modal(`<div class="fetch-market" role="status"><h3 dir="auto">${esc(row.data.title)}</h3><p>${t('Henter detaljer …','Loading details…','در حال دریافت جزئیات…')}</p></div>`,'sheetbody market-sheet')
+ const current=()=>scope===desk&&run===reportRun&&marketRoom()&&sheet.open&&sheet.querySelector('.fetch-market')
+ let full
+ try{
+   full=await marketRpc('marketLead',{id:row.id})
+   if(full.id!==row.id||full.brief||!full.data?.source)throw Error('marketMissing')
+ }catch{
+   if(current())modal(`<h3>${t('Kunne ikke hente markedet','Could not load the event','اطلاعات بازار بارگیری نشد')}</h3>
+     <p dir="auto">${esc(row.data.title)}</p>${button('place:'+row.id,t('Prøv igjen','Retry','تلاش دوباره'),'btn sun full')}`,'sheetbody market-sheet')
+   return
+ }
+ if(!current())return
+ row.data=full.data
+ delete row.brief
+ return next()
+}
 function marketDetails(id){
  const row=findMarket(id);if(!row)return
+ if(row.brief)return fullMarket(row,()=>marketDetails(id))
  const d=row.data,w=marketWords()
  marketSelection=id
  const details=(label,value)=>`<div><dt>${label}</dt><dd dir="auto">${esc(value||w.unknown)}</dd></div>`
  const destination=point(d)?d.lat+','+d.lng:d.location
- const directions=point(d)?orgLink('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(destination),t('Veibeskrivelse i Google Maps','Directions in Google Maps','مسیریابی با Google Maps'),'directions-link'):
+ const showPin=point(d)&&atlasMode==='list'
+ const directions=point(d)?orgLink('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(destination),showPin?'Google Maps':t('Veibeskrivelse i Google Maps','Directions in Google Maps','مسیریابی با Google Maps'),'directions-link'):
    destination?`<div class="venue-unknown">
     <b>${t('Nøyaktig sted er ikke bekreftet','Exact venue unconfirmed','محل دقیق تأیید نشده است')}</b>
     <small>${t('Velg et sted for å undersøke området. Markedet får ingen nål før vi har en kilde.',
@@ -497,8 +551,8 @@ function marketDetails(id){
  const dst=d.apply||d.source,canApply=!!dst&&!['closed','not_open'].includes(d.applicationState)&&['plan','apply'].includes(d.status)
  const links=[[d.feeSource,w.fee],[d.dateSource,w.dates],[d.mapSource,t('Kartpunkt','Venue source','منبع موقعیت')]].map(([link,s])=>orgLink(link,s)).join('')
  modal(`<div class="market-view"><small class="stage-label">${statusOf(d)}${d.region?' · '+esc(d.region):''}</small>
-  <h3 dir="auto">${esc(d.title)}</h3><p>${esc(d.location)}<br>${when(d)}</p>
-  ${directions}
+  <h3 dir="auto">${esc(d.title)}</h3><p><bdi>${esc(d.location)}</bdi><br>${when(d)}</p>
+  ${showPin?`<div class="venue-routes">${button('reportPin:'+id,ic('mapFold',17)+reportWords().pin,'soft-action')}${directions}</div>`:directions}
   ${point(d)&&reportFor(row)?'<small class="access-note">'+t('Kartpunktet viser arrangementsområdet. Avklar innkjøring med arrangøren.','The pin marks the event area. Confirm vehicle access with the organizer.','نشان، محوطهٔ رویداد را مشخص می‌کند. مسیر ورود خودرو را با برگزارکننده هماهنگ کنید.')+'</small>':''}
   ${reportSource(row)}
   <div class="market-deadline ${verifiedDate(d)?'verified':'uncertain'}">${ic(verifiedDate(d)?'check':'clock',19)}
@@ -506,7 +560,7 @@ function marketDetails(id){
    ${verifiedDate(d)?'<small>'+deadlineTag(d)+'</small>':''}</span>${marketBadge(d)}</div>
   <div class="source-line">${orgLink(d.source,w.source)}
    <small>${dateCheck()} · ${validDay(d.checked)&&d.checked<=today()?dated(d.checked):'—'}</small></div>
-  ${d.evidence?'<p class="source-note">'+esc(d.evidence)+'</p>':''}
+  ${d.evidence?'<p class="source-note" dir="auto">'+esc(d.evidence)+'</p>':''}
   <dl>${details(w.fee,d.fee)+details(w.requirements,d.requirements)+details(w.terms,d.terms)}</dl>
   <div class="atlas-sources">${links}</div>
   <div class="market-tools">${button('editMarket:'+id,ic('edit',17)+shiftWords().edit,'soft-action')}${row.suggested?'':button('letters:'+id,d.status==='apply'?t('Se utkast','Review drafts','بررسی پیش‌نویس‌ها'):w.letters,'soft-action')}</div>
@@ -516,7 +570,9 @@ function marketDetails(id){
 
 
 function marketEditor(id='new',patch){
- const row=findMarket(id),d=row?{...row.data,...patch}:(localArea?{
+ const row=findMarket(id)
+ if(row?.brief)return fullMarket(row,()=>marketEditor(id,patch))
+ const d=row?{...row.data,...patch}:(localArea?{
    location:localArea.kind==='s'?localArea.municipality:localArea.name,region:localArea.region
  }:{}),w=marketWords()
  modal(`<h3>${row?shiftWords().edit:w.add}</h3><form id="market-editor">
@@ -624,6 +680,7 @@ function importHelp(){
 
 function prepareLetter(id){
  const r=findMarket(id);if(!r)return
+ if(r.brief)return fullMarket(r,()=>prepareLetter(id))
  const d=r.data,c=records('profile')[0]?.data,w=marketWords()
  if(!c?.name)return companyProfile(id)
  const hasAI=desk.providers?.ai
@@ -642,6 +699,7 @@ async function createLetter(id,method,b){
  const parent=b.closest('dialog')
  try{
    if(row.suggested){
+     if(row.brief)return marketDetails(id)
      await marketRpc('marketSave',{id:row.id,data:row.data})
      await manage()
    }
@@ -765,7 +823,7 @@ Object.assign(ops,{
  atlasMode:key=>{if(key==='map')delete atlasFilters.unmapped;atlasMode=key;scrollTo({top:0,behavior:'instant'});renderDesk()},atlasFilter:filterMarkets,
  clearTown:()=>{localArea=null;if(atlasMode==='map')nordic.home();else renderDesk()},
  clearFilter:()=>{atlasFilters={};localArea=null;atlasCountry='';close();if(atlasMode==='map')nordic.home();else renderDesk()},
- place:marketDetails,editMarket:id=>marketEditor(id),profile:companyProfile,letters,prepare:prepareLetter,
+ moreMarkets,place:marketDetails,editMarket:id=>marketEditor(id),profile:companyProfile,letters,prepare:prepareLetter,
  readLetter:i=>presentLetter(letterList[Number(i)]),returnLetter:()=>presentLetter(letterView),
  makeLetter:createLetter,copyAnswer,copyGrok,deliverLetter,grok:showReports,
  useMenu:()=>{

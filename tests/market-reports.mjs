@@ -55,12 +55,16 @@ for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48
  await p.locator('.shift-reports').scrollIntoViewIfNeeded()
  await snap('feed-overview')
  await tap('shiftReports')
- await p.waitForSelector('.report-inbox')
- await tap('close')
+ await p.waitForSelector('.feed-home')
  await p.waitForSelector('.sky-ready',{timeout:22000})
  assert.equal(await p.locator('.sky-ticket').count(),3)
  await p.waitForSelector('.sky-reports.recent')
  const latest=await send(local,batches[1])
+ // No button press or navigation. The digest and the map behind it both advance.
+ await p.waitForSelector('.feed-home .feed-feature [data-do="readReport:'+latest.id+'"]',{timeout:35000})
+ assert.equal(await p.locator('.feed-home .feed-archive [data-do="readReport:'+first.id+'"]').count(),1)
+ await tap('close')
+ console.log('PASS',model,'open Grok inbox receives a new signed report with the earlier digest retained')
  const current=await op('desk')
  assert.equal(current.leads.length,expected.length)
  assert.equal(current.reports.length,2)
@@ -113,6 +117,40 @@ for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48
  await p.waitForSelector('.linked-feed')
  assert.equal(await p.locator('.market-line').count(),expected.length)
  await snap('feed-list')
+ const input=p.locator('#town-search')
+ const findEvent=async(target,query)=>{
+   await input.fill(query)
+   const hit=p.locator('.market-hit[data-do="seekMarket:'+target.id+'"]')
+   await hit.waitFor({state:'visible'})
+   assert.ok((await hit.textContent()).includes(target.data.title))
+   return hit
+ }
+ const venueControls=async lang=>{
+   const box=p.locator('.market-view .venue-routes')
+   await box.waitFor({state:'visible'})
+   await snap('feed-directions-'+lang)
+   assert.equal(await box.locator('button').count(),1)
+   assert.equal(await box.locator('.directions-link').count(),1)
+   assert.ok(await box.evaluate(el=>[...el.children].every(n=>{
+     const rect=n.getBoundingClientRect()
+     return rect.height>=44&&rect.bottom<innerHeight&&n.contains(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2))
+   })),'Both map actions must be tappable before scrolling')
+ }
+ await findEvent(gothenburg,'goteborg')
+ await p.waitForSelector('[data-do="pickTown:0"]')
+ await p.waitForFunction(()=>document.querySelector('#town-result-0')?.dataset.do==='pickTown:0')
+ await snap('feed-matches')
+ await tap('townScope:NO')
+ await p.waitForFunction(()=>document.querySelectorAll('.market-hit').length===0)
+ await tap('townScope:SE')
+ await tap('seekMarket:'+gothenburg.id)
+ await p.waitForSelector('.market-view')
+ assert.equal(await p.innerText('.market-view h3'),gothenburg.data.title)
+ await venueControls('nb')
+ await tap('reportPin:'+gothenburg.id)
+ await p.waitForSelector('.sky-focus',{timeout:20000})
+ assert.match(await p.innerText('.sky-description'),/Göteborg/i)
+ await tap('atlasMode:list')
  await tap('grok')
  await tap('readReport:'+first.id)
  await p.waitForSelector('.feed-finding')
@@ -125,6 +163,16 @@ for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48
  for(const lang of ['en','fa']){
    await p.selectOption('[data-lang]',lang)
    await p.waitForSelector('html[dir="'+(lang==='fa'?'rtl':'ltr')+'"] .linked-feed')
+   await findEvent(gothenburg,anchor.title)
+   await p.waitForFunction(()=>!!document.querySelector('.town-source'))
+   await snap('feed-find-'+lang)
+   await input.press('ArrowDown')
+   const active=await input.getAttribute('aria-activedescendant')
+   assert.equal(await p.locator('#'+active).getAttribute('data-do'),'seekMarket:'+gothenburg.id)
+   await input.press('Enter')
+   await p.waitForSelector('.market-view')
+   await venueControls(lang)
+   await tap('close')
    await tap('grok');await tap('readReport:'+latest.id)
    await p.waitForSelector('.feed-finding')
    await snap('feed-report-'+lang)
@@ -137,6 +185,13 @@ for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48
      const below=document.querySelector('.sky-dock')?.getBoundingClientRect()
      return marker&&below&&marker.bottom<below.top-12&&marker.top>document.querySelector('.sky-top').getBoundingClientRect().bottom
    },null,{timeout:9000})
+   if(process.env.COCO_MAP_PREVIEW!=='1'){
+     // The animated flight also passes zoom 7 on the way in. Wait for the
+     // actual regional fallback with the selected venue still on screen.
+     await p.waitForFunction(()=>Math.abs(marketMap.getZoom()-7)<.001&&
+       document.querySelector('.sky-notice:not([hidden])')&&document.querySelector('.sky-focus'),null,{timeout:13000})
+     assert.equal(await p.getAttribute('.sky-focus','data-market'),gothenburg.id)
+   }
    await snap('feed-point-'+lang)
    await tap('atlasMode:list')
  }
@@ -173,6 +228,12 @@ for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48
  }
  const [missing]=updated.leads.filter(r=>r.data.lat==null)
  assert.ok(missing)
+ await findEvent(missing,missing.data.title)
+ await tap('seekMarket:'+missing.id)
+ await p.waitForSelector('.venue-unknown')
+ assert.equal(await p.locator('.market-view [data-do^="reportPin:"]').count(),0)
+ await tap('close')
+ console.log('PASS',model,'event and place search, diacritics, keyboard, country filters and unsited event details')
  await tap('unmapped')
  await p.waitForSelector('.needs-point')
  assert.equal(await p.locator('.market-line').count(),1)

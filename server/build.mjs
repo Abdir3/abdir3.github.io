@@ -4,7 +4,8 @@ import {shopAddress} from '../supabase/functions/coco/site.mjs'
 import {cp,mkdir,writeFile,readdir,lstat} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import path from 'node:path'
-const root=fileURLToPath(new URL('../',import.meta.url)),out=path.join(root,'.coco',process.argv.includes('--verify')?'verify-site':'site')
+const target=process.argv.includes('--verify')?'.coco/verify-site':'.coco/site'
+const root=fileURLToPath(new URL('../',import.meta.url)),out=path.join(root,target)
 const {PUBLIC_SUPABASE_URL:supabase,PUBLIC_SITE_URL:address,PUBLIC_SMS_SUPPORT:smsSupport=''}=process.env
 if(!/^https:\/\/[a-z0-9]+\.supabase\.co$/.test(supabase||''))throw Error('Supply the HTTPS Supabase project URL')
 let publicUrl
@@ -23,7 +24,7 @@ async function checkContents(dir=''){
  for(const e of await readdir(path.join(out,dir),{withFileTypes:true})){
   const key=dir+e.name
   if(e.isDirectory()&&key==='assets')await checkContents(key+'/')
-  else if(!e.isFile()||!allowed.has(key))throw Error('Use an empty .coco/site output directory. Unexpected contents found.')
+  else if(!e.isFile()||!allowed.has(key))throw Error('Use an empty '+target+' output directory. Unexpected contents found.')
  }
 }
 await checkContents()
@@ -41,4 +42,4 @@ ${rootPath}sw.js
 ${rootPath}site.js
   Cache-Control: no-cache
 `)
-console.log('Static frontend prepared in .coco/site')
+console.log('Static frontend prepared in '+target)
