@@ -2,6 +2,7 @@ import {handler} from './http.mjs'
 import {mobileNumber} from './service.mjs'
 import {settings,digest} from './test-settings.mjs'
 import {mtClient,mtConfigured} from './vipps-mt.mjs'
+import {testWalletDomain} from './google-pay.mjs'
 import {requireOK as ok} from './catalog.mjs'
 
 const home='https://abdir3.github.io/street-duo/'
@@ -57,9 +58,11 @@ export async function siteTest({raw,db:source,makeStripe,send=fetch,...options})
    return send(url,{...request,redirect:'error'})
  }
  const wallet=mtConfigured(raw)?mtClient(raw,options.walletTransport,options.clock):null
+ const stripe=stripeOK?makeStripe(env.STRIPE_SECRET_KEY):null
  const profile={isolated:true,site:true,home,open:()=>stripeOK,recipient,
+   domain:raw.COCO_TEST_GOOGLE_PAY==='off'?null:testWalletDomain(stripe,options.clock),
    wallet,walletEnabled:!!wallet&&raw.COCO_TEST_VIPPS_ENABLED==='true',
    formatMessage:message,finance:source.query}
  return handler({...options,env,db:siteTestDatabase(source),testProfile:profile,
-   stripe:stripeOK?makeStripe(env.STRIPE_SECRET_KEY):null,send:sendOrderMessage,allowTestTransport:true})
+   stripe,send:sendOrderMessage,allowTestTransport:true})
 }

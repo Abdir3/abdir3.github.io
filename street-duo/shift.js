@@ -40,6 +40,38 @@ function shiftTools(edit=false){
  ${tool('salesCheck','check',salesCheckLabel())}${tool('webCopy','edittext',w.text)}${tool('history','undo',w.history)}${tool('voiceType','mic',t('Skriv kommando','Type command','نوشتن دستور'))}</div>`,'sheetbody')
 }
 const salesCheckLabel=()=>t('Sjekk nettbestilling','Check online ordering','بررسی سفارش آنلاین')
+function googlePayStatus(){
+ if(service.googlePay)return t('Testdomenet er aktivt. Vises på enheter som støtter Google Pay.','Test domain active. Shown on supported devices.','دامنهٔ آزمایشی فعال است. در دستگاه‌های سازگار نمایش داده می‌شود.')
+ if(service.googlePayDomain==='missing')return t('Registrer testdomenet hos Stripe','Register the test domain with Stripe','دامنهٔ آزمایشی را در Stripe ثبت کنید')
+ if(service.googlePayDomain==='unavailable')return t('Kan ikke sjekke Stripe nå. Prøv igjen.','Cannot check Stripe right now. Try again.','فعلاً بررسی Stripe ممکن نیست. دوباره تلاش کنید.')
+ return t('Sjekk domenet i Stripe Sandbox.','Check the domain in Stripe Sandbox.','دامنه را در محیط آزمایشی Stripe بررسی کنید.')
+}
+function googlePaySetup(id){
+ if(role!=='owner'||!service.siteTest||service.googlePayDomain!=='missing')return
+ modal(`<h3 dir="ltr">Google Pay · TEST</h3><p>${t(
+   'Registrer abdir3.github.io i Stripe Sandbox? Dette gjelder bare testbestillinger. Ingen penger trekkes.',
+   'Register abdir3.github.io in Stripe Sandbox? This only affects test orders. No money moves.',
+   'دامنهٔ abdir3.github.io در محیط آزمایشی Stripe ثبت شود؟ این تغییر فقط برای سفارش‌های آزمایشی است و پولی برداشت نمی‌شود.')}</p>
+   <p role="alert" class="err"></p>
+   ${button('googlePayRegister:'+id,t('Registrer testdomene','Register test domain','ثبت دامنهٔ آزمایشی'),'btn dark full')}
+   ${button('salesCheck:'+id,t('Tilbake','Back','بازگشت'),'btn full')}`,'sheetbody')
+}
+async function googlePayRegister(id,_,btn){
+ if(role!=='owner'||!service.siteTest||service.googlePayDomain!=='missing'||btn.disabled)return
+ btn.disabled=true
+ try{
+   const result=await rpc('registerGooglePayTest',{domain:'abdir3.github.io',siteTest:true})
+   if(!btn.isConnected)return
+   if(result.status!=='active')throw Error('domain')
+   say(t('Google Pay er klart for test.','Google Pay is ready for testing.','Google Pay برای آزمایش آماده است.'))
+   await checkOrdering(id)
+ }catch{
+   if(btn.isConnected){
+     btn.disabled=false
+     sheet.querySelector('.err').textContent=t('Sjekk domenet i Stripe Sandbox og prøv igjen.','Check the domain in Stripe Sandbox and retry.','دامنه را در محیط آزمایشی Stripe بررسی و دوباره امتحان کنید.')
+   }
+ }
+}
 let checkRun=0
 async function checkOrdering(id){
  const key=++checkRun,screen=viewKey
@@ -65,7 +97,7 @@ async function checkOrdering(id){
  const change='truckEdit:'+v.id
  const count=available.length+' / '+menu.length
  const stripeOn=service.online&&(!service.siteTest||!service.paymentMethods||service.paymentMethods.includes('stripe'))
- const methods=[stripeOn?'Stripe Sandbox':'',hasVippsTest()?'Vipps Test':''].filter(Boolean)
+ const methods=[stripeOn?'Stripe Sandbox':'',service.googlePay?'Google Pay':'',hasVippsTest()?'Vipps Test':''].filter(Boolean)
  const orders=service.siteTest?[testLabel(),...methods].join(' · '):t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
  const closed=t('Nettbestilling er stengt','Online ordering is closed','سفارش آنلاین بسته است')
  modal(`<h3>${salesCheckLabel()}</h3>
@@ -78,6 +110,8 @@ async function checkOrdering(id){
   ${check('kitchen',connected,orderMode(),connected?t('Kjøkkenet er tilkoblet','Kitchen connected','آشپزخانه متصل است'):t('Åpne på kjøkkenskjermen','Open on the kitchen screen','روی نمایشگر آشپزخانه باز کنید'),'focus:'+v.id)}
   ${check('address',!!service.salesSite&&service.salesSite===site.publicUrl,t('Nettadresse','Shop address','نشانی فروشگاه'),service.salesSite===site.publicUrl&&service.salesSite?service.salesSite:t('Demo · velg nettadresse for betaling før du trykker skilt.','Demo · confirm the checkout address before printing signs.','نسخهٔ نمایشی · پیش از چاپ، نشانی پرداخت را تأیید کنید.'))}
  ${check('stripe',stripeOn,'Stripe',service.siteTest&&stripeOn?testNotice():stripeOn?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
+  ${service.siteTest&&(service.googlePay||service.googlePayDomain)?check('google-pay',service.googlePay,'Google Pay · TEST',googlePayStatus(),
+    role==='owner'&&service.googlePayDomain==='missing'?'googlePaySetup:'+v.id:null):''}
   ${service.vippsTest||hasVippsTest()?check('vipps',hasVippsTest(),'Vipps · TEST',hasVippsTest()?walletTestNote():
     service.vippsTest==='configured'?t('Testoppsett klart, men slått av','Test credentials configured, switched off','آزمایشی تنظیم شده و خاموش است'):
     t('Valgfritt · mangler testoppsett','Optional · test setup needed','اختیاری · نیاز به تنظیم آزمایشی')):''}
@@ -88,6 +122,7 @@ async function checkOrdering(id){
 }
 Object.assign(ops,{
  salesCheck:checkOrdering,
+ googlePaySetup,googlePayRegister,
  checkMenu:id=>{close();menuTruck=id;section='menu';scrollTo(0,0);return manage()}
 })
 const asDay=x=>new Intl.DateTimeFormat(locale(),{day:'numeric',month:'short',calendar:'gregory',timeZone:'Europe/Oslo'}).format(new Date(x+'T12:00:00Z'))

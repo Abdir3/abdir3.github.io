@@ -738,7 +738,7 @@ function checkoutMethods(preferred){
    <span><b dir="ltr">${label}</b><small>${hint}</small></span></label>`
  return `<fieldset class="checkout-methods">
    <legend>${t('Velg testbetaling','Choose test payment','انتخاب پرداخت آزمایشی')}</legend>
-   ${service.paymentMethods.includes('stripe')?option('stripe','Stripe',t('Testkort','Test card','کارت آزمایشی')):''}
+   ${service.paymentMethods.includes('stripe')?option('stripe',service.googlePay?'Google Pay / Stripe':'Stripe',t('Testkort','Test card','کارت آزمایشی')):''}
    ${option('vipps','Vipps',t('Testapp','Test app','برنامهٔ آزمایشی'))}
  </fieldset>`
 }
@@ -848,14 +848,29 @@ const setPending=p=>{
  pending=p
  return true
 }
+let stripeLoading
 function stripeSDK(){
  if(window.Stripe)return Promise.resolve()
- return new Promise((resolve,reject)=>{
-   const script=document.createElement('script');script.src='https://js.stripe.com/v3/';script.onload=resolve;script.onerror=reject;document.head.append(script)
+ if(stripeLoading)return stripeLoading
+ stripeLoading=new Promise((resolve,reject)=>{
+   const script=document.createElement('script')
+   const timer=setTimeout(failed,10000)
+   function failed(){
+     clearTimeout(timer)
+     script.onload=script.onerror=null
+     script.remove()
+     stripeLoading=null
+     reject(Error('Stripe unavailable'))
+   }
+   script.src='https://js.stripe.com/v3/'
+   script.onload=()=>{if(!window.Stripe)return failed();clearTimeout(timer);resolve()}
+   script.onerror=failed
+   document.head.append(script)
  })
+ return stripeLoading
 }
 const testLabel=()=>t('Testbestilling','Test order','سفارش آزمایشی')
-const testNotice=()=>t('Vi bruker et testkort fra Stripe. Ingen penger trekkes, og det lages ikke mat.','We use a Stripe test card. No money moves and no food will be made.','از کارت آزمایشی Stripe استفاده می‌کنیم. پولی برداشت و غذایی آماده نمی‌شود.')
+const testNotice=()=>t('Test via Stripe. Ingen penger trekkes, og det lages ikke mat.','Stripe test. No money moves and no food will be made.','پرداخت آزمایشی با Stripe. پولی برداشت و غذایی آماده نمی‌شود.')
 const demoName=()=>t('Demoordre','Demo order','سفارش نمایشی')
 const demoNotice=()=>t('Ingen betaling. Bestillingen vises på demokjøkkenet. Det lages ikke mat.','No payment. Your order goes to the demo kitchen. No food will be made.','پرداختی انجام نمی‌شود. سفارش به آشپزخانهٔ نمایشی می‌رود و غذایی تهیه نمی‌شود.')
 const reviewTotal=()=>t('Totalt','Total','جمع')
@@ -1173,9 +1188,139 @@ async function confirmDemoOrder(){
    }else demoRecheck(d.token)
  }finally{submitting=false}
 }
-function showTestCard(box,token){
+const expressSlot=()=>`<div class="express-slot" aria-busy="true" inert>
+ <div class="express-native" dir="ltr"></div>
+ <div class="express-wait" role="status">${t('Sjekker betalingsvalg …','Checking payment options…','در حال بررسی روش‌های پرداخت…')}</div>
+ <div class="express-or">${t('eller','or','یا')}</div></div>`
+let stopExpress
+function clearExpress(){
+ const cleanup=stopExpress
+ stopExpress=null
+ cleanup?.()
+}
+// Stripe supplies and localizes the actual button. A missing SDK, unsupported
+// browser or unavailable wallet must leave the ordinary card route usable.
+async function mountGooglePay(box,token,{wallet,client,elements}){
+ const slot=box.querySelector('.express-slot')
+ if(!slot)return
+ const test=!!wallet
+ const primary=box.querySelector('.paybtn'),edit=box.querySelector('[data-do=abandon]')
+ const err=box.querySelector('.err')
+ const current=()=>slot.isConnected&&active==='checkout'&&pending?.token===token&&get('pending',null)?.token===token
+ const unavailable=()=>t('Google Pay ble ikke fullført. Prøv igjen eller bruk kort.','Google Pay didn’t complete. Try again or use the card.','پرداخت Google Pay انجام نشد. دوباره تلاش کنید یا از کارت استفاده کنید.')
+ let element,closed=false,open=false,confirming=false,ready=false,delay
+ const closeSheet=()=>{
+   open=false
+   if(current()){
+     primary.inert=false
+     if(edit)edit.inert=false
+   }
+ }
+ function cleanup(){
+   if(closed)return
+   closed=true
+   clearTimeout(timer);clearTimeout(delay)
+   closeSheet()
+   try{element?.destroy()}catch{}
+   slot.remove()
+ }
+ const timer=setTimeout(cleanup,11500)
+ stopExpress=cleanup
+ try{
+   if(test){
+     await stripeSDK()
+     if(closed||!current())return cleanup()
+     client=Stripe(wallet.pk,{locale:lang==='nb'?'nb':'en'})
+     elements=client.elements({mode:'payment',amount:wallet.amount,currency:'nok',captureMethod:'manual',
+       paymentMethodTypes:['card'],appearance:{variables:{borderRadius:'16px'}}})
+   }
+   element=elements.create('expressCheckout',{
+     buttonHeight:54,buttonTheme:{googlePay:'black'},buttonType:{googlePay:'pay'},
+     paymentMethods:{googlePay:'always',applePay:'never',link:'never',amazonPay:'never',paypal:'never',klarna:'never'}
+   })
+   element.on('loaderror',()=>{if(!confirming)cleanup()})
+   element.on('ready',event=>{
+     if(closed||ready)return
+     if(!current()||!event?.availablePaymentMethods?.googlePay)return cleanup()
+     clearTimeout(timer)
+     ready=true
+     slot.setAttribute('aria-busy','false')
+     // Do not let a second tap on Continue open the native wallet.
+     delay=setTimeout(()=>{if(current())slot.inert=false},450)
+   })
+   element.on('click',event=>{
+     if(closed||!ready||slot.inert||open||submitting||!current()||!navigator.onLine||event.expressPaymentType!=='google_pay'){
+       event.reject()
+       if(!navigator.onLine)err.textContent=t('Du er frakoblet','You are offline','اتصال به اینترنت قطع است')
+       if(!current())queueGuestSync()
+       return
+     }
+     err.textContent=''
+     open=true
+     primary.inert=true
+     if(edit)edit.inert=true
+     event.resolve()
+   })
+   element.on('cancel',()=>{if(!confirming)closeSheet()})
+   element.on('confirm',async event=>{
+     if(confirming)return
+     const fail=()=>{
+       try{event.paymentFailed({reason:'fail',message:unavailable()})}catch{}
+       if(current())err.textContent=unavailable()
+     }
+     if(closed||!open||submitting||!current()||!navigator.onLine||event.expressPaymentType!=='google_pay'){
+       fail();closeSheet();if(!current())queueGuestSync();return
+     }
+     submitting=confirming=true
+     let sent=false
+     try{
+       const result=await elements.submit()
+       if(result.error||!current())return fail()
+       if(test){
+         // Only the opaque token ID goes to COCO. Never save the wallet
+         // payload, billing details or the Stripe token on this device.
+         const {error,confirmationToken}=await client.createConfirmationToken({elements})
+         if(error||!confirmationToken?.id||confirmationToken.livemode!==false||!current())return fail()
+         sent=true
+         const reply=await rpc('googlePayTest',{token,siteTest:true,cents:wallet.amount,
+           currency:wallet.currency,confirmation:confirmationToken.id})
+         if(!current())return queueGuestSync()
+         if(reply.testCard)return fail()
+         if(reply.state==='rejected')fail()
+         await renderPayment(reply,token)
+       }else{
+         sent=true
+         const {error}=await client.confirmPayment({elements,redirect:'if_required',
+           confirmParams:{return_url:siteBase()+'?payment=return#checkout'}})
+         if(error)return fail()
+         if(current())await settle()
+       }
+     }catch(e){
+       if(!sent||['walletToken','denied','mode','mismatch','limit'].includes(e.message))return fail()
+       // A lost response may follow a successful authorization. Do not
+       // show a second payment choice until we have reconciled the attempt.
+       if(current())pendingUI()
+     }finally{
+       confirming=submitting=false
+       closeSheet()
+     }
+   })
+   element.mount(slot.querySelector('.express-native'))
+ }catch{cleanup()}
+}
+function showTestCard(box,token,wallet){
  const amount=money(pending.cents/100)
- box.innerHTML=`<div class="test-payment"><div class="test-visa">
+ const express=!site.sandbox&&service.googlePay&&wallet?.amount===pending.cents&&wallet.currency==='nok'&&
+   /^pk_test_[A-Za-z0-9]+$/.test(wallet.pk)&&window.isSecureContext
+ box.innerHTML=express?`<section class="test-payment payment-choices">
+   <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>
+   ${expressSlot()}
+   <div role="alert" class="err"></div>
+   <button class="paybtn wide test-card-option" type="button" id="test-pay" disabled>
+     <span>${t('Testbetal med kort','Pay with test card','پرداخت با کارت آزمایشی')}<small dir="ltr">VISA · •••• 4242</small></span>
+     <bdi>${amount}</bdi>${ic('arrow',20)}</button>
+   ${button('abandon',t('Endre bestillingen','Edit order','ویرایش سفارش'),'addmore')}
+ </section>`:`<div class="test-payment"><div class="test-visa">
     <div><strong dir="ltr">VISA</strong><bdi dir="ltr">•••• 4242</bdi></div>
     <span>${t('Testkort fra Stripe','Stripe test card','کارت آزمایشی Stripe')}</span></div>
    <p>${testNotice()}</p>
@@ -1183,11 +1328,15 @@ function showTestCard(box,token){
    <button class="paybtn wide" type="button" id="test-pay" disabled>${t('Testbetal','Test payment','پرداخت آزمایشی')} · <bdi>${amount}</bdi>${ic('arrow')}</button>
    ${button('abandon',t('Endre bestillingen','Edit order','ویرایش سفارش'),'addmore')}</div>`
  const btn=box.querySelector('#test-pay')
+ if(express){
+   shutScene=clearExpress
+   mountGooglePay(box,token,{wallet})
+ }
  // Keep a second tap on the previous step from authorizing an order.
  setTimeout(()=>{if(btn.isConnected)btn.disabled=false},450)
  btn.scrollIntoView({block:'nearest'})
  btn.onclick=async()=>{
-   if(submitting||pending?.token!==token||!btn.isConnected)return
+   if(submitting||btn.inert||pending?.token!==token||!btn.isConnected)return
    if(get('pending',null)?.token!==token){queueGuestSync();return}
    if(!navigator.onLine){
      box.querySelector('.err').textContent=t('Frakoblet. Prøv igjen når du er på nett.','Offline. Reconnect and try again.','آفلاین هستید. پس از اتصال دوباره تلاش کنید.')
@@ -1205,6 +1354,7 @@ function showTestCard(box,token){
  }
 }
 function pendingUI(){
+ clearExpress()
  lockReview()
  const box=$('#paymentbody')
  if(box)box.innerHTML=`<p role="status" id="awaiting-payment">${checkText()}</p>${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}`
@@ -1222,22 +1372,25 @@ async function renderPayment(r,token){
  if(get('pending',null)?.token!==token){queueGuestSync();return}
  const box=$('#paymentbody')
  if(r.state==='paid'){
+   clearExpress()
    saveConfirmed(pending,{token,...(pending.siteTest?{siteTest:true,payment:pending.payment,reference:pending.reference}:{})})
    return replaceGuestView('order')
  }
  if(r.state==='rejected'){
+   clearExpress()
    const saved=savedBasket()
    if(saved.length&&JSON.stringify(saved)===pending.bag&&!commitBasket(saved))return pendingUI()
    setPending(null);say(t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'));return route()
  }
  lockReview()
  if(r.vipps&&pending.siteTest&&pending.payment==='vipps'&&service.siteTest)return showWallet(box,r)
- if(r.testCard===true&&pending.siteTest&&pending.payment!=='vipps'&&service.siteTest)return showTestCard(box,token)
+ if(r.testCard===true&&pending.siteTest&&pending.payment!=='vipps'&&service.siteTest)return showTestCard(box,token,r.googlePay)
  if(pending.siteTest||service.siteTest){pendingUI();return}
  if(!r.secret||!service.pk){pendingUI();return}
  await stripeSDK()
  if(!box.isConnected||pending?.token!==token)return
- box.innerHTML=`<form id="stripeform">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}<div id="card"></div><div role="alert" class="err"></div>
+ const express=!site.sandbox&&/^pk_live_/.test(service.pk)&&window.isSecureContext
+ box.innerHTML=`<form id="stripeform">${site.sandbox?'<p class="test-instruction">'+testOrderCopy()+'</p>':''}${express?expressSlot():''}<div id="card"></div><div role="alert" class="err"></div>
    <button disabled class="paybtn wide">${t('Betal','Pay','پرداخت')} ${money(pending.cents/100)}</button>
    ${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}</form>`
  stripeClient=Stripe(service.pk,{locale:lang==='nb'?'nb':'en'})
@@ -1247,10 +1400,11 @@ async function renderPayment(r,token){
  const f=$('#stripeform'),btn=f.querySelector('.paybtn')
  stripeField.on('ready',()=>btn.disabled=false)
  stripeField.on('loaderror',pendingUI)
- shutScene=()=>stripeField?.destroy()
+ shutScene=()=>{clearExpress();stripeField?.destroy();stripeField=null}
+ if(express)mountGooglePay(box,token,{client:stripeClient,elements:stripeUI})
  f.onsubmit=async e=>{
    e.preventDefault()
-   if(submitting||pending?.token!==token)return
+   if(submitting||btn.inert||pending?.token!==token)return
    if(get('pending',null)?.token!==token){queueGuestSync();return}
    submitting=true;btn.disabled=true
    try{

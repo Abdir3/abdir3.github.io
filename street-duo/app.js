@@ -129,7 +129,7 @@ function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('clo
 const close=()=>{sheet.close();sheet.innerHTML=''};
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
- const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
+ const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund','registerGooglePayTest'].includes(action)
  if(staff&&!isLocal){
    const generation=staffGeneration
    if(!syncStaffSession())throw Error('session')
@@ -251,7 +251,8 @@ async function catalog(){
  }
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
  const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders||d.siteTest!==service.siteTest||d.sms!==service.sms||
-   JSON.stringify(d.paymentMethods)!==JSON.stringify(service.paymentMethods)||d.vippsTest!==service.vippsTest
+   JSON.stringify(d.paymentMethods)!==JSON.stringify(service.paymentMethods)||d.vippsTest!==service.vippsTest||
+   d.googlePay!==service.googlePay||d.googlePayDomain!==service.googlePayDomain
  if(d.rev<rev&&!d.config)return false
  if(staff&&!d.role&&session){
    setSession(null)

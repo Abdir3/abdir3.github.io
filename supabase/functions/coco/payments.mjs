@@ -1,5 +1,6 @@
 import {quote,requireOK as ok,uuid} from './catalog.mjs'
 import {confirmPaid} from './pickup.mjs'
+import {digest} from './test-settings.mjs'
 const key=s=>({idempotencyKey:s})
 const equal=(a,b)=>JSON.stringify(a,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===JSON.stringify(b,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)
 export function orderStillAvailable(price,config,row){
@@ -9,12 +10,19 @@ export function orderStillAvailable(price,config,row){
       fresh.location===row.snapshot.location&&fresh.truckName===row.snapshot.truckName
   }catch(e){if(!e.status)throw e;return false}
 }
-export function payments({db,env,stripe,online,get,store,connected,clock,windowOpen=()=>true,siteTest=false,price=quote}){
+export function payments({db,env,stripe,online,get,store,connected,clock,windowOpen=()=>true,siteTest=false,price=quote,googlePay=()=>false}){
   const expired=o=>clock()-new Date(o.submitted).getTime()>15*60000
   const api=stripe?.paymentIntents
-  // The site rehearsal never exposes a client secret. This rules out real
-  // card entry, wallet selection and client-side payment-method overrides.
-  const paymentStep=pi=>siteTest?{state:'pending',testCard:true}:{state:'pending',secret:pi.client_secret}
+  // The public test checkout never gets a PaymentIntent client secret. Stripe
+  // collects the wallet approval, and only the server can apply it to this order.
+  const canUseGooglePay=pi=>siteTest&&googlePay()&&online&&pi.livemode===false&&
+    pi.metadata?.coco_flow==='site_test'&&pi.capture_method==='manual'&&
+    /^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY)&&['requires_payment_method','requires_confirmation'].includes(pi.status)
+  const preview=amount=>siteTest&&googlePay()&&online&&/^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY)
+    ?{pk:env.STRIPE_PUBLISHABLE_KEY,amount,currency:'nok'}:undefined
+  const paymentStep=pi=>siteTest?{state:'pending',testCard:true,...(canUseGooglePay(pi)?
+    {googlePay:preview(pi.amount)}:{})}:
+    {state:'pending',secret:pi.client_secret}
   const valid=(o,pi)=>{
     ok(o&&o.channel==='stripe'&&o.intent===pi.id&&pi.metadata?.order_id===o.order_id&&pi.metadata.truck_id===o.truck&&pi.amount===o.amount&&pi.currency==='nok'&&pi.livemode===env.STRIPE_PUBLISHABLE_KEY.startsWith('pk_live_'),'mismatch',409)
   }
@@ -28,7 +36,12 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     valid(linked,pi)
     return paymentStep(pi)
   }
-  async function confirmTest(o){
+  async function confirmGooglePay(o,p){
+    ok(siteTest&&googlePay()&&o&&p.cents===o.amount&&p.currency==='nok','mismatch',409)
+    ok(typeof p.confirmation==='string'&&/^ctoken_[a-zA-Z0-9]{10,128}$/.test(p.confirmation),'walletToken')
+    return confirmSite(o,p.confirmation)
+  }
+  async function confirmSite(o,confirmation){
     ok(siteTest&&online&&windowOpen()&&/^pk_test_/.test(env.STRIPE_PUBLISHABLE_KEY)&&
       /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY),'denied',403)
     ok(o?.intent&&o.channel==='stripe')
@@ -37,7 +50,24 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     valid(o,pi)
     ok(pi.livemode===false&&pi.metadata.coco_flow==='site_test','mode',403)
     if(['requires_payment_method','requires_confirmation'].includes(pi.status)){
-      pi=await api.confirm(o.intent,{payment_method:'pm_card_visa'},key('test-card-'+o.order_id))
+      if(confirmation){
+        ok(canUseGooglePay(pi),'mode',403)
+        const ct=await stripe.confirmationTokens.retrieve(confirmation)
+        const preview=ct.payment_method_preview,now=clock()
+        ok(ct.id===confirmation&&ct.object==='confirmation_token'&&ct.livemode===false&&
+           !ct.payment_intent&&!ct.setup_intent&&!ct.setup_future_usage&&!ct.return_url&&
+           ct.expires_at*1000>now&&ct.created*1000>=now-300000&&ct.created*1000<=now+60000&&
+           preview?.type==='card'&&preview.card?.wallet?.type==='google_pay','walletToken',409)
+        // Reusing a token must only retry its original confirmation. Distinct
+        // attempts still share a single manually captured Stripe intent.
+        try{
+          pi=await api.confirm(o.intent,{confirmation_token:confirmation,error_on_requires_action:true},
+            key('test-google-'+o.order_id+'-'+await digest(confirmation)))
+        }catch(e){
+          if(e.type!=='StripeCardError')throw e
+          return resume(await get(o.token))
+        }
+      }else pi=await api.confirm(o.intent,{payment_method:'pm_card_visa'},key('test-card-'+o.order_id))
       valid(o,pi)
     }
     // A signed success event is still the only way to release a ticket.
@@ -177,5 +207,5 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
     const fees=await db.query("select intent from coco.orders where state='paid' and stripe_fee is null and channel='stripe' and paid between now()-interval '1 day' and now()-interval '1 minute' order by paid desc limit 5")
     for(const o of fees)try{await recordFee(o.intent)}catch{console.warn('COCO: fee unavailable')}
   }
-  return {begin,resume,cancel,webhook,recover,refund,confirmTest}
+  return {begin,resume,cancel,webhook,recover,refund,confirmTest:o=>confirmSite(o),confirmGooglePay,preview}
 }

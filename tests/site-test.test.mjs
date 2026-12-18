@@ -21,7 +21,7 @@ async function fixture(t){
  }
  return {...s,draft,catalog,pay,settle}
 }
-test('Public D orders use only the Stripe test card, require a signed success, keep sales separate and send opt-in texts once',async t=>{
+test('Public D orders without a wallet use the Stripe test card, require signed success, keep sales separate and send opt-in texts once',async t=>{
  const {f,draft,catalog,rpc,api,pay,signed,shop,delivered,confirmations}=await fixture(t)
  assert.ok(catalog.online&&catalog.siteTest&&catalog.sms&&!catalog.demo&&!catalog.demoOrders)
  assert.equal(catalog.pk,null)

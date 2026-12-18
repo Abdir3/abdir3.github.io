@@ -3,6 +3,7 @@ import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
+import {testDomain} from './google-pay.mjs'
 import {walletOrders} from './vipps-orders.mjs'
 import {reportEnabled,reportSummary,marketWeek,recentReports,openReport,pendingRequests,queueRequest,cancelRequest} from './reports.mjs'
 import {markets,marketActions} from './markets.mjs'
@@ -42,6 +43,8 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   }:quote
   const stripeOnline=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
   const walletEnabled=!!(siteTest&&address&&testProfile.wallet&&testProfile.walletEnabled)
+  const domain=siteTest&&stripeOnline?testProfile.domain:null
+  const googlePay=()=>domain?.state()==='active'
   const online=stripeOnline||walletEnabled
   const demo=!testProfile&&env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   const demoOrders=demo&&env.DEMO_ORDERS_ENABLED==='true'
@@ -98,7 +101,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   }
   const sms=messages({db,env,send,home:address,formatTest:testProfile?.formatMessage})
   const research=markets({db,env,store,request:marketTransport})
-  const pay=payments({db,env,stripe,online:stripeOnline,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price})
+  const pay=payments({db,env,stripe,online:stripeOnline,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price,googlePay})
   const wallet=siteTest&&testProfile.wallet?walletOrders({db,env,api:testProfile.wallet,home:address,enabled:walletEnabled,price,store,get,clock}):null
   async function init(){
     if(siteTest)return
@@ -177,6 +180,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   const publishable=env.GOOGLE_ENABLED==='true'&&/^sb_publishable_[\w-]{20,}$/.test(env.COCO_PUBLISHABLE_KEY||'')?env.COCO_PUBLISHABLE_KEY:undefined
   async function command(action,p={},bearer){
     ok(p&&typeof p==='object'&&!Array.isArray(p))
+    if(domain&&['catalog','checkout','resume','googlePayTest'].includes(action)&&p.payment!=='vipps')await domain.read()
     if(action==='client')return {publishable}
     if(action==='demoOrder'){ok(demoOrders,'closed',409);return practice.create(p)}
     if(p.demo===true){
@@ -196,6 +200,11 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       ok(rev===p.rev,'changed',409)
       ok(online&&await connected(db.query,p.truck),'closed',409)
       const {cents,vatCents,netCents}=price(config,p)
+      // Device readiness can be checked against a real quote without
+      // creating an order, intent, customer record or messaging job.
+      if(p.walletPreview===true&&domain&&await domain.read()==='active'){
+        return {cents,vatCents,netCents,googlePay:pay.preview(cents)}
+      }
       return {cents,vatCents,netCents}
     }
     if(action==='track'){
@@ -217,6 +226,10 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(action==='confirmTest'){
       ok(siteTest&&p.siteTest===true,'denied',403)
       return pay.confirmTest(await get(p.token))
+    }
+    if(action==='googlePayTest'){
+      ok(googlePay()&&p.siteTest===true,'denied',403)
+      return pay.confirmGooglePay(await get(p.token),p)
     }
     if(action==='cancel'||action==='resume'){
       const row=await get(p.token)
@@ -261,12 +274,18 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
       return {role,truck,rev,selling,open,online,demoOrders,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
-        salesSite:address,...(siteTest?{siteTest:true,paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:[])],
+        salesSite:address,...(siteTest?{siteTest:true,googlePay:googlePay(),paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:[])],
+          ...(domain&&role==='owner'?{googlePayDomain:domain.state()}:{}),
           ...(role==='owner'?{vippsTest:walletEnabled?'enabled':wallet?'configured':'missing'}:{})}:{}),
         publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online&&!siteTest?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
     ok(role,'denied',403)
+    if(action==='registerGooglePayTest'){
+      ok(role==='owner'&&domain&&p.siteTest===true&&p.domain===testDomain&&
+        address==='https://'+testDomain+'/street-duo/'&&testProfile.open(),'denied',403)
+      return {status:await domain.register()}
+    }
     if(action==='membership')return {role,truck}
     if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
     if(role==='kitchen')ok(['queue','move','counter','availability'].includes(action),'denied',403)

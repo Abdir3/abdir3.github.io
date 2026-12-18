@@ -259,6 +259,28 @@ dialog#sheet.dial-short input{width:calc(100% - 50px)}
 .test-payment .paybtn{gap:6px;margin-top:18px;min-height:56px;font-size:clamp(16px,4.6vw,19px);flex-wrap:wrap;scroll-margin-block:15px}
 .test-payment .paybtn:disabled{opacity:.66}
 .test-payment .addmore{min-height:46px}
+.express-slot{position:relative;width:100%;min-width:0;margin-block:16px 0}
+.express-native,.express-wait{width:100%;min-height:54px}
+.express-wait{position:absolute;inset:0 0 auto;display:flex;justify-content:center;align-items:center;font-size:14px;font-weight:700;color:#4c473f;background:#f0ede5;border-radius:16px}
+.express-slot[aria-busy=false] .express-wait{display:none}
+.express-slot[aria-busy=true] .express-native{opacity:0}
+.express-or{display:flex;align-items:center;gap:12px;color:#5a554e;font-weight:650;font-size:14px;margin-block:12px}
+.express-or::before,.express-or::after{content:"";flex:1;height:1px;background:#19151033}
+.payment-choices .test-card-option.wide{margin:0;display:flex;flex-wrap:nowrap;gap:12px;min-height:66px;border-radius:16px;align-items:center;justify-content:space-between;padding:12px 17px;text-align:start;background:var(--gold);color:var(--ink);font-size:17px;line-height:1.2;box-shadow:none}
+.payment-choices .test-card-option span{min-width:0;font-weight:850;color:inherit}
+.payment-choices .test-card-option small{display:block;text-align:start;font-size:12px;letter-spacing:.06em;margin-top:4px;font-weight:750}
+.payment-choices .test-card-option bdi{white-space:nowrap;margin-inline-start:auto;font-weight:850}
+.payment-choices .test-card-option svg{flex:none}
+.payment-choices .test-card-option:active{background:#ffc423}
+.payment-choices .test-card-option[inert]{opacity:.65}
+.payment-choices .addmore{display:flex;justify-content:center;width:100%;margin-top:8px}
+.payment-choices .test-note{margin-bottom:16px}
+.express-native:focus-within{outline:3px solid #06847f;outline-offset:4px;border-radius:16px}
+[dir=rtl] .payment-choices .test-card-option small{text-align:right}
+[dir=rtl] .payment-choices .test-card-option svg{transform:scaleX(-1)}
+@media(max-width:360px){
+ .payment-choices .test-card-option.wide{gap:7px;padding-inline:12px;font-size:15px}
+}
 /* A receipt doubles as the truck's live, number-only pickup board. */
 .orderpaper:has(.customer-line){margin-top:clamp(4px,1.2svh,16px)}
 .orderpaper:has(.customer-line) .tickethead{padding:18px 10px 17px}
