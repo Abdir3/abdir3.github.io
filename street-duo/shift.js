@@ -64,7 +64,9 @@ async function checkOrdering(id){
  }
  const change='truckEdit:'+v.id
  const count=available.length+' / '+menu.length
- const orders=service.siteTest?testLabel()+' · Stripe Sandbox':t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
+ const stripeOn=service.online&&(!service.siteTest||!service.paymentMethods||service.paymentMethods.includes('stripe'))
+ const methods=[stripeOn?'Stripe Sandbox':'',hasVippsTest()?'Vipps Test':''].filter(Boolean)
+ const orders=service.siteTest?[testLabel(),...methods].join(' · '):t('Nettbestilling er åpen','Taking online orders','سفارش آنلاین باز است')
  const closed=t('Nettbestilling er stengt','Online ordering is closed','سفارش آنلاین بسته است')
  modal(`<h3>${salesCheckLabel()}</h3>
   <div id="opening-list">
@@ -75,7 +77,10 @@ async function checkOrdering(id){
   ${check('menu',available.length>0,t('Meny','Menu','منو'),!menu.length?t('Legg til en rett','Add a dish','یک غذا اضافه کنید'):!verified.length?t('Kontroller pris, mva. og allergener','Review prices, VAT and allergens','قیمت، مالیات و مواد حساسیت‌زا را بررسی کنید'):!available.length?sold():count+' '+t('kan selges','available for sale','قابل فروش'),'checkMenu:'+v.id)}
   ${check('kitchen',connected,orderMode(),connected?t('Kjøkkenet er tilkoblet','Kitchen connected','آشپزخانه متصل است'):t('Åpne på kjøkkenskjermen','Open on the kitchen screen','روی نمایشگر آشپزخانه باز کنید'),'focus:'+v.id)}
   ${check('address',!!service.salesSite&&service.salesSite===site.publicUrl,t('Nettadresse','Shop address','نشانی فروشگاه'),service.salesSite===site.publicUrl&&service.salesSite?service.salesSite:t('Demo · velg nettadresse for betaling før du trykker skilt.','Demo · confirm the checkout address before printing signs.','نسخهٔ نمایشی · پیش از چاپ، نشانی پرداخت را تأیید کنید.'))}
- ${check('stripe',service.online,'Stripe',service.siteTest&&service.online?testNotice():service.online?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
+ ${check('stripe',stripeOn,'Stripe',service.siteTest&&stripeOn?testNotice():stripeOn?t('Betaling er aktivert','Payments enabled','پرداخت فعال است'):t('Må aktiveres av eier','Owner setup needed','مالک باید پرداخت را فعال کند'))}
+  ${service.vippsTest||hasVippsTest()?check('vipps',hasVippsTest(),'Vipps · TEST',hasVippsTest()?walletTestNote():
+    service.vippsTest==='configured'?t('Testoppsett klart, men slått av','Test credentials configured, switched off','آزمایشی تنظیم شده و خاموش است'):
+    t('Valgfritt · mangler testoppsett','Optional · test setup needed','اختیاری · نیاز به تنظیم آزمایشی')):''}
   <div class="opening-foot"><small>${service.sms?t('SMS er konfigurert','SMS configured','پیامک تنظیم شده است'):t('SMS er av · kunden kan følge ordren på nett.','SMS is off · customers can track online.','پیامک خاموش است. مشتری می‌تواند سفارش را آنلاین پیگیری کند.')}</small>
    ${button('salesCheck:'+v.id,t('Oppdater','Refresh','تازه‌سازی'),'pill')}</div>
   </div>`,'sheetbody opening-sheet')
@@ -244,9 +249,23 @@ function shiftSales(){
 function salesPanel(){
  return '<div class="shift-sales" tabindex="-1">'+shiftSales()+'</div>'
 }
+function researchUpdate(){
+ const state=desk.stats?.research
+ if(!state)return ''
+ const w=reportWords(),last=state.latest
+ const overdue=last&&Date.now()-Date.parse(last.received)>4*86400000
+ const heading=overdue?w.stale:last?w.recent+' · '+reportTime(last.received):w.waiting
+ const count=Number.isInteger(state.added)?w.week+' · '+w.added+' '+shiftNumber(state.added)+' · '+w.updated+' '+shiftNumber(state.updated):w.results+' '+shiftNumber(last?.accepted||0)
+ const detail=last?[count,
+   last.skipped?w.skip+' '+shiftNumber(last.skipped):''].filter(Boolean):[]
+ if(state.pending)detail.push(researchQueueLabel()+' '+shiftNumber(state.pending))
+ return button('shiftReports',`<span class="research-logo" dir="ltr">Grok</span>
+  <span><b>${heading}</b>${detail.length?'<small>'+detail.join(' · ')+'</small>':''}</span>${ic('next',17)}`,
+  'shift-reports'+(overdue||last?.skipped?' needs-review':''))
+}
 function overview(){
  return `<div class="shift-grid">
-  <div class="shift-left"><div class="shift-now">${shiftSummary()}</div>${shiftFleet()}${comingUp()}
+  <div class="shift-left"><div class="shift-now">${shiftSummary()}</div>${shiftFleet()}${comingUp()}<div class="shift-research">${researchUpdate()}</div>
    <div class="easy-edits">
    ${button('voiceType',ic('mic',18)+t('Skriv kommando','Type command','نوشتن دستور'),'textlink')}
    ${button('history',ic('undo',18)+shiftWords().history,'textlink')}
@@ -261,6 +280,14 @@ function redrawSales(summary=false){
  const focus=document.activeElement,command=focus?.dataset.do
  const area=focus?.closest('.shift-sales,.shift-now')
  if(summary&&$('.shift-now'))$('.shift-now').innerHTML=shiftSummary()
+ const research=$('.shift-research')
+ if(summary&&research){
+   const next=researchUpdate()
+   if(research.dataset.value!==next&&!research.contains(focus)){
+     research.innerHTML=next
+     research.dataset.value=next
+   }
+ }
  box.innerHTML=shiftSales()
  if(area&&command)area.querySelector('[data-do="'+CSS.escape(command)+'"]')?.focus({preventScroll:true})
  if(focus?.matches('.probe'))box.querySelector('.probe')?.focus({preventScroll:true})
@@ -271,7 +298,7 @@ async function refreshShift(){
  loadingShift=true;lastStats=Date.now()
  const before=desk,run=viewKey,page=section
  try{
-   const stats=await rpc('shift').catch(()=>null)
+   const stats=await rpc('shift',{overview:page==='overview'}).catch(()=>null)
    if(run!==viewKey||desk!==before||section!==page||!role||(sheet.open&&!$('#pickup-log'))||$('.probe:active'))return
    if(JSON.stringify(stats)!==JSON.stringify(desk.stats)){
      if(stats?.chartDate!==desk.stats?.chartDate)saleFocus=null
@@ -280,6 +307,12 @@ async function refreshShift(){
  }finally{loadingShift=false}
 }
 Object.assign(ops,{
+ shiftReports:async()=>{
+   section='markets'
+   scrollTo({top:0,behavior:'instant'})
+   await manage()
+   if(marketRoom()&&$('.atlas'))return showReports()
+ },
  quickEdit:()=>shiftTools(true),moreTools:()=>shiftTools(false),
  seeSales:()=>{spanChoice='day';salesTruck='both';saleFocus=null;redrawSales();$('.shift-sales').focus({preventScroll:true});$('.shift-sales').scrollIntoView({block:'start'})},
  salesStep:step=>{

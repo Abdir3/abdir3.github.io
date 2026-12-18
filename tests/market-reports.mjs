@@ -11,7 +11,7 @@ const day=new Date().toISOString().slice(0,10)
 const extra={country:'SE',title:'Mat i Göteborg',location:'Göteborg',checked:day,
  source:'https://food.example.invalid/2028',mapSource:'https://map.example.invalid/2028',date:'2030-06-23',
  lat:57.704,lng:11.955,applicationState:'open',fee:'500 SEK',terms:'<img src=x onerror="throw 1">'}
-const batches=liveFacts?JSON.parse(await readFile('.coco/actual-market-reports.json','utf8')).map(r=>({
+const batches=liveFacts?JSON.parse(await readFile('.coco/actual-market-updates.json','utf8')).map(r=>({
   summary:r.summary,items:r.findings.map(f=>f.data)
 })):[
  {summary:'Tre norske markeder',items:reviewed.map(v=>({...v,country:'NO',applicationState:'open'}))},
@@ -32,10 +32,10 @@ const send=async(local,batch)=>{
  assert.deepEqual(data.skipped,[])
  return data
 }
-const expected=batches.flatMap(r=>r.items),mapped=expected.filter(r=>r.lat!=null)
+const expected=batches.slice(0,2).flatMap(r=>r.items),mapped=expected.filter(r=>r.lat!=null)
 const se=mapped.filter(r=>r.country==='SE')
 const anchor=se.find(v=>v.title.includes('Göteborg'))
-for(const engine of ['chromium','webkit'])await office(engine,48832,async({p,tap,snap,op,url,local,model})=>{
+for(const engine of ['chromium','webkit'])await office(engine,liveFacts?48832:48834,async({p,tap,snap,op,url,local,model})=>{
  const phone=engine==='webkit'?{width:320,height:568}:{width:360,height:740}
  await p.setViewportSize(phone)
  const errors=[]
@@ -46,7 +46,17 @@ for(const engine of ['chromium','webkit'])await office(engine,48832,async({p,tap
  await p.waitForSelector('.workspace')
  await p.selectOption('[data-lang]','nb')
  await p.getByText('Vognene i dag').waitFor()
- await tap('section:markets')
+ await p.waitForSelector('.shift-reports')
+ assert.match(await p.innerText('.shift-reports'),/Grok/)
+ const summary=await op('desk',{section:'overview',overview:true})
+ assert.equal(summary.stats.research.latest.accepted,batches[0].items.length)
+ assert.deepEqual(summary.reports,[])
+ assert.ok(summary.leads.every(x=>x.data.verified&&x.data.deadline))
+ await p.locator('.shift-reports').scrollIntoViewIfNeeded()
+ await snap('feed-overview')
+ await tap('shiftReports')
+ await p.waitForSelector('.report-inbox')
+ await tap('close')
  await p.waitForSelector('.sky-ready',{timeout:22000})
  assert.equal(await p.locator('.sky-ticket').count(),3)
  await p.waitForSelector('.sky-reports.recent')
@@ -130,7 +140,124 @@ for(const engine of ['chromium','webkit'])await office(engine,48832,async({p,tap
    await snap('feed-point-'+lang)
    await tap('atlasMode:list')
  }
+ await tap('atlasMode:map')
+ await p.waitForSelector('.sky-ready',{timeout:22000})
+ let updated=current
+ if(liveFacts){
+   const third=await send(local,batches[2])
+   const correction=await send(local,batches[3])
+   assert.equal(third.added,4)
+   assert.equal(correction.added,0)
+   assert.equal(correction.updated,1)
+   updated=await op('desk',{section:'markets'})
+   assert.equal(updated.leads.length,15)
+   await mapCount(14)
+   await snap('feed-four-reports')
+   if(batches.length>=7){
+     // Regular country research, the single corrected link and a later
+     // festival location update. A corrected venue must not add an event.
+     const main=await send(local,batches[4])
+     const retry=await send(local,batches[5])
+     const location=await send(local,batches[6])
+     assert.deepEqual([main.added,retry.added,location.added,location.updated],[4,1,0,1])
+     updated=await op('desk',{section:'markets'})
+     assert.equal(updated.leads.length,20)
+     assert.equal(updated.reports.length,7)
+     assert.equal(updated.leads.filter(r=>r.data.title.includes('Slottsfjell')).length,1)
+     assert.equal(updated.leads.filter(r=>r.data.lat==null).length,1)
+     await mapCount(19)
+     console.log('PASS',model,'7 real report snapshots, 20 unique markets, 19 pins, one unconfirmed site')
+   }
+   await snap('feed-all-venues')
+   assert.equal(updated.leads.filter(r=>r.data.title.includes('Øyafestivalen')).length,1)
+ }
+ const [missing]=updated.leads.filter(r=>r.data.lat==null)
+ assert.ok(missing)
+ await tap('unmapped')
+ await p.waitForSelector('.needs-point')
+ assert.equal(await p.locator('.market-line').count(),1)
+ await tap('place:'+missing.id)
+ await p.waitForSelector('.venue-unknown')
+ assert.equal(await p.locator('.directions-link').count(),0)
+ await snap('feed-missing')
+ await tap('findArea:'+missing.id)
+ await p.waitForSelector('.town-result',{timeout:20000})
+ assert.equal(await p.inputValue('#town-search'),liveFacts?'Göteborg':'Malmö')
+ await snap('feed-missing-search')
+ await tap('pickTown:0')
+ await p.waitForSelector('.area-selection')
+ assert.equal((await op('desk',{section:'markets'})).leads.find(r=>r.id===missing.id).data.lat,null)
+ console.log('PASS',model,'venue source and unpinned lookup,',updated.leads.length,'market records')
  assert.deepEqual(errors,[])
  assert.equal((await op('desk')).records.filter(r=>r.kind==='market').length,0)
+ await tap('clearTown')
+ await tap('grok')
+ await p.waitForSelector('.week-summary')
+ const week=await op('desk',{section:'markets'})
+ const expectedWeek=week.leads.filter(r=>Object.hasOwn(week.marketWeek,r.id))
+ assert.ok(expectedWeek.length>=2)
+ await snap('feed-week')
+ await tap('reportWeek')
+ await p.waitForSelector('.week-label')
+ assert.equal(await p.locator('.market-line').count(),expectedWeek.length)
+ assert.equal(new Set(await p.locator('.market-line').evaluateAll(nodes=>nodes.map(n=>n.dataset.do))).size,expectedWeek.length)
+ await snap('feed-week-list')
+ await tap('atlasMode:map')
+ await p.waitForSelector('.sky-ready',{timeout:22000})
+ await mapCount(expectedWeek.filter(r=>r.data.lat!=null).length)
+ await tap('atlasMode:list')
+ await tap('clearFilter')
+ assert.equal(await p.locator('.market-line').count(),week.leads.length)
+ console.log('PASS',model,'last 7 days, unique events in list and map, clear filters',expectedWeek.length)
+ if(!liveFacts){
+   const id=gothenburg.id
+   const address='Saved park · Göteborg'
+   await op('marketSave',{id,data:{...gothenburg.data,location:address,status:'apply',truck:'taco',hours:'12–18',
+     verified:true,deadline:'2030-03-15',evidence:'Organizer PDF',apply:'mailto:office@example.invalid'}})
+   // A save from another device updates the visible list without a new report.
+   const line='.market-line[data-do="place:'+id+'"]'
+   await p.waitForFunction(({line,address})=>document.querySelector(line)?.textContent.includes(address),
+     {line,address},{timeout:32000})
+   const amended={...extra,deadline:'2030-04-01',evidence:'Revised call',fee:'750 SEK'}
+   const incoming=await send(local,{items:[amended],summary:'New deadline and new fee'})
+   assert.equal(incoming.updated,1)
+   const record=async()=>(await op('desk',{section:'markets'})).records.find(r=>r.id===id)
+   const saved=await record()
+   assert.equal(saved.research.id,incoming.id)
+   assert.equal(saved.data.verified,true)
+   assert.equal(saved.data.deadline,'2030-03-15')
+   for(const language of ['fa','nb','en']){
+     await p.selectOption('[data-lang]',language)
+     if(!await p.locator('.atlas .market-line').count())await tap('atlasMode:list')
+     await tap('place:'+id)
+     await tap('compareResearch:'+id)
+     await p.waitForSelector('#compare-facts')
+     assert.equal(await p.locator('.compare-fact img,.compare-fact script').count(),0)
+     assert.equal(await p.locator('#compare-facts button[type=submit]').isDisabled(),true)
+     await p.check('#compare-facts [name=deadline]')
+     await p.check('#compare-facts [name=fee]')
+     await snap('feed-compare-'+language)
+     assert.equal(await p.locator('.market-sheet').evaluate(el=>el.scrollWidth-el.clientWidth),0)
+     await p.click('#compare-facts button[type=submit]')
+     await p.waitForSelector('#market-editor .compare-hint')
+     for(const [field,value] of Object.entries({status:'apply',truck:'taco',hours:'12–18',location:address,
+        apply:'office@example.invalid',fee:amended.fee,deadline:amended.deadline,evidence:amended.evidence}))
+        assert.equal(await p.inputValue('#market-editor [name='+field+']'),value,field)
+     assert.equal(await p.isChecked('#market-editor [name=verified]'),false)
+     assert.deepEqual((await record()).data,saved.data)
+     if(language!=='en')await tap('close')
+   }
+   await p.locator('#market-editor button:not([type=button])').click()
+   await p.waitForSelector('#market-editor',{state:'detached'})
+   const after=await record()
+   assert.equal(after.data.fee,amended.fee)
+   assert.equal(after.data.verified,false)
+   assert.equal(after.data.status,'apply')
+   assert.equal(after.data.location,address)
+   assert.equal(after.data.apply,saved.data.apply)
+   assert.equal(after.data.publish,false)
+   assert.deepEqual(errors,[])
+   console.log('PASS',model,'second-device market save and selective Grok review, manual confirmation and deadline reset in three languages')
+ }
  console.log(model+' '+phone.width+'px · '+expected.length+' findings, '+mapped.length+' map pins, '+se.length+' in Sweden · automatic update, review, search, map selection, EN, NO, FA passed')
 },{reportKey})

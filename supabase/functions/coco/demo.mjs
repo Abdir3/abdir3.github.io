@@ -86,5 +86,6 @@ export function rehearsals(db,store){
      (where stage<2 and created+(snapshot->>'eta')::int*interval '1 minute'<now())::int as late ${waiting}`)
    return stats
  }
- return {create,track,queue,move,board,counts}
+ const activeTrucks=()=>db.query(`select distinct truck ${waiting}`)
+ return {create,track,queue,move,board,counts,activeTrucks}
 }

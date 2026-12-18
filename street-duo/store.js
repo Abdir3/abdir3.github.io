@@ -264,7 +264,7 @@ function rememberGuest(){
    return
  }
  const f=$('#guest')
- if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,country:f.querySelector('.dial-button')?.dataset.country}
+ if(f?.dataset.truck===id)guestDraft={id,name:f.elements.name.value,phone:f.elements.phone.value,country:f.querySelector('.dial-button')?.dataset.country,payment:f.elements.payment?.value}
  if(guestDraft?.id!==id)guestDraft=null
 }
 const storageMessage=()=>t('Kunne ikke lagre kurven. Tillat lagring og prøv igjen.','Could not save the basket. Allow storage and try again.','ذخیرهٔ سبد ممکن نشد. اجازهٔ ذخیره‌سازی بدهید و دوباره تلاش کنید.')
@@ -725,6 +725,97 @@ function phoneData(f,submitter){
  const consent=service.sms&&submitter?.value==='updates'
  return {phone,consent:!!consent,...(!consent&&!site.sandbox?{webOnly:true}:{})}
 }
+const walletTestNote=()=>t(
+ 'Bruk testappen til Vipps. Ingen penger trekkes, og det lages ikke mat.',
+ 'Use the separate Vipps test app. No money moves and no food will be made.',
+ 'از برنامهٔ آزمایشی Vipps استفاده کنید. پولی برداشت و غذایی آماده نمی‌شود.')
+const hasVippsTest=()=>service.siteTest&&service.paymentMethods?.includes('vipps')
+function checkoutMethods(preferred){
+ if(!hasVippsTest())return ''
+ const selected=preferred==='vipps'||!service.paymentMethods.includes('stripe')?'vipps':'stripe'
+ const option=(value,label,hint)=>`<label class="method-choice">
+   <input type="radio" name="payment" value="${value}" ${selected===value?'checked':''}>
+   <span><b dir="ltr">${label}</b><small>${hint}</small></span></label>`
+ return `<fieldset class="checkout-methods">
+   <legend>${t('Velg testbetaling','Choose test payment','انتخاب پرداخت آزمایشی')}</legend>
+   ${service.paymentMethods.includes('stripe')?option('stripe','Stripe',t('Testkort','Test card','کارت آزمایشی')):''}
+   ${option('vipps','Vipps',t('Testapp','Test app','برنامهٔ آزمایشی'))}
+ </fieldset>`
+}
+let nextWalletRead=0,walletReading=false
+function safeWalletUrl(v){
+ try{
+  const url=new URL(v)
+  return url.protocol==='https:'&&['pay-mt.vipps.no','pay-mt.mobilepay.dk','pay-mt.mobilepay.fi'].includes(url.hostname)&&
+    !(url.port||url.username||url.password)&&!/[\s\\]/.test(v)
+ }catch{return false}
+}
+function showWallet(box,r){
+ if(!safeWalletUrl(r.redirectUrl)||!/^coco-test-[a-f0-9-]{36}$/.test(r.reference)||
+   pending.reference&&pending.reference!==r.reference)return pendingUI()
+ if(!pending.reference&&!setPending({...pending,payment:'vipps',reference:r.reference}))return pendingUI()
+ if(box.querySelector('.wallet-launch')?.getAttribute('href')===r.redirectUrl)return
+ nextWalletRead=Date.now()+5000
+ box.innerHTML=`<section class="test-payment wallet-step">
+   <div class="wallet-heading"><bdi dir="ltr">Vipps · TEST</bdi><strong>${money(pending.cents/100)}</strong></div>
+   <p>${walletTestNote()}</p>
+   <a class="paybtn wide wallet-launch" href="${esc(r.redirectUrl)}" rel="noreferrer">${t('Åpne Vipps test','Open Vipps test','باز کردن Vipps آزمایشی')}${ic('arrow')}</a>
+   <p class="wallet-status" role="status">${t('Venter på godkjenning. Kom tilbake hit etterpå.','Waiting for approval. Return here when done.','در انتظار تأیید. سپس به اینجا برگردید.')}</p>
+   ${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'btn full')}
+   ${button('abandon',t('Avbryt og endre bestillingen','Cancel and edit order','لغو و ویرایش سفارش'),'addmore')}
+ </section>`
+ const token=pending.token
+ const link=box.querySelector('.wallet-launch')
+ link.addEventListener('click',event=>{
+   if(get('pending',null)?.token!==token||pending?.token!==token||submitting||!navigator.onLine){
+     event.preventDefault()
+     if(!navigator.onLine)say(t('Du er frakoblet','You are offline','اتصال به اینترنت قطع است'))
+     else queueGuestSync()
+   }
+ })
+ link.scrollIntoView({block:'nearest'})
+}
+async function pollWallet(){
+ if(walletReading||submitting||Date.now()<nextWalletRead||!navigator.onLine)return
+ const token=pending?.token
+ walletReading=true
+ try{
+   const r=await rpc('resume',{token})
+   if(active==='checkout'&&pending?.token===token&&!submitting&&
+      (r.state!=='pending'||r.cancelling||!$('.wallet-launch')))await renderPayment(r,token)
+   nextWalletRead=Date.now()+2000
+ }catch{
+   nextWalletRead=Date.now()+5000
+   const status=$('.wallet-status')
+   if(status)status.textContent=t('Venter på svar fra Vipps. Vi sjekker igjen.','Waiting for Vipps. We’ll check again.','در انتظار پاسخ Vipps. دوباره بررسی می‌کنیم.')
+ }finally{walletReading=false}
+}
+function pendingRecovery(){
+ // A missing network answer is not proof a payment failed. Keep the private
+ // checkout attempt until the server confirms its state, including on return.
+ online=false
+ app.innerHTML=`<section class="receipt" id="unverified-payment">
+  ${logo()}<h2>${t('Sjekker betalingen','Checking payment','در حال بررسی پرداخت')}</h2>
+  <p role="status">${t('Vi mangler forbindelse. Vi sjekker igjen når du er på nett. Ikke betal på nytt.',
+   'We lost the connection. We’ll check again when you’re online. Don’t pay again.',
+   'اتصال قطع شده است. پس از اتصال دوباره وضعیت را بررسی می‌کنیم. دوباره پرداخت نکنید.')}</p>
+  ${button('retry',t('Sjekk status','Check status','بررسی وضعیت'),'btn dark full')}</section>`
+}
+function walletReturn(){
+ const ref=new URL(location.href).searchParams.get('vipps_return')
+ if(!ref)return
+ const known=pending?.payment==='vipps'&&pending.reference===ref
+ const completed=[receipt,...recentTickets(receipt)].find(o=>o?.payment==='vipps'&&o.reference===ref)
+ if(completed&&!known){receipt=completed;saveTicket(completed)}
+ history.replaceState(null,'',location.pathname+(known?'#checkout':completed?'#order':'#vipps-return'))
+}
+function walletDifferentDevice(){
+ app.innerHTML=nav()+`<section class="receipt"><h1>Vipps · TEST</h1><p role="status">${t(
+  'Åpne nettleseren der du startet bestillingen, eller bruk lenken i SMS-en. Sjekk status før du prøver å betale igjen.',
+  'Return to the browser where you started the order or use the link in the text message. Check its status before trying to pay again.',
+  'به مرورگری برگردید که سفارش را از آن شروع کردید یا از پیوند پیامک استفاده کنید. قبل از پرداخت دوباره وضعیت را بررسی کنید.')}</p>
+  <a href="#market" class="btn dark">${menuWord()}</a></section>`
+}
 function guestActions(){
  const label=t('Fortsett til betaling','Continue to payment','ادامه برای پرداخت')
  const terms=t('Coco Food · 2 SMS om bestillingen','Coco Food · 2 order texts','دو پیامک سفارش از کوکو فود')
@@ -732,12 +823,13 @@ function guestActions(){
  ${service.sms&&!site.sandbox?`<button type="submit" class="web-only" value="web">${t('Fortsett uten SMS','Continue without texts','ادامه بدون پیامک')}</button>`:''}`
 }
 function lockGuest(f,locked){
- for(const b of f.querySelectorAll('button[type=submit]'))b.disabled=locked
+ for(const b of f.querySelectorAll('button[type=submit],input[name=payment]'))b.disabled=locked
 }
 function phoneToggle(f){
  if(f.elements.sms)f.elements.sms.onchange=()=>{$('#phonechoice').hidden=!f.elements.sms.checked;f.elements.phone.required=f.elements.sms.checked}
 }
 function paymentError(e){
+ if(e.message==='vippsOff')return t('Vipps er utilgjengelig. Velg en annen betalingsmåte.','Vipps is unavailable. Choose a different payment method.','Vipps در دسترس نیست. روش دیگری را انتخاب کنید.')
  if(e.friendly)return e.friendly
  if(e.message==='sms_unavailable'||e.message==='sms_limit')return t('SMS er utilgjengelig. Fortsett uten SMS for å følge bestillingen her.','Texts are unavailable. Continue without texts to track your order here.','پیامک در دسترس نیست. برای پیگیری آنلاین، بدون پیامک ادامه دهید.')
  if(e.message==='limit')return t('For mange forsøk. Vent litt og prøv igjen.','Too many attempts. Wait a little and try again.','دفعات تلاش زیاد است. کمی صبر کنید و دوباره امتحان کنید.')
@@ -806,7 +898,7 @@ const recentTickets=saved=>{
      !(Date.parse(r.point.paid)>cutoff)||seen.has(r.token))return false
    seen.add(r.token)
    return true
- }).map(({token,num,demo,siteTest,point})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true}:{}),point:{truck:point.truck,location:point.location,paid:point.paid}}))
+ }).map(({token,num,demo,siteTest,point,payment,reference})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true,...(payment==='vipps'?{payment,reference}:{})}:{}),point:{truck:point.truck,location:point.location,paid:point.paid}}))
 }
 function saveTicket(ticket){
  const next={...ticket}
@@ -953,12 +1045,18 @@ async function checkoutView(update=''){
    <button type="button" class="dial-button" aria-haspopup="dialog"></button>
    <input id="guest-mobile" type="tel" name="phone" required autocomplete="tel" dir="ltr" inputmode="tel" maxlength="38">
  </div>
+ ${checkoutMethods(guestDraft?.id===id?guestDraft.payment:null)}
  ${service.siteTest?` <div class="test-note">${ic('info',18)}<span>${testNotice()}</span></div>`:''}
  ${privacyNotice()}
  <div role="alert" class="err"></div>
  ${guestActions()}
  </form>`
  const f=$('#guest')
+ if(f.elements.payment){
+   const updateHint=()=>{f.querySelector('.test-note span').textContent=f.elements.payment.value==='vipps'?walletTestNote():testNotice()}
+   f.querySelector('.checkout-methods').onchange=updateHint
+   updateHint()
+ }
  f.oninput=()=>{f.querySelector('.err').textContent=''}
  if(!previousForm)configurePhone(f,guestDraft?.id===id?guestDraft.country:null)
  f.removeAttribute('aria-busy')
@@ -978,7 +1076,8 @@ async function checkoutView(update=''){
     const name=f.elements.name.value.trim()
     if(!/\p{L}/u.test(name))throw Error('name')
     const data={token:cart[0].attempt||uid(),...selection,...phoneData(f,e.submitter),name,lang,...(service.siteTest?{siteTest:true}:{})}
-    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),...(service.siteTest?{siteTest:true}:{})})){
+    if(hasVippsTest())data.payment=f.elements.payment?.value||'stripe'
+    if(!setPending({token:data.token,truck:id,label:v.name,location:v.location,cents:data.cents,bag:JSON.stringify(cart),...(service.siteTest?{siteTest:true,payment:data.payment||'stripe'}:{})})){
       pending=null;throw problem(t('Tillat lagring for å sikre kvitteringen.','Allow storage to keep your receipt.','ذخیره‌سازی را برای نگهداری رسید فعال کنید.'))
     }
     guestDraft=null;removedLine=null
@@ -987,12 +1086,12 @@ async function checkoutView(update=''){
     const r=await rpc('checkout',data)
     if(active==='checkout'&&pending?.token===data.token)await renderPayment(r,data.token)
   }catch(e){
-    if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used','sms_unavailable','sms_limit','limit','mode','size'].includes(e.message))setPending(null)
+    if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used','sms_unavailable','sms_limit','limit','mode','size','vippsOff'].includes(e.message))setPending(null)
     if(!box.isConnected)return
     if(pending)pendingUI()
     else{
       $('.cartsummary')?.removeAttribute('inert')
-      if(['changed','closed','unavailable','vat'].includes(e.message)){
+      if(['changed','closed','unavailable','vat','vippsOff'].includes(e.message)){
         catalogUpdatedAt=0
         say(paymentError(e))
         return route(true)
@@ -1123,7 +1222,7 @@ async function renderPayment(r,token){
  if(get('pending',null)?.token!==token){queueGuestSync();return}
  const box=$('#paymentbody')
  if(r.state==='paid'){
-   saveConfirmed(pending,{token,...(pending.siteTest?{siteTest:true}:{})})
+   saveConfirmed(pending,{token,...(pending.siteTest?{siteTest:true,payment:pending.payment,reference:pending.reference}:{})})
    return replaceGuestView('order')
  }
  if(r.state==='rejected'){
@@ -1132,7 +1231,8 @@ async function renderPayment(r,token){
    setPending(null);say(t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'));return route()
  }
  lockReview()
- if(r.testCard===true&&pending.siteTest&&service.siteTest)return showTestCard(box,token)
+ if(r.vipps&&pending.siteTest&&pending.payment==='vipps'&&service.siteTest)return showWallet(box,r)
+ if(r.testCard===true&&pending.siteTest&&pending.payment!=='vipps'&&service.siteTest)return showTestCard(box,token)
  if(pending.siteTest||service.siteTest){pendingUI();return}
  if(!r.secret||!service.pk){pendingUI();return}
  await stripeSDK()
@@ -1339,7 +1439,7 @@ function showSavedPickup(){
  app.innerHTML=nav()+`<section class="orderpaper" id="pickup-gap" data-key="cached">
   ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
    <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b>${saved.point.truck===saved.point.location?'':`<p>${ic('pin',18)} ${esc(saved.point.location)}</p>`}</div>`:''}
-  <p class="pickup-help" role="status">${message} ${receipt.siteTest?testNotice():receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  <p class="pickup-help" role="status">${message} ${receipt.siteTest?(receipt.payment==='vipps'?walletTestNote():testNotice()):receipt.demo?demoNotice():t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
   <div class="other-tickets"></div>
   ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
  </section>`
@@ -1400,7 +1500,9 @@ async function readTicket(){
    if(optOut)optOut.disabled=false
    return
  }
- receipt={token,num:o.pickup??o.num,demo:!!o.demo,...(o.siteTest?{siteTest:true}:{})}
+ const walletReceipt=o.siteTest&&o.channel==='vipps'?[pending,receipt,...recentTickets(get('receipt',null))].find(r=>r?.token===token&&r.payment==='vipps'):null
+ receipt={token,num:o.pickup??o.num,demo:!!o.demo,...(o.siteTest?{siteTest:true}:{}),
+   ...(o.siteTest&&o.channel==='vipps'?{payment:'vipps',reference:walletReceipt?.reference}:{})}
  if(o.status<3)receipt.point={truck:o.truckName,location:o.location,paid:o.created}
  // A receipt already being watched in a different tab must not overwrite
  // a newer purchase every time the older ticket changes status.
@@ -1413,9 +1515,9 @@ async function readTicket(){
  const justReady=ready&&!wasReady&&!!$('.orderpaper .customer-line')
  const expanded=!justReady&&$('.line-toggle')?.getAttribute('aria-expanded')==='true'
  if(o.status===3)recentCollection=Date.now()
- const pickupNote=o.status>=3?'':o.siteTest?testNotice():o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
+ const pickupNote=o.status>=3?'':o.siteTest?(o.channel==='vipps'?walletTestNote():testNotice()):o.demo?demoNotice():o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}" data-status="${o.status}">
- <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">STRIPE TEST</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
+ <div class="tickethead" role="status">${site.sandbox||o.siteTest?'<span class="demo-stamp">'+(o.channel==='vipps'?'VIPPS TEST':'STRIPE TEST')+'</span>':''}${o.demo?'<span class="demo-stamp">'+demoName()+'</span>':''}<h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
  ${eta?`<p class="pickup-eta${o.kitchenStale?' outdated':''}">${esc(eta)}</p>`:''}
  ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle()}</button>`:''}</div>
@@ -1474,7 +1576,7 @@ function restoreLine(){
 // customer's thumb (Review → Confirm, or Confirm → Home). Intercept that
 // click before default form submission. Keep rapid taps on a stable control.
 let orderTap,lastPress
-document.addEventListener('pointerdown',e=>{lastPress={type:e.pointerType,at:e.timeStamp}},true)
+document.addEventListener('pointerdown',e=>{lastPress={type:e.pointerType,at:e.timeStamp,received:performance.now()}},true)
 document.addEventListener('pointercancel',()=>{orderTap=null;lastPress=null},true)
 document.addEventListener('wheel',()=>{orderTap=null},{passive:true})
 document.addEventListener('visibilitychange',()=>{orderTap=null;lastPress=null})
@@ -1491,9 +1593,14 @@ document.addEventListener('click',e=>{
  // Rendering can delay both the first synthesized click and handling of the
  // second one. Compare physical presses as well as click and dispatch times.
  const rapidPress=press&&previous?.press!=null&&Math.abs(press.at-previous.press)<540
+ // The user can already have pressed the replacement while its first
+ // frame is painting. A late synthesized click must not turn that press
+ // into confirmation or an action on another person's kitchen ticket.
+ const earlyOnNext=press&&previous?.frame!=null&&
+   (Math.abs(press.at-previous.frame)<540||Math.abs(press.received-previous.frame)<540)
  const now=performance.now()
  if(previous&&previous.kitchen===kitchen&&repeat&&!previous.button.deref()?.isConnected&&
-    (rapidPress||previous.frame==null||now-previous.frame<540||e.timeStamp-previous.at<540||now-previous.handled<540)&&
+    (rapidPress||earlyOnNext||previous.frame==null||now-previous.frame<540||e.timeStamp-previous.at<540||now-previous.handled<540)&&
     Math.hypot(e.clientX-previous.x,e.clientY-previous.y)<46){
    e.preventDefault()
    e.stopImmediatePropagation()
@@ -1507,7 +1614,7 @@ document.addEventListener('click',e=>{
  const tap=orderTap={button:new WeakRef(button),touch,kitchen,x:e.clientX,y:e.clientY,press:press?.at,at:e.timeStamp,handled:now}
  // On a busy device a press can predate dispatch by an entire second.
  // Give the guest a chance to see the new action on the next frame.
- requestAnimationFrame(time=>{tap.frame=time})
+ requestAnimationFrame(time=>{tap.frame=Math.max(time,performance.now())})
 },true)
 const storeActions={
  keeptruck:()=>{close();if(cart.length)go('menu-'+cart[0].truck)},
@@ -1534,7 +1641,14 @@ const storeActions={
  },
  less:v=>changeCount(v,-1),more:v=>changeCount(v,1),pay:()=>{close();go('checkout')},
  confirmDemo:confirmDemoOrder,checkDemo:checkDemoOrder,
- resume:settle,abandon:async()=>{if(!pending||submitting)return;const token=pending.token;await renderPayment(await rpc('cancel',{token}),token)},
+ resume:settle,abandon:async()=>{
+   if(!pending||submitting)return
+   const token=pending.token
+   submitting=true;pendingUI()
+   try{await renderPayment(await rpc('cancel',{token}),token)}
+   catch(e){if(pending?.token===token&&active==='checkout')say(paymentError(e))}
+   finally{submitting=false}
+ },
  watch:watchTicket,
  refreshTicket:async(v,x,b)=>{b.disabled=true;try{await track()}finally{b.disabled=false}},
  finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){

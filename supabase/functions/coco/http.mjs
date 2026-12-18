@@ -83,6 +83,13 @@ export async function handler(options){
       }
       const raw=await req.text()
       ok(raw.length<=6000000,'size',413)
+      if(base==='vipps'){
+        ok(current.wallet&&options.testProfile?.site===true,'denied',403)
+        ok(raw.length<=65536,'size',413)
+        await current.wallet.webhook(req,raw)
+        schedule(true)
+        return reply(true)
+      }
       if(base==='stripe'){const app=await merchant();ok(app!==offline,'unavailable',503);await app.pay.webhook(raw,req.headers.get('stripe-signature'));schedule(true);return reply(true)}
       if(base==='twilio'){await current.sms.callback(raw,req.headers.get('x-twilio-signature'),new URL(req.url).searchParams.get('job'));return reply(true)}
       ok(!req.headers.get('origin')||req.headers.get('origin')===origin,'origin',403)
@@ -96,9 +103,11 @@ export async function handler(options){
         ok(++b.n<=(action==='book'?6:action==='demoOrder'?30:options.testProfile?.site&&['checkout','confirmTest'].includes(action)?12:80),'limit',429)
       }
       const needsMerchant=['resume','cancel','refund','checkout','quote','confirmTest'].includes(action)||action==='catalog'&&env.PAYMENTS_ENABLED==='true'
-      const app=needsMerchant?await merchant():current
-      if(app===offline&&['resume','cancel','refund','confirmTest'].includes(action))ok(false,'unavailable',503)
+      const directWallet=action==='checkout'&&p?.payment==='vipps'
+      const app=needsMerchant&&!directWallet?await merchant():current
+      if(app===offline&&['refund','confirmTest'].includes(action))ok(false,'unavailable',503)
       const result=await app.command(action,p,bearer)
+      if(app.wallet&&['resume','checkout','cancel'].includes(action)&&result?.state==='paid')schedule(true)
       if(p?.demo!==true&&(action==='move'||action==='queue'||action==='counter'))schedule(action==='move'&&p.status===2)
       return reply(result)
     }catch(e){

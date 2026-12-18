@@ -79,7 +79,16 @@ test('Only signed, fresh research reaches staff. Replays, collisions, malformed 
    await assert.rejects(p.command(action,{id:v.id,before:v.id},'taco'),/denied/)
  }
  assert.equal((await p.command('catalog')).reports,undefined)
+ const device=await p.op('desk',{section:'markets'})
+ assert.ok(device.marketVersion)
+ const other=()=>p.op('marketFeed',{since:v.id,version:device.marketVersion})
+ assert.deepEqual(await other(),{unchanged:true})
  const saved=await p.op('marketSave',{id:added.id,data:{...added.data,status:'apply',terms:'Do not touch'}})
+ const resync=await other()
+ assert.notEqual(resync.marketVersion,device.marketVersion)
+ assert.equal(resync.records[0].data.terms,'Do not touch')
+ assert.equal(resync.leads.some(r=>r.id===saved.id),false)
+ assert.deepEqual(await p.op('marketFeed',{since:v.id,version:resync.marketVersion}),{unchanged:true})
  const updated=report([{...row,terms:'New',fee:'1 200 SEK'}])
  assert.equal((await hear(updated)).updated,1)
  assert.equal((await hear(report([row],new Date(Date.now()-100000).toISOString()))).older,1)
@@ -90,7 +99,76 @@ test('Only signed, fresh research reaches staff. Replays, collisions, malformed 
  assert.equal((await p.db.query("select data from coco.market_leads where id=$1",[added.id]))[0].data.fee,'1 200 SEK')
  assert.equal((await p.db.query("select count(*)::int n from coco.applications"))[0].n,0)
  assert.equal((await hear(report([]))).accepted,0)
+ const weekly=(await p.op('desk',{section:'markets'})).marketWeek
+ assert.equal(Object.keys(weekly).length,3)
+ assert.equal(weekly[added.id],true)
+ const stats=(await p.op('desk',{section:'overview'})).stats.research
+ assert.equal(stats.added,3)
+ assert.equal(stats.updated,0)
+ assert.equal(stats.latest.accepted,0)
+ // After a week a correction to the earlier event counts as an update.
+ await p.db.query("update coco.market_reports set received=now()-interval '8 days' where id=$1",[v.id])
+ const expired=(await p.op('desk',{section:'overview'})).stats.research
+ assert.equal(expired.added,0)
+ assert.equal(expired.updated,1)
  assert.equal(p.messages.length,0)
+})
+test('A deadline-only update keeps the same documented venue until the venue or date changes',async t=>{
+ const {key,post}=pair()
+ const p=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(p.close)
+ const send=async item=>{
+   const payload=report([item]),r=await p.respond(post(payload))
+   assert.equal(r.status,200)
+   return (await p.op('marketReport',{id:payload.id})).findings[0]
+ }
+ const first=await send(row)
+ const partial={...row,lat:null,lng:null,mapSource:null,deadline:'2030-06-01'}
+ const next=await send(partial)
+ assert.equal(next.lead,first.lead)
+ assert.equal(next.data.deadline,partial.deadline)
+ assert.equal(next.data.lat,row.lat)
+ assert.equal(next.data.mapSource,row.mapSource)
+ assert.equal((await send(partial)).change,'unchanged')
+ const noPoint=await send({...partial,clearPoint:true})
+ assert.equal(noPoint.data.lat,null)
+ assert.equal(noPoint.data.mapSource,'')
+ await send(row)
+ const moved=await send({...partial,place:'Malmö'})
+ assert.equal(moved.data.lat,null)
+ assert.equal(moved.data.mapSource,'')
+ await send(row)
+ assert.equal((await send({...partial,start:'2030-07-04'})).data.lat,null)
+})
+test('An undated annual watchlist item becomes a mapped opportunity once, without carrying contact addresses or blending years',async t=>{
+ const {key,post}=pair()
+ const p=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(p.close)
+ const publish=async value=>{
+   const body=report([value]),r=await p.respond(post(body))
+   assert.equal(r.status,200)
+   const result=await r.json()
+   assert.deepEqual(result.skipped,[])
+   return (await p.op('marketReport',{id:body.id})).findings[0]
+ }
+ const watch={...row,start:null,end:null,deadline:null,terms:'Dates pending',applicationState:'not_open',
+   lat:null,lng:null,mapSource:null,location:'Göteborg centrum',source:'https://festival.example.invalid/faq',
+   name:'Mat i parken 2030 (tidl. Kulinarisk helg)',apply:'mailto:vendor@example.invalid'}
+ const first=await publish(watch)
+ assert.equal(first.data.apply,'')
+ assert.equal(first.data.lat,null)
+ const dated=await publish(row)
+ assert.equal(dated.lead,first.lead)
+ assert.equal(dated.change,'updated')
+ assert.equal(dated.data.mapSource,row.mapSource)
+ assert.equal(dated.data.apply,row.apply)
+ const another=await publish({...watch,name:'Mat i parken 2031',apply:''})
+ assert.notEqual(another.lead,dated.lead)
+ const unrelated=await publish({...watch,source:'https://another.example.invalid/faq',name:'Mat i parken 2030',apply:''})
+ assert.notEqual(unrelated.lead,dated.lead)
+ const inbox=await p.op('desk',{section:'markets'})
+ assert.equal(inbox.leads.filter(l=>l.data.country==='SE').length,3)
+ assert.ok(!JSON.stringify(inbox.leads).includes('vendor@example.invalid'))
 })
 test('Matching official deadlines retain reviewed evidence and a change always needs review',async t=>{
  const {key,post}=pair()

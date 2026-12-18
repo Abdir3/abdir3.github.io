@@ -54,15 +54,16 @@ async function staffModule(file){
   })
   modules.set(src,load);return load
 }
+const deskQuery=page=>({section:page,overview:page==='overview',finance:page==='finance',...(page==='finance'?{filter:bookFilter()}:{})})
 let deskRun=0
 async function manage(){
  if(!role){login();return}
  if(role==='kitchen')return go('kitchen')
  const run=++deskRun
  const page=section
- const [next,orders]=await Promise.all([rpc('desk',{overview:page==='overview',finance:page==='finance'}),rpc('queue',{device,demo:!!service.demoOrders}),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css'),...(page==='markets'?[staffModule('places.js'),staffModule('nordic.js'),staffModule('nordic.css')]:[])])
+ const [next]=await Promise.all([rpc('desk',deskQuery(page)),staffModule('shift.js'),staffModule('shift.css'),staffModule('voice.js'),staffModule('markets.js'),staffModule('markets.css'),...(page==='markets'?[staffModule('places.js'),staffModule('nordic.js'),staffModule('nordic.css')]:[])])
  if(active!=='manage'||!role||run!==deskRun||section!==page)return
- desk=next;queue=orders;renderDesk()
+ desk=next;queue=[];renderDesk()
 }
 function renderDesk(){
  if(active!=='manage'||!role||typeof controlRoom!=='function')return
@@ -122,7 +123,7 @@ function confirmTruckRemoval(id){
  modal(`<h3>${removeTruckLabel()}${t('?','?','؟')}</h3><p><b dir="auto">${esc(truckName(id))}</b></p><p>${t('Vognen fjernes fra meny og booking. Retter og historikk beholdes. Du kan gjenopprette den senere.','The truck will leave the menu and booking form. Its dishes and history are kept so you can restore it.','ماشین از منو و رزروها حذف می‌شود. غذاها و سوابق آن برای بازگردانی حفظ می‌شوند.')}</p><div class="flex">${button('truckArchive:'+id,removeTruckLabel(),'btn pink')+button('close',t('Avbryt','Cancel','لغو'),'btn')}</div><div class="err" role="alert"></div>`,'sheetbody')
 }
 async function archiveTruck(id,archived){
- if(archived&&queue.some(o=>o.truck===id&&o.status<3))throw problem(t('Fullfør aktive ordrer først.','Finish active tickets first.','اول سفارش‌های فعال را تمام کنید.'));
+ if(archived&&(desk.activeTrucks?.includes(id)||queue.some(o=>o.truck===id&&o.status<3)))throw problem(t('Fullfør aktive ordrer først.','Finish active tickets first.','اول سفارش‌های فعال را تمام کنید.'));
  const trucks=allTrucks().map(v=>v.id===id?{...v,archived,draft:true}:v);
  await changeCfg({...config,trucks,pause:config.pause.filter(v=>v!==id)});
  if(mode===id){mode='both';put('mode',mode)}
@@ -166,7 +167,7 @@ function panel(){
  case 'trucks':return fleetPanel();
  case 'markets':return atlas()
  case 'bookings':return button('record:booking',ic('plus')+t('Ny booking','New booking','رزرو جدید'),'btn sun')+cardsList('booking',bookings);
- case 'finance':return salesPanel()+'<div class="accounts"><h3>'+t('Regnskap','Ledger','حساب‌ها')+'</h3>'+finances()+dailyReport()+refundList()+'</div>';
+ case 'finance':return salesPanel()+'<div class="accounts"><h3>'+t('Regnskap','Ledger','حساب‌ها')+'</h3><div id="finance-ledger">'+finances()+'</div>'+dailyReport()+refundList()+'</div>';
  case 'qr':return qrPanel()
  case 'settings':return teamPanel()+`<form id="settings">${field(t('Ventetid (min)','Wait (min)','انتظار (دقیقه)'),'eta','number',config.eta,true,'min="1" max="180"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK']],config.currency)}
  ${fleet().map(({id:s})=>`<label class="checkline"><input type="checkbox" name="${s}" ${config.pause.includes(s)?'checked':''}>${t('Pause','Pause','توقف')} · ${esc(truckName(s))}</label>`).join('')}
@@ -192,7 +193,13 @@ async function changeCfg(next){
 }
 async function saveRecord(kind,id,data){
  let old=desk.records.find(r=>r.id===id),record={kind,id:id||uid(),data,changed:old?.changed};
- if(role){await rpc('save',record);desk=await rpc('desk',{overview:section==='overview',finance:section==='finance'})}
+ if(role){
+   const run=deskRun,page=section
+   await rpc('save',record)
+   const next=await rpc('desk',deskQuery(page))
+   if(active!=='manage'||run!==deskRun||page!==section||!role)return record
+   desk=next
+ }
 
  else throw Error();
  if(active==='manage')renderDesk();return record
@@ -316,15 +323,114 @@ function ledger(){return [...records('entry').map(r=>r.data),...desk.sales.flatM
  if(s.stripe_fee>0)result.push({...gross,amount:s.stripe_fee/100,kind:'out',label:'Stripe · '+t('Gebyr','Fee','کارمزد')+' #'+s.num})
  return result
 })].filter(e=>e.currency===financeCur&&(financialTruck==='both'||e.truck===financialTruck)&&(filterPeriod==='all'||e.date.startsWith(today().slice(0,+filterPeriod))))}
+function ledgerRows(page){
+ return page.rows.map(r=>{
+   const label=r.part===0?'#'+r.num+' · '+channelName(r.channel):
+     r.part===1?refundText()+' #'+r.num:
+     r.part===2?'Stripe · '+t('Gebyr','Fee','کارمزد')+' #'+r.num:r.label
+   return {...r,label,currency:page.currency,amount:r.cents/100}
+ })
+}
+const bookFilter=()=>({truck:financialTruck,period:filterPeriod,currency:financeCur})
+function ledgerControls(book){
+ if(!book||book.total<=book.size)return ''
+ const {page,size,total}=book
+ const nav=(delta,label,disabled)=>button('ledgerPage:'+(page+delta),ic(delta===1?'next':'prev'),'pill','aria-label="'+esc(label)+'"'+(disabled?' disabled':''))
+ return `<div class="ledger-pages">${nav(-1,t('Forrige side','Previous page','صفحه قبل'),page===0)}
+    <span dir="ltr" aria-live="polite">${shiftNumber(page*size+1)}–${shiftNumber(Math.min((page+1)*size,total))} / ${shiftNumber(total)}</span>
+    ${nav(1,t('Neste side','Next page','صفحه بعد'),(page+1)*size>=total)}</div>`
+}
 function finances(){
- let list=ledger().sort((a,b)=>b.date.localeCompare(a.date)),sum=k=>list.filter(x=>x.kind===k).reduce((n,x)=>n+Math.round(x.amount*100),0),inc=sum('in'),out=sum('out');
- return `<div class="row flex">${button('entry',ic('plus')+t('Ny post','Add entry','ثبت مالی'),'btn sun')+button('csv','CSV','pill')}</div>
- <div class="flex">${select(t('Valuta','Currency','ارز'),'cur',[['NOK','NOK'],['SEK','SEK']],financeCur)+select(t('Vogn','Truck','ماشین'),'ft',truckOptions(),financialTruck)+select(t('Periode','Period','بازه'),'period',[['all',t('Alle','All time','همه')],['10',t('I dag','Today','امروز')],['7',t('Måned','Month','ماه')],['4',t('År','Year','سال')]],filterPeriod)}</div>`+metrics([[t('Inntekt','Income','درآمد'),money(inc/100,financeCur)],[t('Utgifter','Expenses','هزینه'),money(out/100,financeCur)],[t('Resultat','Net','سود'),money((inc-out)/100,financeCur)],[t('Margin','Margin','حاشیه سود'),inc?((inc-out)/inc*100).toFixed(1)+'%':'–']])+list.map(e=>`<div class="record"><div><b>${esc(e.label)}</b><p>${dateStr(e.date)} · ${truckName(e.truck)} · ${esc(e.market)}</p></div><b>${e.kind==='in'?'+':'−'} ${money(e.amount,financeCur)}</b></div>`).join('')
+ const book=desk.ledger
+ const list=book?ledgerRows(book):ledger().sort((a,b)=>b.date.localeCompare(a.date))
+ const sum=k=>list.filter(x=>x.kind===k).reduce((n,x)=>n+Math.round(x.amount*100),0)
+ const inc=book?.income??sum('in'),out=book?.expense??sum('out')
+ const row=e=>`<div class="record ledger-entry"><div><b dir="auto">${esc(e.label)}</b><p>${dateStr(e.date)} · ${esc(truckName(e.truck))}${e.market?' · '+esc(e.market):''}</p></div>
+   <bdi>${e.kind==='in'?'+':'−'} ${money(e.amount,financeCur)}</bdi></div>`
+ const none=t('Ingen poster i dette utvalget','No entries match these filters','موردی با این فیلترها یافت نشد')
+ return `<div class="row flex">${button('entry',ic('plus')+t('Ny post','Add entry','ثبت مالی'),'btn sun')+button('csv','CSV','pill',list.length?'':'disabled')}</div>
+ <div class="ledger-filters">
+  ${select(t('Valuta','Currency','ارز'),'cur',[['NOK','NOK'],['SEK','SEK']],financeCur)}
+  ${select(t('Vogn','Truck','ماشین'),'ft',truckOptions(),financialTruck)}
+  ${select(t('Periode','Period','بازه'),'period',[['all',t('Alle','All time','همه')],['10',t('I dag','Today','امروز')],['7',t('Måned','Month','ماه')],['4',t('År','Year','سال')]],filterPeriod)}
+ </div>`+metrics([[t('Inntekt','Income','درآمد'),money(inc/100,financeCur)],[t('Utgifter','Expenses','هزینه'),money(out/100,financeCur)],
+     [t('Resultat','Net','سود'),money((inc-out)/100,financeCur)],[t('Margin','Margin','حاشیه سود'),inc?((inc-out)/inc*100).toFixed(1)+'%':'–']])+
+    `<section class="ledger-items" tabindex="-1">${ledgerControls(book)}${list.length?list.map(row).join(''):empty(none)}${ledgerControls(book)}</section>`
+}
+let ledgerRun=0
+async function changeLedger(page=0,filter=''){
+ const box=$('#finance-ledger'),scope=desk,run=++ledgerRun
+ if(!box||!scope.ledger)return renderDesk()
+ const valid=()=>run===ledgerRun&&desk===scope&&box.isConnected&&section==='finance'
+ box.setAttribute('aria-busy','true')
+ try{
+   const result=await rpc('ledgerPage',{...bookFilter(),page,...(filter?{}:{asOf:scope.ledger.asOf})})
+   if(!valid())return
+   scope.ledger=result
+   box.innerHTML=finances()
+   if(filter)box.querySelector('[name="'+filter+'"]')?.focus({preventScroll:true})
+   else{
+     const items=box.querySelector('.ledger-items')
+     items.focus({preventScroll:true});items.scrollIntoView({block:'start',behavior:'instant'})
+   }
+ }catch{
+   if(valid()){
+     const {currency,truck,period}=scope.ledger
+     financeCur=currency;financialTruck=truck;filterPeriod=period
+     box.innerHTML=finances()
+     say(t('Kunne ikke bytte utvalg. Prøv igjen.','Could not change the selection. Try again.','تغییر فیلترها ممکن نشد. دوباره تلاش کنید.'))
+   }
+ }finally{if(valid())box.removeAttribute('aria-busy')}
+}
+function spreadsheetCell(value){
+ const str=String(value??'')
+ const unsafe=/^[\s\uFEFF]*[=+@\-\t\r\n]/.test(str)
+ return '"'+(unsafe?"'":'')+str.replaceAll('"','""')+'"'
+}
+async function exportLedger(b){
+ const scope=desk,book=desk.ledger
+ if(!b?.isConnected||b.disabled)return
+ const activeExport=()=>b.isConnected&&scope===desk&&book===desk.ledger&&active==='manage'&&section==='finance'&&role
+ const parts=['\ufeffDate;Truck;Type;Amount;Currency;Market;Label\r\n']
+ const write=rows=>{for(const e of rows)parts.push([e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label].map(spreadsheetCell).join(';')+'\r\n')}
+ b.disabled=true
+ try{
+   if(book){
+     let count=0
+     for(let page=0;count<book.total;page++){
+       b.textContent=shiftNumber(count)+' / '+shiftNumber(book.total)
+       const data=await rpc('ledgerPage',{currency:book.currency,truck:book.truck,period:book.period,asOf:book.asOf,page,export:true})
+       if(!activeExport())return
+       if(!data.rows.length||data.total!==book.total||data.income!==book.income||data.expense!==book.expense)
+         throw problem(t('Tallene er endret. Oppdater og eksporter på nytt.','Figures changed. Refresh and export again.','مبالغ تغییر کرد. صفحه را تازه و دوباره صادر کنید.'))
+       write(ledgerRows(data));count+=data.rows.length
+     }
+   }else write(ledger())
+   if(!activeExport())return
+   const a=document.createElement('a')
+   a.href=URL.createObjectURL(new Blob(parts,{type:'text/csv;charset=utf-8;'}))
+   a.download='Coco-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+ }finally{if(b.isConnected){b.textContent='CSV';b.disabled=false}}
 }
 function entryForm(){
  let key=uid();modal(`<h3>${titleSet().finance}</h3><form id="entryform">
- ${select(t('Type','Type','نوع'),'kind',[['out',t('Utgift','Expense','هزینه')],['in',t('Inntekt','Income','درآمد')]])+field(t('Beløp','Amount','مبلغ'),'amount','number','',true,'min="0.01" step="0.01"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK'],['SEK','SEK']],financeCur)+select(t('Vogn','Truck','ماشین'),'truck',truckOptions(),financialTruck)+field(t('Dato','Date','تاریخ'),'date','date',today())+field(t('Beskrivelse','Description','شرح'),'label')+field(t('Marked','Market','بازار'),'market','text','',false)+submitButton(txtSave())}</form>`,'sheetbody');
- formHandler('#entryform',async d=>{if(records('entry').some(r=>Object.keys(d).every(k=>r.data[k]===d[k])))throw problem(t('Posten finnes allerede','Duplicate entry','قبلا ثبت شده'));financeCur=d.currency;await saveRecord('entry',key,d);close()})
+ ${select(t('Type','Type','نوع'),'kind',[['out',t('Utgift','Expense','هزینه')],['in',t('Inntekt','Income','درآمد')]])+field(t('Beløp','Amount','مبلغ'),'amount','number','',true,'min="0.01" max="9999999999.99" step="0.01"')+select(t('Valuta','Currency','ارز'),'currency',[['NOK','NOK'],['SEK','SEK']],financeCur)+select(t('Vogn','Truck','ماشین'),'truck',truckOptions(),financialTruck)+field(t('Dato','Date','تاریخ'),'date','date',today())+field(t('Beskrivelse','Description','شرح'),'label','text','',true,'maxlength="240"')+field(t('Marked','Market','بازار'),'market','text','',false,'maxlength="240"')+submitButton(txtSave())}</form>`,'sheetbody');
+ formHandler('#entryform',async d=>{
+   d.amount=Number(d.amount).toFixed(2)
+   d.label=d.label.trim()
+   d.market=d.market.trim()
+   if(!d.label)throw problem(t('Skriv en beskrivelse','Enter a description','شرح را بنویسید'))
+   const previous=financeCur
+   financeCur=d.currency
+   try{await saveRecord('entry',key,d)}
+   catch(e){
+     financeCur=previous
+     if(e.message==='duplicateEntry')throw problem(t('Posten finnes allerede. Endre beskrivelsen hvis dette er en annen post.','This entry already exists. For a separate entry, change the description.','این مورد قبلاً ثبت شده است. اگر این یک مورد دیگر است، شرح را تغییر دهید.'))
+     if(e.message==='stale')throw problem(stale())
+     throw e
+   }
+   close()
+ })
 }
 function qrPanel(){
  const trucks=fleet(true).map(v=>['menu-'+v.id,truckName(v.id)])
@@ -351,6 +457,7 @@ async function makeQR(){
 function managementChange(e){
  if(active!=='manage')return;
  if(e.target.name==='menuTruck')menuTruck=e.target.value;else if(e.target.name==='cur')financeCur=e.target.value;else if(e.target.name==='period')filterPeriod=e.target.value;else if(e.target.name==='ft')financialTruck=e.target.value;else return;
+ if(section==='finance'&&desk.ledger)return changeLedger(0,e.target.name)
  renderDesk()
 }
 document.addEventListener('change',managementChange);
@@ -375,7 +482,8 @@ async function managementAction(k,v,x,b){
  case 'record':return recordEdit(v,x);
  case 'edit':return editDish(v);
  case 'sold':case 'archive':{let next=structuredClone(config);let p=next.menu.find(i=>i.id===v);if(k==='sold')p.sold=!p.sold;else {p.hidden=true;p.sold=true;delete p.image}await changeCfg(next);close();return}
- case 'csv':{let rows=[['Date','Truck','Type','Amount','Currency','Market','Label'],...ledger().map(e=>[e.date,e.truck,e.kind,e.amount,e.currency,e.market,e.label])];let csv=rows.map(a=>a.map(x=>'"'+String(x||'').replace(/^[=+@\-\t]/,"'$&").replaceAll('"','""')+'"').join(';')).join('\r\n');let a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'}));a.download='Coco-'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);return}
+ case 'ledgerPage':return changeLedger(Number(v))
+ case 'csv':return exportLedger(b)
  case 'entry':return entryForm();
  default:return kitchenAction(k,v,x,b)
  }

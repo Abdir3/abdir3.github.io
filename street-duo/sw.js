@@ -1,5 +1,5 @@
-// Static GETs only. Never persist API requests, OAuth returns or Stripe data.
-const cacheName='coco-public-20261217-reports-1'
+// Static GETs only. Never persist API requests, OAuth returns or payment data.
+const cacheName='coco-public-20261218-mt-1'
 const root=new URL('./',self.location)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)
@@ -15,7 +15,21 @@ self.addEventListener('activate',event=>event.waitUntil((async()=>{
 })()))
 self.addEventListener('fetch',e=>{
  const r=e.request,u=new URL(r.url)
- if(r.method!=='GET'||u.origin!==root.origin||!u.pathname.startsWith(root.pathname)||u.search||r.headers.has('authorization'))return
+ if(r.method!=='GET'||u.origin!==root.origin||!u.pathname.startsWith(root.pathname)||r.headers.has('authorization'))return
+ if(u.search){
+   // The document URL still carries the reference for the browser. Only
+   // read a previously cached, bare shell. Never cache a return URL.
+   if(r.mode==='navigate'&&u.pathname===root.pathname&&/^\?(?:vipps_return=coco-test-[a-f0-9-]{36}|payment=return)$/.test(u.search)){
+     e.respondWith((async()=>{
+       try{
+         const shell=await (await caches.open(cacheName)).match('./')
+         if(shell)return shell
+       }catch{}
+       return fetch(r)
+     })())
+   }
+   return
+ }
  const file=u.pathname.slice(root.pathname.length)
  if(!/^(?:index\.html|[a-z-]+\.(?:js|css)|assets\/[\w-]+\.(?:woff2|webp|svg|js)|assets\/places-(?:no|se)\.json|assets\/places-notice\.txt|assets\/(?:nord-(?:data\.json|sources\.txt|elevation\.png)|(?:maplibre|leaflet)\.css))?$/.test(file))return
  // The network gets first chance to pick up a release. A long stall or

@@ -179,7 +179,7 @@ const nordic=(()=>{
    const local=$('.sky-local')
    local.innerHTML=(r?'':areaPanel(s.rows.length))
    const bar=$('.sky-events')
-   const missing=more?button('atlasMode:list',shiftNumber(more)+' '+t('uten kartpunkt','without a pin','بدون نشان روی نقشه')+ic('next',14),'sky-missing'):''
+   const missing=more?button('unmapped',shiftNumber(more)+' '+t('uten kartpunkt','without a pin','بدون نشان روی نقشه')+ic('next',14),'sky-missing'):''
    const scope=atlasCountry?countryName(atlasCountry):''
    const empty=hasFilters()?t('Ingen treff med valgte filtre','No matches for these filters','نتیجه‌ای با این فیلترها پیدا نشد'):
       scope?t('Ingen registrerte markeder i '+scope,'No saved markets in '+scope,'بازاری در '+scope+' ثبت نشده است'):

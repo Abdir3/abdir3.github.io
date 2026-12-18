@@ -1,6 +1,7 @@
 import {handler} from './http.mjs'
 import {mobileNumber} from './service.mjs'
 import {settings,digest} from './test-settings.mjs'
+import {mtClient,mtConfigured} from './vipps-mt.mjs'
 import {requireOK as ok} from './catalog.mjs'
 
 const home='https://abdir3.github.io/street-duo/'
@@ -37,7 +38,7 @@ export async function siteTest({raw,db:source,makeStripe,send=fetch,...options})
  // configuration conflict, even if a live key exists in the same project.
  ok(raw.COCO_SITE_TEST==='enabled'&&raw.SITE_ORIGIN?.replace(/\/$/,'')===new URL(home).origin&&
    raw.PAYMENTS_ENABLED!=='true'&&raw.SMS_ENABLED!=='true','mode',503)
- // Only this Stripe test storefront can opt into order-based messaging.
+ // Only this test storefront can opt into order-based messaging.
  // The private one-order sandbox still requires a matching recipient hash.
  const orderTexts=transportOK&&raw.COCO_SITE_SMS==='orders'
  const texts=orderTexts||(smsOK&&raw.COCO_SITE_SMS==='approved')
@@ -55,7 +56,9 @@ export async function siteTest({raw,db:source,makeStripe,send=fetch,...options})
      return new Response(null,{status:403})
    return send(url,{...request,redirect:'error'})
  }
+ const wallet=mtConfigured(raw)?mtClient(raw,options.walletTransport,options.clock):null
  const profile={isolated:true,site:true,home,open:()=>stripeOK,recipient,
+   wallet,walletEnabled:!!wallet&&raw.COCO_TEST_VIPPS_ENABLED==='true',
    formatMessage:message,finance:source.query}
  return handler({...options,env,db:siteTestDatabase(source),testProfile:profile,
    stripe:stripeOK?makeStripe(env.STRIPE_SECRET_KEY):null,send:sendOrderMessage,allowTestTransport:true})

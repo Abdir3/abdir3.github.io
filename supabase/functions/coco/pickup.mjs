@@ -122,10 +122,11 @@ export async function allocatePickup(q,truck,siteTest=false){
   return row
 }
 
-export async function confirmPaid(db,orderId){
+export async function confirmPaid(db,orderId,channel='stripe'){
   return db.tx(async q=>{
     const [o]=await q('select * from coco.orders where order_id=$1 for update',[orderId])
-    if(!o||o.state!=='reserved'||o.channel!=='stripe')return false
+    if(!o||o.state!=='reserved'||o.channel!==channel||o.needs_release)return false
+    if(channel!=='stripe'&&!(channel==='vipps'&&o.snapshot.siteTest===true&&o.intent==='coco-test-'+orderId))return false
     const pickup=await allocatePickup(q,o.truck,o.snapshot.siteTest===true)
     const [paid]=await q(`update coco.orders set state='paid',paid=now(),updated=now(),num=nextval('coco.pickup'),
       pickup_day=$2,pickup_num=$3 where order_id=$1 and state='reserved' returning num`,[orderId,pickup.day,pickup.number])

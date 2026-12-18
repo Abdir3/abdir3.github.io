@@ -201,5 +201,15 @@ const townSearch=(()=>{
      item?.scrollIntoView({block:'nearest',behavior:'instant'})
    }
  })
- return {control,bind,close,reset,label,country}
+ // Offer matches only. The operator chooses a real directory entry.
+ function search(query,k){
+   const box=inputBox()
+   if(!box)return
+   scope=['NO','SE'].includes(k)?k:''
+   $$('.country-pick').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.do==='townScope:'+scope)))
+   box.value=query
+   if(document.activeElement===box)open()
+   else box.focus({preventScroll:true})
+ }
+ return {control,bind,close,reset,label,country,search}
 })()

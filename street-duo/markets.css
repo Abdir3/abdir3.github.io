@@ -35,6 +35,11 @@
 .atlas-count{padding:3px 4px 10px;justify-content:space-between}
 .shift .atlas-count h3{font:800 18px/1.2 'DM Sans',Vazirmatn,sans-serif;margin:0;letter-spacing:normal;text-transform:none}
 .atlas-count button{font-size:13px}
+.needs-point,.venue-unknown{border-radius:17px;background:#fff1c1;color:#292216;padding:12px 14px;text-align:start;font-size:14px;line-height:1.4}
+.needs-point{display:flex;gap:8px;align-items:center;margin:8px 0}
+.venue-unknown small{display:block;margin-top:4px;font-size:14px}
+.venue-unknown :is(a,button){display:inline-flex;align-items:center;gap:7px;min-height:44px;color:inherit;font-weight:700;margin:6px 4px 0 0}
+[dir=rtl] .venue-unknown :is(a,button){margin:6px 0 0 4px}
 .market-line{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:17px 3px;text-align:start;color:inherit}
 .market-line+.market-line{border-top:1px solid var(--line)}
 .market-line b,.market-line small{display:block;overflow-wrap:anywhere}
@@ -163,8 +168,27 @@
 .market-line .feed-tag,.feed-source .feed-tag{color:#0b685e;font-size:12px;line-height:1.4;font-weight:740;display:block;margin-top:3px}
 .feed-source{display:flex;align-items:center;width:100%;text-align:start;gap:12px;padding:12px;border-radius:15px;color:#124942;background:#e0f6f0;margin-block:12px}
 .feed-source svg{flex:none}
+.feed-source.week-summary{min-height:60px;margin:14px 0 0}
+.week-summary b{font-size:15px}
+.week-summary small{margin-top:2px}
+.atlas-list .week-label{display:inline-block;padding:6px 12px;border-radius:15px;background:#e0f6f0;color:#124942;font-size:14px;font-weight:700;margin-block:4px 11px}
 .feed-source>span{flex:1;min-width:0;font-size:14px;font-weight:750}
 .feed-source small{display:block;font-size:12px;font-weight:610;line-height:1.4}
+.market-view .access-note{display:block;font-size:13px;line-height:1.42;margin:5px 0 14px;color:#4d5c59}
+.compare-view h3{margin-bottom:6px;line-height:1.15}
+.compare-view .source-note,.compare-hint{font-size:14px;line-height:1.45;margin:12px 0;color:#234e46}
+.compare-hint{padding:12px;background:#ddf7ef;border-radius:15px}
+.compare-view .compare-fact{display:block;position:relative;margin:12px 0;padding:14px;border-radius:17px;border:1px solid #deded6;color:#18332f;background:white;cursor:pointer}
+.compare-view .compare-fact:has(:checked){background:#def6ee;box-shadow:inset 0 0 0 2px #0b6c5d;border-color:transparent}
+.compare-view .compare-fact strong{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:16px}
+.compare-view .compare-fact input[type=checkbox]{appearance:auto;flex:none;display:block;padding:0;margin:0;width:24px;height:24px;min-height:24px;accent-color:#116254}
+.compare-fact div{display:grid;gap:3px;margin-top:10px;font-size:15px;font-weight:560;line-height:1.36}
+.compare-fact div:first-of-type{color:#58554e}
+.compare-fact small{font-weight:750;font-size:13px}
+.compare-fact div:last-child small{color:#0c6257}
+.compare-actions{display:flex;gap:8px;align-items:stretch;position:sticky;bottom:0;padding:12px 0 max(8px,env(safe-area-inset-bottom));background:var(--paper,#fff);z-index:1}
+.compare-actions>button{flex:1 1 0;font-size:14px;line-height:1.22;white-space:normal;min-height:48px;text-align:center;justify-content:center;padding-inline:7px}
+.compare-actions .btn[disabled]{opacity:.52}
 .report-inbox{overflow-wrap:anywhere;padding-block-end:max(12px,env(safe-area-inset-bottom))}
 .report-inbox .stage-label{display:block;padding-inline-end:42px;margin-bottom:12px;line-height:1.4}
 .report-inbox .textlink{display:inline-flex;gap:7px;align-items:center;min-height:40px;margin-bottom:8px}

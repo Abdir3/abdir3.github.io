@@ -139,7 +139,7 @@ function ticketHTML(o){
  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+pickupCode(o)+'"')}</div>
  ${mode==='both'?`<small class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></small>`:''}
  <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
- <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+(o.siteTest?'Stripe · TEST':esc(channelName(o.channel)))}</span></div><div class="ticketlines">${lines(o)}</div>
+ <div class="priority"><strong data-priority="${o.num}"></strong><span>${o.demo?demoName():esc(o.name)+' · '+(o.siteTest?(o.channel==='vipps'?'Vipps · TEST':'Stripe · TEST'):esc(channelName(o.channel)))}</span></div><div class="ticketlines">${lines(o)}</div>
  ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
  ${button('move:'+o.num+':'+s,readyLabels()[s]+ic(s===2?'check':'arrow',21),'btn nextstage','aria-label="'+readyLabels()[s]+' '+pickupCode(o)+'"')}</article>`
 }
@@ -990,7 +990,7 @@ async function kitchenAction(k,v,x,b){
    return modal(`<h3>${pickupCode(o)} · ${esc(o.truckName)}</h3>
    <bdi>${o.demo?demoName():esc(o.name)}</bdi> · ${esc(statusName(o.status))}
    <div class="ticketlines">${lines(o)}</div>
-   ${o.siteTest?`<p>${testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
+   ${o.siteTest?`<p>${o.channel==='vipps'?walletTestNote():testNotice()}</p>`:o.demo?`<p>${demoNotice()}</p>`:`<p>${t('Betalt','Paid','پرداخت شده')} · ${money(o.amount)}</p>
    <p>${t('Refusjon håndteres av eier i salgsoversikten.','The owner can refund this order in Sales.','مالک می‌تواند وجه را از بخش فروش برگرداند.')}</p>`}`,'sheetbody')
  }
  case 'voice':return voiceDialog();
@@ -1023,7 +1023,13 @@ async function poll(){
    }
    if(active==='manage'&&access.role!==role){clearStaffView();return await route()}
  }
- if(active==='checkout'&&pending&&!pending.demo&&$('#awaiting-payment')&&!submitting){
+ if(active==='checkout'&&pending&&$('#unverified-payment')){
+   if(navigator.onLine&&Date.now()-lastFetch>5000){lastFetch=Date.now();return await route(true)}
+   return
+ }
+ if(active==='checkout'&&pending?.payment==='vipps'&&!submitting){
+   await pollWallet()
+ }else if(active==='checkout'&&pending&&!pending.demo&&$('#awaiting-payment')&&!submitting){
    const token=pending.token
    const result=await rpc('track',{token})
    if(pending?.token===token&&$('#awaiting-payment')&&(result.num||result.state==='rejected'))
@@ -1057,11 +1063,12 @@ window.addEventListener('offline',()=>{
 })
 window.addEventListener('online',()=>{
  lastFetch=0
- if(active==='checkout'&&!submitting&&((!pending&&$('.offline-menu'))||pending?.demo))return route(true)
+ if(active==='checkout'&&!submitting&&((!pending&&$('.offline-menu'))||pending?.demo||$('#unverified-payment')))return route(true)
  poll()
 });
 async function start(){
  chooseLanguage(location.hash.slice(1));if(!site.sandbox)await signInCheck();
+ if(!site.sandbox)walletReturn()
  if(location.search.includes('payment=return'))history.replaceState(null,'',location.pathname+'#checkout')
  await route();lastFetch=Date.now();
  // Keep foreground kitchen and payment updates quick without refetching hidden tabs.

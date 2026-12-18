@@ -66,7 +66,7 @@ export async function privateFixture({site=false}={}){
    confirmations.add(id)
    return pi
  }
- const build=async(rawOverride={})=>siteTest({raw:{...raw,...rawOverride},db:f.db,makeStripe:()=>f.stripe,identity,send})
+ const build=async(rawOverride={},walletTransport)=>siteTest({raw:{...raw,...rawOverride},db:f.db,makeStripe:()=>f.stripe,identity,send,walletTransport})
  const shop=site?await build():instance
  const api=(action,p={},token='boss',service=shop)=>service.respond(new Request(site?base.replace('-sandbox',''):base,{method:'POST',
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,p})}))

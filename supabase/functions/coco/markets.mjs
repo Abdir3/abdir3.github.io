@@ -21,13 +21,29 @@ function link(s,required=false,mail=false){
  ok(u.protocol==='https:'&&!u.username&&!u.password&&u.hostname.includes('.')&&!/[\s\\]/.test(v),'marketLink')
  return u.href
 }
-export const locator=d=>d.source.replace(/[#?].*$/,'').replace(/\/$/,'')+'|'+(d.date||'').slice(0,4)+'|'+d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').trim()
+const edition=d=>d.date?.slice(0,4)||d.title.match(/\b20\d\d\b/)?.[0]||''
+export const locator=d=>d.source.replace(/[#?].*$/,'').replace(/\/$/,'')+'|'+edition(d)+'|'+d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').trim()
 const eventName=d=>d.title.toLowerCase().replace(/\s+20\d\d\b/g,'').replace(/['’]/g,'').replace(/\s+/g,' ').trim()
 // Some organizer pages append a department to the event title, e.g.
 // "Tons of Rock 2027 – Mat og handel". Keep the date and venue in the match
 // so separate tour stops on one organizer site remain separate.
 export function sameEvent(a,b){
- if(!a.date||a.date!==b.date||a.country&&b.country&&a.country!==b.country)return false
+ if(a.country&&b.country&&a.country!==b.country)return false
+ // An annual event can first appear before the organizer announces a date
+ // or a venue. Only match the same named edition on the organizer's domain.
+ // Don't use a previous edition's dates or a generic city as an identity.
+ if(!a.date||!b.date){
+   if(!edition(a)||edition(a)!==edition(b)||!a.source||!b.source)return false
+   const name=d=>eventName(d).replace(/\s+\((?:tidl\.?|tidigare|tidligere|formerly)\s+[^()]+\)$/u,'')
+   if(name(a)!==name(b))return false
+   const host=d=>new URL(d.source).hostname.replace(/^www\./,'')
+   try{if(host(a)!==host(b))return false}catch{return false}
+   const names=d=>d.location.toLowerCase().match(/\p{L}{3,}/gu)||[]
+   const place=new Set(names(b))
+   return a.location.toLowerCase()===b.location.toLowerCase()||names(a).some(s=>place.has(s)&&
+     !['sentrum','centrum','park','torget','område','norge','sverige','sweden','norway'].includes(s))
+ }
+ if(a.date!==b.date)return false
  const x=eventName(a),y=eventName(b),page=d=>d.source?.replace(/[#?].*$/,'').replace(/\/$/,'')
  const venue=a.location.toLowerCase()===b.location.toLowerCase()||a.lat!=null&&b.lat!=null&&
    Math.abs(a.lat-b.lat)<.025&&Math.abs(a.lng-b.lng)<.04
@@ -67,7 +83,7 @@ export function normalizeMarket(v,mode='import'){
  }
  return d
 }
-export const initialLeads=reviewed.map(v=>({id:v.id,kind:'market',suggested:true,data:normalizeMarket(v,'reviewed')}))
+export const initialLeads=reviewed.map(v=>({id:v.id,kind:'market',suggested:true,data:normalizeMarket({country:'NO',...v},'reviewed')}))
 export const parseLeads=rows=>{
  ok(Array.isArray(rows)&&rows.length>0&&rows.length<=30,'marketCount')
  const markets=rows.map(v=>normalizeMarket(v))
@@ -150,7 +166,7 @@ export function markets({db,env,store,request=fetch}){
        const agreed=known.verified&&data.deadline===known.deadline&&data.source===known.source
        data={...data,verified:!!agreed,...(agreed?{evidence:known.evidence}:{})}
        for(const field of ['dateSource','feeSource'])if(!data[field]&&known[field])data[field]=known[field]
-       if(data.lat==null&&known.lat!=null&&known.location===data.location)Object.assign(data,{lat:known.lat,lng:known.lng,mapSource:known.mapSource})
+       if(!data.research&&data.lat==null&&known.lat!=null&&known.location===data.location&&known.date===data.date)Object.assign(data,{lat:known.lat,lng:known.lng,mapSource:known.mapSource})
      }
      all.set(key,{id:row.id,kind:'market',suggested:true,data})
    }

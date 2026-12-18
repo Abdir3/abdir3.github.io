@@ -21,7 +21,7 @@ let lang=get('lang','nb'), device=get('device',uid()), cart=savedBasket(),receip
 put('device',device);
 const t=(n,e,f)=>({nb:n,en:e,fa:f})[lang]??n;
 const locale=()=>t('nb-NO','en-GB','fa-IR'), money=(n,c=config.currency)=>Number(n).toLocaleString(locale(),{maximumFractionDigits:2})+' '+(c==='NOK'&&lang==='nb'?'kr':c);
-const dateStr=x=>new Date(x).toLocaleDateString(locale(),{day:'numeric',month:'short',year:'numeric'}),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'});
+const dateStr=x=>new Date(x).toLocaleDateString(locale(),{day:'numeric',month:'short',year:'numeric',calendar:'gregory',timeZone:'Europe/Oslo'}),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'});
 let service={selling:[]}, viewKey=0, pending=get('pending',null)
 const isLocal=loopback&&!endpoint
 // Only cache a public menu. A saved copy cannot authorize an order.
@@ -129,19 +129,23 @@ function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('clo
 const close=()=>{sheet.close();sheet.innerHTML=''};
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
- const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
- if(staff&&!isLocal&&session&&session.expires_at*1000<Date.now()+45000){
-  const previous=session
-  refreshing??=auth('token?grant_type=refresh_token',{refresh_token:previous.refresh_token})
-   .then(next=>{if(session===previous)setSession(next)})
-   .catch(e=>{if(e.status!==400&&e.status!==401)throw e;if(session===previous)setSession(null)})
-   .finally(()=>refreshing=null)
-  await refreshing
+ const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','refund'].includes(action)
+ if(staff&&!isLocal){
+   const generation=staffGeneration
+   if(!syncStaffSession())throw Error('session')
+   if(renewalDue()){
+     refreshing??=renewStaffSession(generation).finally(()=>refreshing=null)
+     await refreshing
+     if(generation!==staffGeneration&&session)throw Error('session')
+   }
  }
- const current=session
+ const current=session,started=staffGeneration
  const res=await fetch(site.sandbox&&action==='client'?site.authApi:site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(['marketSearch','letterDraft'].includes(action)?52000:action==='letterSend'?22000:15000)})
  const body=await res.json()
- if(staff&&current!==session)throw Error('session')
+ if(staff&&(!syncStaffSession()||started!==staffGeneration))throw Error('session')
+ // An older request cannot sign out a freshly renewed session. Never
+ // replay an operator action on a late response.
+ if(staff&&!res.ok&&current!==session)throw Error('session')
  if(!res.ok){
    if(!site.sandbox&&staff&&(res.status===401||res.status===403)){
     const hadSession=!!session;setSession(null)
@@ -155,7 +159,7 @@ async function rpc(action,p={}){
 async function auth(path,data){
  if(!apikey)apikey=(await rpc('client')).publishable
  if(!apikey)throw Error('auth')
- let r=await fetch(endpoint+'/auth/v1/'+path,{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify(data)});let body=await r.json();if(!r.ok)throw Object.assign(new Error(body.msg||'auth'),{status:r.status});return body
+ let r=await fetch(endpoint+'/auth/v1/'+path,{method:'POST',headers:{apikey,'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(12000)});let body=await r.json();if(!r.ok)throw Object.assign(new Error(body.msg||'auth'),{status:r.status});return body
 }
 function clearStaffView(){
  if(typeof clearMarketTools==='function')clearMarketTools()
@@ -163,17 +167,59 @@ function clearStaffView(){
  section='overview';menuTruck='both';rev=0;lastFetch=0;service={selling:[]}
  config={menu:menu0,stops:[],eta:15,currency:'NOK',pause:[],live:true}
 }
-function setSession(s){
- session=s?{access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at}:null
- put('session',session)
+// Management and Order Mode often share a browser. Each sign-in has an
+// opaque generation, used only for coordination. Access decisions still
+// come from the server, never from the contents of local storage.
+let privateSession=false,staffGeneration=0
+function setSession(s,renewing=false){
+ const flowId=renewing&&session?.flowId||uid()
+ if(!renewing)staffGeneration++
+ session=s?{access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at,flowId}:null
+ privateSession=!put('session',session)
  if(!session)clearStaffView()
 }
-window.addEventListener('storage',e=>{
- if(e.key==='coco.session'&&!get('session',null)&&session){
-   session=null;clearStaffView()
-   if(['kitchen','manage'].includes(active)){exitFocus();go('manage')}
+const sessionFields=['access_token','refresh_token','expires_at','flowId']
+function syncStaffSession(){
+ if(privateSession)return true
+ const shared=get('session',null)
+ if(!shared&&!session)return true
+ if(shared?.access_token&&sessionFields.every(field=>session?.[field]===shared[field]))return true
+ const renewal=!!session?.flowId&&session.flowId===shared?.flowId&&!!shared.access_token
+ session=shared?.access_token?shared:null
+ if(renewal)return true
+ // Different sign-in or explicit logout. Drop private content immediately,
+ // then resolve membership again before any staff action is allowed.
+ staffGeneration++
+ const staff=['kitchen','manage'].includes(active)
+ if(role||staff)clearStaffView()
+ if(staff){
+   close();exitFocus();app.replaceChildren()
+   go('manage')
  }
+ return false
+}
+window.addEventListener('storage',e=>{
+ if((e.key===storageKey('session')||e.key===null)&&e.storageArea===storageFor('session'))syncStaffSession()
 })
+const renewalDue=()=>session&&session.expires_at*1000<Date.now()+45000
+async function renewStaffSession(generation){
+ const run=async()=>{
+   if(!syncStaffSession()||generation!==staffGeneration||!renewalDue())return
+   const previous=session
+   try{
+     const next=await auth('token?grant_type=refresh_token',{refresh_token:previous.refresh_token})
+     if(!next?.access_token||!next.refresh_token||!Number.isFinite(next.expires_at))throw Error('auth')
+     if(syncStaffSession()&&session===previous)setSession(next,true)
+   }catch(e){
+     if(!syncStaffSession()||session!==previous)return
+     if(e.status!==400&&e.status!==401)throw e
+     setSession(null)
+   }
+ }
+ // Browsers without Web Locks still compare storage after the response.
+ if(navigator.locks?.request&&!loopback)return navigator.locks.request('coco.staff.renew',run)
+ return run()
+}
 let catalogUpdatedAt=0
 async function catalog(){
  const staff=['manage','kitchen'].includes(active),run=viewKey
@@ -186,7 +232,8 @@ async function catalog(){
    d.selling=[];d.online=false;d.pk=null
  }
  const scopeChanged=role!==(d.role||null)||(d.truck??null)!==(service.truck??null)
- const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders||d.siteTest!==service.siteTest||d.sms!==service.sms
+ const changed=!!service.cached||d.rev!==rev||scopeChanged||JSON.stringify(d.open)!==JSON.stringify(service.open)||JSON.stringify(d.selling)!==JSON.stringify(service.selling)||d.online!==service.online||d.demoOrders!==service.demoOrders||d.siteTest!==service.siteTest||d.sms!==service.sms||
+   JSON.stringify(d.paymentMethods)!==JSON.stringify(service.paymentMethods)||d.vippsTest!==service.vippsTest
  if(d.rev<rev&&!d.config)return false
  if(staff&&!d.role&&session){
    setSession(null)
@@ -383,6 +430,7 @@ async function route(stay=false){
  document.body.className=staff?hash:'storefront'
  document.body.dataset.view=hash
  if(!stay)scrollTo({top:0,behavior:'instant'})
+ if(!staff&&hash==='vipps-return')return walletDifferentDevice()
  if(!staff&&hash==='home'){
    shop();if(stay==='book')booking()
    catalog().catch(()=>{online=false})
@@ -392,7 +440,10 @@ async function route(stay=false){
  // Cold QR visits and checkout still go to the server.
  const freshMenu=online&&navigator.onLine&&Date.now()-catalogUpdatedAt<12000
  if(active==='checkout'&&(pending?.demo||!pending&&cart.length&&rev&&freshMenu&&!service.cached))return checkoutView()
- if(active==='checkout'&&cart.length&&!pending&&!navigator.onLine)return savedReview()
+ if(active==='checkout'&&!navigator.onLine){
+   if(pending&&!pending.demo)return pendingRecovery()
+   if(cart.length&&!pending)return savedReview()
+ }
  if(active==='shop'&&service.cached&&isMenuPage()){shop();return}
  if(active==='shop'&&rev&&(
     hash.startsWith('dish-')||hash.startsWith('menu-')&&history.state?.fromDish||
@@ -409,6 +460,7 @@ async function route(stay=false){
    const fallback=preview?setTimeout(()=>{if(run===viewKey)preview()},navigator.onLine?700:0):null
    try{await catalog()}catch(e){
     if(run===viewKey&&active==='shop'&&viewSavedMenu())return
+    if(run===viewKey&&active==='checkout'&&pending&&!pending.demo)return pendingRecovery()
     if(run===viewKey&&active==='checkout'&&cart.length&&!pending)return savedReview()
     throw e
    }finally{clearTimeout(fallback)}

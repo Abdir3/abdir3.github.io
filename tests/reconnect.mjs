@@ -29,6 +29,7 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
     if(mode==='slow')await new Promise(r=>held.push(r))
     if(mode==='lost'){res.writeHead(503);res.end('{"message":"network"}');return}
     res.setHeader('content-type','application/json')
+    if(action==='resume')return res.end(JSON.stringify({state:'paid'}))
     if(action==='track')return res.end(JSON.stringify({num:425,pickup:42,status:1,state:'paid',eta:10,amount:129,items:[],truckName:'COCO Taco',location:'Bjørvika',created:new Date().toISOString()}))
     return res.end(JSON.stringify({config,rev:version,selling:['taco'],open:['taco'],online:true,demo:false}))
    }
@@ -160,9 +161,26 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
    await page.waitForSelector('#pickup-gap')
    assert.doesNotMatch(await page.innerText('#pickup-gap'),/#042/)
    assert.ok(events.every(e=>['catalog','track'].includes(e)))
+   // The test wallet can switch back to the browser before the phone has
+   // signal. An offline return is recoverable. Never start a second charge.
+   const ref=await page.evaluate(()=>{
+     const reference='coco-test-'+crypto.randomUUID()
+     localStorage.setItem('coco.pending',JSON.stringify({token:crypto.randomUUID(),truck:'taco',
+       payment:'vipps',siteTest:true,reference,cents:12900,label:'COCO Taco',bag:'[]'}))
+     return reference
+   })
+   await page.goto(url+'?vipps_return='+ref,{waitUntil:'domcontentloaded'})
+   await page.waitForSelector('#unverified-payment')
+   assert.equal(new URL(page.url()).hash,'#checkout')
+   assert.equal(new URL(page.url()).search,'')
+   await signalLost(false)
+   await page.waitForSelector('.ordersteps')
+   assert.equal(new URL(page.url()).hash,'#order')
+   assert.equal(events.filter(a=>a==='resume').length,1)
+   assert.ok(!events.some(a=>['checkout','confirmTest','cancel'].includes(a)))
    const urls=await page.evaluate(async()=>Promise.all((await caches.keys()).map(async k=>(await (await caches.open(k)).keys()).map(r=>r.url))))
    assert.ok(urls.flat().every(x=>!x.includes('?')&&!x.includes('rpc')&&!x.includes('receipt')))
-   console.log('PASS',engine.name(),'offline pickup with real SW, stale details hidden, static cache only, stalled and 503 reloads')
+   console.log('PASS',engine.name(),'offline payment return and pickup with real SW, stale details hidden, static cache only, stalled and 503 reloads')
   }
   assert.deepEqual(errors,[])
   console.log('PASS',engine.name(),'slow menu + categories + price change + stock + saved basket + closed QR'+(engine===chromium?' + offline reload':' + reload with unreachable server'))

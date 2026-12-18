@@ -564,7 +564,7 @@ async function separate({p,mock,backend,shot}){
  console.log('PASS two trucks, two bills, identical pickup numbers, dynamic menu, multiple extras, tracking and collection')
 }
 
-async function doubleTouch({p,mock,backend}){
+async function doubleTouch({p,mock,backend},delayed=false){
  // These layouts put the next step under the same thumb. Generate two
  // physical taps, so the browser can hit-test each one on a different screen.
  await p.setViewportSize({width:412,height:783})
@@ -587,6 +587,22 @@ async function doubleTouch({p,mock,backend}){
    setTimeout(reset,0)
  },{capture:true,once:true}))
  await p.touchscreen.tap(x,y)
+ if(delayed){
+   // The confirm button has painted. The second finger lands right then
+   // but a busy browser dispatches its synthetic click much later.
+   await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>{
+     window.addEventListener('pointerdown',e=>{
+       Object.defineProperty(e,'timeStamp',{value:orderTap.frame+35})
+     },{capture:true,once:true})
+     window.addEventListener('click',e=>{
+       Object.defineProperty(e,'timeStamp',{value:e.timeStamp+770})
+       const now=performance.now.bind(performance)
+       Object.defineProperty(performance,'now',{value:()=>now()+770,configurable:true})
+       setTimeout(()=>{delete performance.now},0)
+     },{capture:true,once:true})
+     resolve()
+   }))))
+ }
  await p.touchscreen.tap(x,y)
  await p.waitForSelector('.reviewfooter [data-do=confirmDemo]')
  // Simulate time to read the price before the next intentional tap.
@@ -603,7 +619,7 @@ async function doubleTouch({p,mock,backend}){
  assert.equal((await backend.op('queue',{demo:true})).length,1)
  assert.equal(mock.issued,0)
  assert.equal(backend.messages.length,0)
- console.log('PASS two fast touchscreen taps never skip review or dismiss the receipt')
+ console.log('PASS two fast touchscreen taps never skip review or dismiss the receipt',delayed?'with delayed click':'')
 }
 
 for(const engine of [chromium,webkit]){
@@ -614,4 +630,5 @@ for(const engine of [chromium,webkit]){
  await device(engine,limits,true)
  await device(engine,separate)
  await device(engine,doubleTouch,true)
+ await device(engine,data=>doubleTouch(data,true),true)
 }

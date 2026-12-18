@@ -72,22 +72,26 @@ function parseOptions(d,form){
  return {extras,vat:Number(d.vat),verified:!!d.verified,omit}
 }
 function dailyReport(){
- const day=desk.sales.filter(s=>new Date(s.date).toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'})===today())
+ const day=desk.daily?.map(row=>({...row,gross:row.gross/100,amount:(row.gross-row.refunded)/100,refunded:row.refunded/100}))||
+   desk.sales.filter(s=>new Date(s.date).toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'})===today()).map(s=>({
+     ...s,count:1,prepared:s.ready?1:0,seconds:s.ready?(Date.parse(s.ready)-Date.parse(s.date))/1000:0,fee:s.stripe_fee||0,pending:s.stripe_fee==null}))
  const sum=(rows,k='amount')=>rows.reduce((n,r)=>n+r[k],0)
- const late=queue.filter(o=>o.status<2&&Date.now()-Date.parse(o.created)>o.eta*60000)
- const done=day.filter(s=>s.ready)
- const prep=done.length?Math.round(done.reduce((n,s)=>n+(Date.parse(s.ready)-Date.parse(s.date))/60000,0)/done.length)+' min':'—'
+ const late=Number.isInteger(desk.stats?.late)?desk.stats.late:'—'
+ const done=sum(day,'prepared')
+ const prep=done?Math.round(sum(day,'seconds')/done/60)+' min':'—'
  const fees=day.filter(s=>s.channel==='stripe')
- const feeText=fees.some(s=>s.stripe_fee==null)?t('Avventer','Pending','در انتظار'):money(sum(fees,'stripe_fee')/100)
- const row=(name,rows)=>`<div class="tally"><b>${esc(name)}</b><span>${rows.length}</span><b>${money(sum(rows))}</b></div>`
- return `<h3>${t('I dag','Today','امروز')}</h3>${metrics([[t('Salg','Sales','فروش'),money(sum(day,'gross'))],[t('Refundert','Refunds','بازپرداخت'),money(sum(day,'refunded'))],[t('Etter refusjoner','After refunds','پس از بازپرداخت'),money(sum(day))],[t('Forsinket','Overdue','دیرکرد'),late.length],[t('Snittid','Avg. prep','میانگین زمان'),prep]])}
+ const feeText=fees.some(s=>s.pending)?t('Avventer','Pending','در انتظار'):money(sum(fees,'fee')/100,'NOK')
+ const row=(name,rows)=>`<div class="tally"><b>${esc(name)}</b><span>${shiftNumber(sum(rows,'count'))}</span><b>${money(sum(rows),'NOK')}</b></div>`
+ return `<h3>${t('I dag','Today','امروز')}</h3>${metrics([[t('Salg','Sales','فروش'),money(sum(day,'gross'),'NOK')],[t('Refundert','Refunds','بازپرداخت'),money(sum(day,'refunded'),'NOK')],[t('Etter refusjoner','After refunds','پس از بازپرداخت'),money(sum(day),'NOK')],[t('Forsinket','Overdue','دیرکرد'),late],[t('Snittid','Avg. prep','میانگین زمان'),prep]])}
  <div class="totals"><div>${fleet(true).map(v=>row(v.name,day.filter(s=>s.truck===v.id))).join('')}</div><div>${['stripe','terminal','vipps'].map(c=>row(channelName(c),day.filter(s=>s.channel===c))).join('')}<div class="tally">Stripe · ${t('Gebyr','Fee','کارمزد')} <b>${feeText}</b></div></div></div>`
 }
 function teamPanel(){
  const manager=t('Leder · alle vogner og salg','Manager · all trucks and sales','مدیر · همه ماشین‌ها و فروش‌ها')
  const kitchen=id=>t('Kjøkken','Kitchen','آشپزخانه')+' · '+truckName(id)
  const options=[['',t('Velg tilgang','Choose access','انتخاب دسترسی')],...fleet(true).map(v=>['truck:'+v.id,kitchen(v.id)]),['manager',manager]]
- return `<div class="notice">Stripe · ${service.siteTest&&service.online?'Sandbox':service.online?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
+ const stripe=service.online&&(!service.siteTest||!service.paymentMethods||service.paymentMethods.includes('stripe'))
+ const vipps=hasVippsTest()?'Vipps · TEST':service.vippsTest?'Vipps · '+t('Av','Off','خاموش'):''
+ return `<div class="notice">Stripe · ${stripe&&service.siteTest?'Sandbox':stripe?t('Tilkoblet','Connected','متصل'):t('Ikke aktivert','Not enabled','فعال نیست')} ${vipps?' &nbsp; '+vipps:''} &nbsp; SMS · ${service.sms?'✓':'—'}</div>
  ${role==='owner'?`<div class="team"><h3>${t('Tilgang','Team access','دسترسی تیم')}</h3>
  ${desk.staff.map((m,i)=>`<div class="row"><div><bdi>${esc(m.email)}</bdi><br><small>${esc(m.truck?kitchen(m.truck):manager)}</small></div>${iconBtn('revoke:'+i,'trash',t('Fjern','Revoke','لغو دسترسی'))}</div>`).join('')}
  ${field(t('Google-konto','Google account','حساب گوگل'),'staffMail','email','',true)}
@@ -96,7 +100,7 @@ function teamPanel(){
 }
 const refundText=()=>t('Refunder','Refund','بازپرداخت')
 function refundList(){
- if(role!=='owner')return ''
+ if(role!=='owner'||service.siteTest)return ''
  return desk.sales.filter(o=>o.channel==='stripe'&&o.amount>0).slice(0,100).map(o=>`<div class="record"><div><b>${pickupCode(o)} · ${esc(truckName(o.truck))}</b> · ${dateStr(o.date)} · ${money(o.amount)}</div>${button('refund:'+o.num,refundText(),'pill')}</div>`).join('')
 }
 async function team(email,remove,access){

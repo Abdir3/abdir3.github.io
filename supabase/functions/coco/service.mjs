@@ -3,8 +3,11 @@ import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
-import {reportEnabled,recentReports,openReport,pendingRequests,queueRequest,cancelRequest} from './reports.mjs'
+import {walletOrders} from './vipps-orders.mjs'
+import {reportEnabled,reportSummary,marketWeek,recentReports,openReport,pendingRequests,queueRequest,cancelRequest} from './reports.mjs'
 import {markets,marketActions} from './markets.mjs'
+import {readDesk,marketHead} from './desk.mjs'
+import {ledgerPage,saveEntry} from './ledger.mjs'
 import {shift,editLog,persistConfig,undoConfig} from './shift.mjs'
 import {allocatePickup,receiptWithQueue,laneWindow} from './pickup.mjs'
 import {parsePhoneNumberFromString} from 'libphonenumber-js/max'
@@ -37,8 +40,10 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       JSON.stringify(p.items).length<=24000,'size',413)
     return {...demoQuote(config,p),siteTest:true}
   }:quote
-  const online=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
-  const demo=env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
+  const stripeOnline=!!(address&&stripe&&env.STRIPE_WEBHOOK_SECRET&&/^pk_(test|live)_[a-zA-Z0-9]+$/.test(env.STRIPE_PUBLISHABLE_KEY||'')&&env.STRIPE_ACCOUNT&&env.PAYMENTS_ENABLED==='true')
+  const walletEnabled=!!(siteTest&&address&&testProfile.wallet&&testProfile.walletEnabled)
+  const online=stripeOnline||walletEnabled
+  const demo=!testProfile&&env.BROWSE_DRAFT_MENU==='true'&&env.PAYMENTS_ENABLED!=='true'
   const demoOrders=demo&&env.DEMO_ORDERS_ENABLED==='true'
   async function access(bearer){
     if(!bearer)return {}
@@ -71,8 +76,9 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       order by o.ready desc,o.num desc limit 8`,[truck])
     return rows.map(({pickup_sms,...row})=>({...row,pickupSms:pickup_sms,...(siteTest?{siteTest:true}:{})}))
   }
-  async function dashboard(){
+  async function dashboard(includeReports=true){
     const stats=await shift(finance)
+    if(includeReports&&reportEnabled(env))stats.research=await reportSummary(db.query)
     if(siteTest){
       const [current]=await db.query(`select count(*)::int as active,count(*) filter(where stage<2 and
         paid+coalesce((snapshot->>'eta')::int,15)*interval '1 minute'<now())::int as late
@@ -92,7 +98,8 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   }
   const sms=messages({db,env,send,home:address,formatTest:testProfile?.formatMessage})
   const research=markets({db,env,store,request:marketTransport})
-  const pay=payments({db,env,stripe,online,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price})
+  const pay=payments({db,env,stripe,online:stripeOnline,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price})
+  const wallet=siteTest&&testProfile.wallet?walletOrders({db,env,api:testProfile.wallet,home:address,enabled:walletEnabled,price,store,get,clock}):null
   async function init(){
     if(siteTest)return
     // Bind serialized JSON as text so Postgres.js does not stringify it again.
@@ -103,7 +110,9 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
   const selectionKey=items=>Array.isArray(items)?JSON.stringify(items.map(i=>
     [i?.id,i?.qty,i?.note??'',i?.omit??[],i?.extras??[]])):null
   async function submit(p,channel,actor){
-    const counter=channel!=='stripe'
+    const counter=!!actor
+    const webWallet=!counter&&channel==='vipps'
+    if(webWallet)ok(walletEnabled,'vippsOff',409)
     ok(uuid(p.token)&&['terminal','vipps','stripe'].includes(channel))
     ok(typeof (p.name??'')==='string'&&(p.name||'').length<=40)
     const name=(p.name||'').trim()
@@ -130,11 +139,11 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         return prior
       }
       if(testProfile){
-        ok(!counter&&testProfile.open(),'closed',409)
+        ok(!counter&&(webWallet||testProfile.open()),'closed',409)
         if(!siteTest)ok(!(await q('select 1 from coco.orders limit 1')).length,'used',409)
       }
       ok(rev===p.rev,'changed',409)
-      if(!counter)ok(online&&await connected(q,p.truck),'closed',409)
+      if(!counter)ok((webWallet?walletEnabled:stripeOnline)&&await connected(q,p.truck),'closed',409)
       const snapshot=price(config,p)
       // Keep original selections for the check at authorization. Never consume the client's unit prices.
       snapshot.selection={items:p.items.map(({id,qty,note,omit,extras})=>({id,qty,note,omit,extras})),truck:p.truck,cents:snapshot.cents}
@@ -147,7 +156,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(counter)await q("insert into coco.audit(actor,action,subject) values($1,'counter',$2)",[actor,String(o.num)])
       return o
     })
-    return counter?ticket(row):pay.begin(row)
+    return counter?ticket(row):webWallet?wallet.begin(row):pay.begin(row)
   }
   async function move(p,actor,truck){
     ok(Number.isInteger(p.num)&&Number.isInteger(p.from)&&Number.isInteger(p.status)&&Math.abs(p.status-p.from)===1&&p.status>=0&&p.status<=3)
@@ -201,13 +210,24 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(action==='noSMS'){
       ok(uuid(p.token));await db.query('update coco.orders set contact=null where token=$1',[p.token]);return true
     }
-    if(action==='checkout')return submit(p,'stripe')
+    if(action==='checkout'){
+      ok(p.payment===undefined||['stripe','vipps'].includes(p.payment),'method')
+      return submit(p,p.payment||'stripe')
+    }
     if(action==='confirmTest'){
       ok(siteTest&&p.siteTest===true,'denied',403)
       return pay.confirmTest(await get(p.token))
     }
-    if(action==='cancel')return pay.cancel(await get(p.token))
-    if(action==='resume')return pay.resume(await get(p.token))
+    if(action==='cancel'||action==='resume'){
+      const row=await get(p.token)
+      ok(row)
+      if(row.channel==='vipps'&&siteTest){
+        ok(wallet,'vippsOff',503)
+        return wallet[action](row)
+      }
+      ok(stripe,'unavailable',503)
+      return pay[action](row)
+    }
     if(action==='book'){
       ok(uuid(p.id)&&typeof p.email==='string'&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)&&/^\d{4}-\d\d-\d\d$/.test(p.date))
       const data={status:'new'}
@@ -241,7 +261,8 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
       return {role,truck,rev,selling,open,online,demoOrders,
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
-        salesSite:address,...(siteTest?{siteTest:true}:{}),
+        salesSite:address,...(siteTest?{siteTest:true,paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:[])],
+          ...(role==='owner'?{vippsTest:walletEnabled?'enabled':wallet?'configured':'missing'}:{})}:{}),
         publishable:p.staff===true?publishable:undefined,demo,sms:sms.enabled,google:env.GOOGLE_ENABLED==='true',pk:online&&!siteTest?env.STRIPE_PUBLISHABLE_KEY:null,
         config:p.rev===rev&&p.role===(role||null)&&(p.truck??null)===truck?undefined:{...config,live:true}}
     }
@@ -254,12 +275,12 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(action==='cancelResearch')return cancelRequest(db,p.id)
     if(action==='olderReports'){ok(uuid(p.before));return recentReports(db,p.before)}
     if(action==='marketFeed'){
-      const [head]=await db.query('select id from coco.market_reports order by received desc,id desc limit 1')
+      const head=await marketHead(db.query)
       const requests=await pendingRequests(db.query)
-      if(!p.force&&(head?.id||null)===(p.since||null)&&requests.map(r=>r.id).join(',')===(p.pending||''))return {unchanged:true}
+      if(!p.force&&(p.version===undefined||p.version===head.version)&&(head?.id||null)===(p.since||null)&&requests.map(r=>r.id).join(',')===(p.pending||''))return {unchanged:true}
       const reports=await recentReports(db)
       const records=await db.query("select * from coco.records where kind='market' order by changed desc")
-      return {records,leads:await research.leads(records),reports,requests,connected:reportEnabled(env)}
+      return {records,leads:await research.leads(records),reports,requests,connected:reportEnabled(env),marketVersion:head.version,marketWeek:await marketWeek(db.query)}
     }
     if(marketActions.has(action))return research.command(action,p,actor,role)
     switch(action){
@@ -315,7 +336,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         })
       }
       case 'history':return editLog(db.query,p.before)
-      case 'shift':return dashboard()
+      case 'shift':return dashboard(p.overview!==false)
       case 'config':
       case 'undoConfig':{
         return db.tx(async q=>{
@@ -334,22 +355,14 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
         if(p.kind==='market')return research.command('marketSave',p,actor,role)
         if(p.kind==='profile')return research.command('profileSave',p,actor,role)
         ok(['booking','entry'].includes(p.kind)&&uuid(p.id))
+        if(p.kind==='entry')return saveEntry(db,p)
         const result=await one(`insert into coco.records(id,kind,data) values($1,$2,$3::text::jsonb)
           on conflict(id) do update set data=excluded.data,changed=now() where coco.records.kind=$2 and
           date_trunc('milliseconds',coco.records.changed)=$4::timestamptz returning id`,[p.id,p.kind,JSON.stringify(p.data),p.changed||null])
         ok(result,'stale',409);return true
       }
-      case 'desk':{
-        const records=await db.query('select * from coco.records order by changed desc')
-        const reports=await recentReports(db)
-        const extras={reports,requests:await pendingRequests(db.query),leads:await research.leads(records),providers:{...research.capabilities,reports:reportEnabled(env)}}
-        if(p.overview)return {...extras,records,sales:[],stats:await dashboard(),staffScopes:role==='owner',staff:[]}
-        const sales=await finance(`select o.num,o.pickup_num as pickup,truck,paid as date,amount,refunded,stripe_fee,channel,stage,ready,
-           (select jsonb_object_agg(b.kind,b.state) from coco.outbox b where b.num=o.num) as sms,
-           (snapshot->>'vatCents')::int as vat_cents from coco.orders o where o.state='paid' order by paid desc`)
-        return {...extras,records,...(p.finance?{stats:await shift(db.query)}:{}),sales:sales.map(s=>({...s,currency:'NOK',gross:s.amount/100,amount:(s.amount-s.refunded)/100,refunded:s.refunded/100})),
-          staffScopes:role==='owner',staff:role==='owner'?await db.query('select email,truck from coco.staff order by email'):[]}
-      }
+      case 'ledgerPage':return ledgerPage(finance,p)
+      case 'desk':return readDesk(p,{role,db,env,finance,research,dashboard,practice:siteTest||demoOrders?practice:null})
       case 'staff':{
         ok(role==='owner','denied',403)
         const email=String(p.email).trim().toLowerCase()
@@ -384,6 +397,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       }while(repeat)
       if(clock()-lastSweep>30000){
         await pay.recover()
+        if(wallet)await wallet.recover()
         if(siteTest)await db.query(`update coco.orders set guest='',contact=null,consent=null,
           stage=case when state='paid' and stage<3 then 3 else stage end
           where submitted<now()-interval '24 hours' and (guest<>'' or contact is not null or (state='paid' and stage<3))`)
@@ -395,5 +409,5 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(repeat)await work()
     }
   }
-  return {init,command,work,pay,sms,research:()=>research.discover(true)}
+  return {init,command,work,pay,wallet,sms,research:()=>research.discover(true)}
 }

@@ -70,6 +70,9 @@ function normalizeFinding(v,lastDate){
   ok(data.checked&&data.checked<=lastDate,'checked')
   ok(!data.end||data.end>=lastDate,'past')
   ok(data.date||data.deadline||data.terms||data.requirements,'missingDetails')
+  // Some public calls for vendors list only an email. Keep the organizer's
+  // HTTPS page and discard the email instead of dropping the whole finding.
+  if(data.apply.startsWith('mailto:'))data.apply=''
   ok(!data.apply||data.apply.startsWith('https://'),'marketLink')
   for(const url of [data.source,data.mapSource,data.feeSource,data.dateSource,data.apply].filter(Boolean)){
     const {hostname,port}=new URL(url)
@@ -90,7 +93,7 @@ export async function receiveReport(req,db,env,now=Date.now()){
       const data=normalizeFinding(v,day)
       ok(encode(locator(data)).length<2300,'marketLink')
       ok(!byKey(rows,data),'duplicate')
-      rows.push({data,locator:locator(data)})
+      rows.push({data,locator:locator(data),keepVenue:v.clearPoint!==true&&v.lat==null&&v.lng==null&&!v.mapSource})
     }catch(e){
       if(!e.status)throw e
       skipped.push({row:i+1,reason:e.message})
@@ -110,11 +113,19 @@ export async function receiveReport(req,db,env,now=Date.now()){
     const leads=await q("select id,locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc",[day])
     const findings=[]
     const receipt={id,accepted:rows.length,added:0,updated:0,unchanged:0,older:0,mapped:0,skipped}
-    for(const {data} of rows){
+    for(const {data,keepVenue} of rows){
       const match=byKey(leads,data),curated=byKey(known,data)
       const old=match||curated
       const key=old?.locator||locator(data)
       const prior=old?.data
+      // A new deadline or fee often comes without a fresh map lookup.
+      // Carry only a sourced point for the identical event and venue.
+      // A move, a new date, an invalid replacement or an explicit removal
+      // must not put an obsolete pin back on the operator's map.
+      if(keepVenue&&prior?.mapSource&&prior.lat!=null&&prior.lng!=null&&prior.country===data.country&&
+          data.date&&data.date===prior.date&&data.location===prior.location&&inArea(prior,data.country)){
+        Object.assign(data,{lat:prior.lat,lng:prior.lng,mapSource:prior.mapSource})
+      }
       let change=old?'updated':'added'
       if(prior?.checked>data.checked||prior?.research?.created>created)change='older'
       else if(prior&&Object.keys(data).every(field=>['checked','verified'].includes(field)||data[field]===prior[field]))change='unchanged'
@@ -141,6 +152,32 @@ export async function receiveReport(req,db,env,now=Date.now()){
     }
     return {...receipt,duplicate:false}
   })
+}
+
+// Count a festival once across retries, corrections and rechecks. An
+// event first added during this window stays "new" after a correction.
+// The range includes today and the six prior calendar days in Oslo.
+const week=`select item->>'lead' as lead, bool_or(item->>'change'='added') as added
+  from coco.market_reports r cross join lateral jsonb_array_elements(r.findings) as f(item)
+  where received >= (date_trunc('day',now() at time zone 'Europe/Oslo') - interval '6 days') at time zone 'Europe/Oslo'
+    and item->>'lead' is not null and item->>'change' in ('added','updated')
+  group by item->>'lead'`
+export async function marketWeek(query){
+ const [row]=await query(`select coalesce(jsonb_object_agg(lead,added),'{}'::jsonb) as changes from (${week}) events`)
+ return row.changes
+}
+
+// A shift overview needs just the latest arrival and counts. Full reports
+// and public evidence are read only when the operator opens Markets.
+export async function reportSummary(query){
+ const [row]=await query(`select
+   (select jsonb_build_object('received',received,'accepted',receipt->'accepted','added',receipt->'added',
+      'mapped',receipt->'mapped','skipped',jsonb_array_length(receipt->'skipped'))
+    from coco.market_reports order by received desc,id desc limit 1) as latest,
+   (select count(*)::int from coco.market_requests where report is null and cancelled is null) as pending,
+   count(*) filter(where added)::int as added,count(*) filter(where not added)::int as updated
+   from (${week}) events`)
+ return row
 }
 
 export const recentReports=(db,before=null)=>db.query(

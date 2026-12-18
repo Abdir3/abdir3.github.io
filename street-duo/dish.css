@@ -234,6 +234,21 @@ dialog#sheet.dial-short h2{display:none}
 dialog#sheet.dial-short input{width:calc(100% - 50px)}
 .test-note{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;border-radius:14px;background:#fff1b2;color:#211e16;font-size:14px;line-height:1.45}
 .test-note svg{flex:none;margin-top:1px}
+/* Keep the launch link a single, direct user gesture on mobile. */
+#guest .checkout-methods{margin:4px 0 12px;padding:0;border:0;min-width:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(118px,100%),1fr));gap:8px}
+#guest .checkout-methods legend{padding:0;margin-bottom:8px;line-height:1.3;font-weight:750}
+#guest .method-choice{display:flex;align-items:center;gap:9px;color:var(--ink);cursor:pointer;border:1.5px solid #18161442;background:white;border-radius:16px;margin:0;padding:12px 10px;min-height:68px;text-align:start}
+#guest .method-choice input{accent-color:var(--ink);flex:none;margin:0;padding:0;height:20px;width:20px;min-height:0}
+#guest .method-choice:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink);background:#ffdb45}
+#guest .method-choice:focus-within,.wallet-step .wallet-launch:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#guest .method-choice b{display:block;font-size:18px;line-height:1.2;letter-spacing:-.02em}
+#guest .method-choice small{display:block;color:inherit;font-size:14px;line-height:1.25;font-weight:550;margin-top:3px}
+.wallet-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;font-weight:850;font-size:1.1rem}
+.wallet-heading strong{font-size:1.3rem}
+.wallet-step .wallet-launch{color:#191710;background:#ff8b51;text-decoration:none}
+.wallet-step .wallet-launch:active{background:#ffa87d}
+.wallet-step .wallet-status{font-size:15px;line-height:1.45;margin:14px 0}
+.wallet-step .btn{min-height:48px}
 .test-payment{margin-top:14px}
 .test-visa{position:relative;isolation:isolate;overflow:hidden;background:#171611;color:white;border-radius:20px;padding:21px 20px 18px}
 .test-visa:after{content:"";position:absolute;inset-inline-end:-28px;bottom:-98px;z-index:-1;width:132px;height:132px;border:22px solid #ffdb38;border-radius:50%;box-shadow:0 0 0 17px #ff7aa8,0 0 0 34px #39d3c4;transform:rotate(-18deg) scaleY(.53)}

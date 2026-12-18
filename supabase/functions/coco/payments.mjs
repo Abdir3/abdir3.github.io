@@ -2,6 +2,13 @@ import {quote,requireOK as ok,uuid} from './catalog.mjs'
 import {confirmPaid} from './pickup.mjs'
 const key=s=>({idempotencyKey:s})
 const equal=(a,b)=>JSON.stringify(a,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)===JSON.stringify(b,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([x],[y])=>x.localeCompare(y))):v)
+export function orderStillAvailable(price,config,row){
+  try{
+    const fresh=price(config,row.snapshot.selection)
+    return fresh.cents===row.amount&&equal(fresh.items,row.snapshot.items)&&
+      fresh.location===row.snapshot.location&&fresh.truckName===row.snapshot.truckName
+  }catch(e){if(!e.status)throw e;return false}
+}
 export function payments({db,env,stripe,online,get,store,connected,clock,windowOpen=()=>true,siteTest=false,price=quote}){
   const expired=o=>clock()-new Date(o.submitted).getTime()>15*60000
   const api=stripe?.paymentIntents
@@ -48,11 +55,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
         const [row]=await q('select * from coco.orders where token=$1 for update',[token])
         if(row.state!=='pending')return row.state
         let allowed=online&&windowOpen()&&!expired(row)&&await connected(q,row.truck)
-        if(allowed){
-          try{const fresh=price(config,row.snapshot.selection)
-            allowed=equal(fresh.items,row.snapshot.items)&&fresh.location===row.snapshot.location&&fresh.truckName===row.snapshot.truckName
-          }catch(e){if(!e.status)throw e;allowed=false}
-        }
+        if(allowed)allowed=orderStillAvailable(price,config,row)
         const state=allowed?'reserved':'rejected'
         await q('update coco.orders set state=$2,needs_release=$3,updated=now() where token=$1',[token,state,!allowed])
         return state
@@ -162,7 +165,7 @@ export function payments({db,env,stripe,online,get,store,connected,clock,windowO
   }
   async function recover(){
     if(!stripe)return
-    const releases=await db.query("select intent from coco.orders where needs_release=true limit 10")
+    const releases=await db.query("select intent from coco.orders where needs_release=true and channel='stripe' limit 10")
     for(const r of releases)try{await reconcile(await api.retrieve(r.intent))}catch{console.warn('COCO: authorization release pending')}
     const orders=await db.query(`select * from coco.orders where channel='stripe' and state in ('pending','reserved') and
       (state='reserved' or submitted<now()-interval '15 minutes') order by submitted limit 10`)
