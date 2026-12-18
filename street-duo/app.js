@@ -203,8 +203,10 @@ window.addEventListener('storage',e=>{
 })
 const renewalDue=()=>session&&session.expires_at*1000<Date.now()+45000
 async function renewStaffSession(generation){
+ const needed=()=>syncStaffSession()&&generation===staffGeneration&&renewalDue()
  const run=async()=>{
-   if(!syncStaffSession()||generation!==staffGeneration||!renewalDue())return
+   if(!needed())return
+   if(navigator.onLine===false)throw Error('network')
    const previous=session
    try{
      const next=await auth('token?grant_type=refresh_token',{refresh_token:previous.refresh_token})
@@ -216,9 +218,25 @@ async function renewStaffSession(generation){
      setSession(null)
    }
  }
- // Browsers without Web Locks still compare storage after the response.
- if(navigator.locks?.request&&!loopback)return navigator.locks.request('coco.staff.renew',run)
- return run()
+ // Web Locks and localStorage can reach another renderer in different
+ // orders. Only the first tab may spend this refresh token. A waiting
+ // tab joins that attempt, even when it still reads the old session.
+ if(!navigator.locks?.request||loopback||privateSession)return run()
+ const key='coco.staff.renew'
+ const owner=await navigator.locks.request(key,{ifAvailable:true},async lock=>{
+   if(!lock)return false
+   await run()
+   return true
+ })
+ if(owner)return
+ await navigator.locks.request(key,()=>{})
+ for(const ms of [16,32,64,128,256,512]){
+   if(!needed())return
+   await new Promise(resolve=>setTimeout(resolve,ms))
+ }
+ // A failed renewal leaves the previous session intact. Let the next
+ // poll retry. Never replay an operator action or a stale credential.
+ if(needed())throw Error('network')
 }
 let catalogUpdatedAt=0
 async function catalog(){

@@ -30,7 +30,9 @@ async function exercise(name){
  const counters={refresh:0,marketFeed:0,shift:0,queue:0,orders:0,reports:0}
  const makeSession=(n,ttl)=>({flowId:'local-shift',refresh_token:'fixture-r-'+n,access_token:'fixture-'+n,expires_at:Math.floor(Date.now()/1000)+ttl})
  let disconnected=false
- let auth=makeSession(0,reconnect&&minutes>5?3600:51)
+ // Cross the 45-second renewal threshold midway through even a short
+ // outage. Longer runs retain the normal one-hour session lifetime.
+ let auth=makeSession(0,reconnect?Math.min(3600,45+Math.floor(minutes*30)):51)
  const seconds=()=>Math.round((Date.now()-began)/1000)
  const began=Date.now()
  const serviceRoute=async route=>{
@@ -146,6 +148,8 @@ async function exercise(name){
      console.log(name,seconds(),'s, offline draft intact, signed report and retry',n)
    }
    await delay(Math.max(0,start+span-Date.now()))
+   assert.equal(counters.refresh,0,'staff session changed before reconnection')
+   assert.ok(auth.expires_at*1000<Date.now()+45000,'staff session must require renewal')
    disconnected=false
    await ctx.setOffline(false)
    await waitFor(mapPage,latest.id)
@@ -176,7 +180,7 @@ async function exercise(name){
    assert.equal((await f.db.query('select count(*)::int n from coco.market_leads'))[0].n,1)
    assert.equal((await f.db.query('select count(*)::int n from coco.market_reports'))[0].n,6)
    assert.equal(f.intents.size,0)
-   if(minutes>61)assert.equal(counters.refresh,1)
+   assert.equal(counters.refresh,1,'both tabs should share a single session renewal')
    assert.deepEqual(errors,[])
    console.log('PASS',name,seconds(),'s, renewals',counters.refresh,'draft, reconnect, moved and withdrawn pins, manual zoom, zero external traffic')
  }

@@ -17,6 +17,27 @@ for(const engine of [chromium,webkit]){
  const b=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})})
  const context=await b.newContext({viewport:{width:360,height:740},serviceWorkers:'block'})
  context.setDefaultTimeout(8000)
+ // A waiting tab can acquire the Web Lock before its renderer has received
+ // the other tab's storage update. Reproduce that delay for the first
+ // renewal only, leaving the writing tab's own reads synchronous.
+ await context.addInitScript(()=>{
+   const read=Storage.prototype.getItem,write=Storage.prototype.setItem
+   let old,until,local=false
+   Storage.prototype.setItem=function(k,v){
+     if(k==='coco.session')local=true
+     return write.call(this,k,v)
+   }
+   Storage.prototype.getItem=function(k){
+     const value=read.call(this,k)
+     if(k!=='coco.session'||local)return value
+     if(value?.includes('first-r'))old=value
+     if(old&&value?.includes('second-r')){
+       until??=performance.now()+160
+       if(performance.now()<until)return old
+     }
+     return value
+   }
+ })
  const errors=[],calls=[]
  let count=0,refresh='rotate',late
  context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)))
@@ -70,7 +91,12 @@ for(const engine of [chromium,webkit]){
    const [store,desk,kitchen]=await Promise.all([context.newPage(),context.newPage(),context.newPage()])
    await store.goto(home+'state')
    await set(store,stale)
+   refresh='wait'
    await Promise.all([desk.goto(home+'#manage'),kitchen.goto(home+'#kitchen')])
+   const finish=await held()
+   await Promise.all([desk,kitchen].map(p=>p.waitForFunction(()=>Boolean(refreshing))))
+   refresh='rotate'
+   finish()
    await Promise.all([desk.waitForSelector('.workspace'),kitchen.waitForSelector('.lanes')])
    assert.equal(count,1,'only one refresh request across the two tabs')
    assert.equal((await read(store)).flowId,stale.flowId)
