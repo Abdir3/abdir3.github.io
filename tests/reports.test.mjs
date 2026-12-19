@@ -390,3 +390,24 @@ test('Large market indexes preserve relevant Grok drafts and identify shared app
  assert.deepEqual(after.leads.find(v=>v.id===same.id).sharedForm,{count:2,started:0})
  assert.equal((await f.db.query('select * from coco.applications')).length,0)
 })
+
+test('Research receipt identifies unsupported truck claims without exposing rejected evidence',async t=>{
+ const {key,post}=pair()
+ const f=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(f.close)
+ const base={...row,vendorFit:'food_truck'}
+ const payload=report([undefined,'x'.repeat(301),'Private address a@example.invalid','Arrangören välkomnar matvagnar.']
+   .map((vendorEvidence,i)=>({...base,name:'Festival '+i,place:'Place '+i,source:'https://example.invalid/v/'+i,vendorEvidence})))
+ const reply=await (await f.respond(post(payload))).json()
+ assert.equal(reply.accepted,4)
+ assert.deepEqual(reply.vendorEvidenceIssues,[1,2,3])
+ const {leads,reports}=await f.op('desk',{section:'markets',marketIndex:true})
+ const rows=leads.filter(v=>/^Festival [0-3]$/.test(v.data.title))
+ assert.equal(rows.filter(v=>v.data.vendorFit==='food_truck').length,1)
+ assert.equal(rows.filter(v=>v.data.vendorFit==='unknown').length,3)
+ assert.deepEqual(reports[0].receipt.vendorEvidenceIssues,[1,2,3])
+ assert.doesNotMatch(JSON.stringify([reply,rows]),/a@example\.invalid/)
+ const retry=await (await f.respond(post(payload))).json()
+ assert.equal(retry.duplicate,true)
+ assert.deepEqual(retry.vendorEvidenceIssues,[1,2,3])
+})

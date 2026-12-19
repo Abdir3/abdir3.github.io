@@ -92,7 +92,7 @@ const known=initialLeads.map(r=>({...r,locator:locator(r.data)}))
 export async function receiveReport(req,db,env,now=Date.now()){
   const {id,digest,created,summary,items,requestIds,coverage}=await decodeReport(req,env,now)
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Oslo'}).format(new Date(now))
-  const skipped=[],rows=[],draftIssues=[]
+  const skipped=[],rows=[],draftIssues=[],vendorEvidenceIssues=[]
   for(const [i,v] of items.entries()){
     try{
       const data=normalizeFinding(v,day)
@@ -103,6 +103,9 @@ export async function receiveReport(req,db,env,now=Date.now()){
       }
       ok(encode(locator(data)).length<2300,'marketLink')
       ok(!byKey(rows,data),'duplicate')
+      // Preserve the opportunity, but tell the sender which rows lost
+      // their food-truck claim because the evidence was absent or unsafe.
+      if(v.vendorFit==='food_truck'&&data.vendorFit==='unknown')vendorEvidenceIssues.push(i+1)
       rows.push({data,locator:locator(data),keepVenue:v.clearPoint!==true&&v.lat==null&&v.lng==null&&!v.mapSource})
     }catch(e){
       if(!e.status)throw e
@@ -122,7 +125,8 @@ export async function receiveReport(req,db,env,now=Date.now()){
     ok(limit.n<24,'limit',429)
     const leads=await q("select id,locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc",[day])
     const findings=[]
-    const receipt={id,accepted:rows.length,added:0,updated:0,unchanged:0,older:0,mapped:0,skipped,...checkedAreas(coverage,day),...(draftIssues.length?{draftIssues}:{})}
+    const receipt={id,accepted:rows.length,added:0,updated:0,unchanged:0,older:0,mapped:0,skipped,...checkedAreas(coverage,day),
+      ...(vendorEvidenceIssues.length?{vendorEvidenceIssues}:{}),...(draftIssues.length?{draftIssues}:{})}
     for(const {data,keepVenue} of rows){
       const match=byKey(leads,data),curated=byKey(known,data)
       const old=match||curated

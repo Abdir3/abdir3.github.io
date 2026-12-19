@@ -81,7 +81,7 @@ const vendorLabel=d=>vendorLabels()[d.vendorFit]||vendorLabels().unknown
 const actionableMarket=d=>['plan','apply'].includes(d.status)&&!d.archived&&(!d.end||d.end>=today())
 const acceptsMarket=d=>actionableMarket(d)&&!['excluded','invite_only'].includes(d.vendorFit)&&!['closed','not_open'].includes(d.applicationState)&&(!callExpired(d))
 const isOpening=d=>acceptsMarket(d)&&d.applicationState==='open'
-const checkAgain=d=>actionableMarket(d)&&(!validDay(d.checked)||d.checked>today()||
+const checkAgain=d=>actionableMarket(d)&&(d.vendorFit==='unknown'&&isOpening(d)||!validDay(d.checked)||d.checked>today()||
  -timeLeft(d.checked)>=(d.deadline&&timeLeft(d.deadline)>=0&&timeLeft(d.deadline)<=14?2:d.applicationState==='open'?7:14))
 const tenderOptions=()=>[
  ['open',t('Åpne søknader','Open calls','پذیرش باز'),isOpening],
@@ -364,6 +364,7 @@ function reportSummary(r){
  return `<time>${reportTime(r.received)}</time>${details}
   <div class="feed-metrics">${['added','updated','mapped'].map(k=>`<span><b>${shiftNumber(n[k])}</b>${w[k]}</span>`).join('')}</div>
   ${n.drafts?`<small class="feed-area">${ic('edit',15)}${t('Forslag til søknader','Draft suggestions','پیشنهاد پیش‌نویس')} · ${shiftNumber(n.drafts)}</small>`:''}
+  ${n.vendorEvidenceIssues?.length?`<small class="feed-issue">${t('Sjekk kilden for matvognplass','Check source for truck access','منبع پذیرش ماشین غذا را بررسی کنید')} · ${shiftNumber(n.vendorEvidenceIssues.length)}</small>`:''}
   ${n.coverageIssues||n.draftIssues?.length?`<small class="feed-issue">${t('Områder eller utkast som må sjekkes','Areas or drafts needing review','ناحیه‌ها یا متن‌های نیازمند بررسی')} · ${shiftNumber((n.coverageIssues||0)+(n.draftIssues?.length||0))}</small>`:''}
   ${(n.areas||[]).map(area=>'<small class="feed-area">'+ic('check',15)+researchAreaLabel(area)+'</small>').join('')}
   ${n.skipped.length?`<small class="feed-issue">${w.skip} · ${shiftNumber(n.skipped.length)}</small>`:''}`

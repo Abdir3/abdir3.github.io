@@ -19,7 +19,7 @@ const body=JSON.stringify({id:randomUUID(),createdAt:new Date().toISOString(),su
  items:[info,{...info,country:'NO',location:'Hamar',lat:60.79,lng:11.09,mapSource:source,region:'Innlandet',
  title:'Kun for inviterte',source:'https://another.example.invalid',vendorFit:'invite_only',applicationState:'closed',draftIntro:''},
  {...info,title:'Alternativt torg',date:'2030-08-12',end:'2030-08-13',location:'Uten kjent sted',region:'Halland',
-  source:'https://else.example.invalid',vendorFit:'food_vendor',draftIntro:''}]})
+  source:'https://else.example.invalid',vendorFit:'food_truck',vendorEvidence:'',draftIntro:''}]})
 for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap,snap,op,url,local,model})=>{
  const {width,height}=engine==='webkit'?{width:320,height:568}:{width:390,height:844}
  await p.setViewportSize({width,height})
@@ -84,11 +84,14 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  assert.match(await p.locator('.market-line').innerText(),/16:00/)
  assert.match(await p.locator('.market-line').innerText(),/Kommunal tillatelse|Municipal permit|مجوز شهرداری/)
  await check('list')
+ await tap('calls:check')
+ assert.match(await p.innerText('.atlas-list'),/Alternativt torg/)
  await tap('clearFilter')
  await tap('place:'+other.id)
  assert.equal(await p.locator('.apply-actions').count(),0)
  await tap('close')
  await tap('grok')
+ assert.match(await p.innerText('.feed-feature'),/Sjekk kilden for matvognplass · 1/)
  await tap('reportCoverage')
  assert.equal(await p.locator('.county-check').count(),15)
  assert.equal(await p.locator('.county-check.partial').count(),1)
