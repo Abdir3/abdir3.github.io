@@ -260,6 +260,7 @@ function rememberGuest(){
  // Keep contact details only in the current page's memory during edits.
  const id=cart[0]?.truck
  if(!/^#(?:checkout|menu-|dish-)/.test(location.hash)||pending)removedLine=null
+ if(removedLine?.contact&&location.hash!=='#checkout')delete removedLine.contact
  if(!id||pending||!/^#(?:checkout|dish-|menu-)/.test(location.hash)){
    guestDraft=null
    return
@@ -383,6 +384,21 @@ function previousOptions(i,p){
  })
  return {qty:Math.min(maxQty(),i.qty),note:i.note,omit:carry(i.omit,saved[3],p.omit),extras:carry(i.extras,saved[4],p.extras)}
 }
+function portionChoice(n){
+ return `<fieldset class="portion-choice">
+   <legend>${t('Hvilke vil du endre?','Which would you like to edit?','کدام را تغییر می‌دهید؟')}</legend>
+   <label><input type="radio" name="portions" value="all" checked><span>${t('Alle sammen','All together','همه با هم')}</span></label>
+   <label><input type="radio" name="portions" value="one"><span>${t('Bare én av '+n,'Just 1 of '+n,'فقط یکی از '+n)}</span></label>
+ </fieldset>`
+}
+// Splitting changes the instructions on one portion, never the number ordered.
+// Leave identical copies together so a no-op save cannot fill up the basket.
+function editPortion(rows,index,item,one){
+ const original=rows[index]
+ if(!one){rows[index]=item;return}
+ if(original.note===item.note&&String(original.omit)===String(item.omit)&&String(original.extras)===String(item.extras))return
+ rows.splice(index,1,{...original,qty:original.qty-1},{...item,qty:1})
+}
 function dishPage(id){
  const p=itemBy(id),state=history.state
  const editing=state?.dish===id&&Number.isInteger(state.index)&&state.index>=0
@@ -415,12 +431,14 @@ function dishPage(id){
     <p>${esc(descOf(p))}</p>
     <div class="dishallergy"><b>${alerg()}</b> · ${esc(allergens(p))}</div>
     ${repriced?`<p class="dish-change" role="status">${t('Menyen er oppdatert. Sjekk pris, allergener og tilvalg før du lagrer.','Menu updated. Check the price, allergens and options before saving.','منو تغییر کرده است. قیمت، مواد حساسیت‌زا و انتخاب‌ها را پیش از ذخیره بررسی کنید.')}</p>`:''}
+    ${i?.qty>1&&!repriced&&cart.length<maxLines()?portionChoice(i.qty):''}
     ${choices(p,original,true)}
    </div>
    <div class="dishbar">
     <div class="dishalert" role="status"></div>
     <div class="dishbuttons">
      ${stepper('quantity:-1',qty,'quantity:1')}
+     <b class="portion-fixed" hidden>${i?t('1 av '+i.qty,'1 of '+i.qty,'۱ از '+i.qty):''}</b>
      <button type="submit" class="paybtn">${i?txtSave():addText()} <span aria-live="polite"></span></button>
     </div>
    </div>
@@ -428,6 +446,7 @@ function dishPage(id){
  </form>`
  const f=$('#buildmeal'),save=f.querySelector('.paybtn'),version=lineKey(p)
  const [minus,plus]=f.querySelectorAll('.stepper button')
+ const one=()=>f.elements.portions?.value==='one'
  let saving=false
  $('#dishname').focus({preventScroll:true})
  f.onchange=()=>{
@@ -435,8 +454,11 @@ function dishPage(id){
   const moved=!!i&&cart[index]!==i
   const stale=moved||!current||current.sold||current.hidden||!listed(p.truck)||!canBrowse(p.truck)||lineKey(current)!==version
   save.disabled=saving||stale
-  minus.disabled=qty===1;plus.disabled=qty>=maxQty()
-  save.querySelector('span').textContent=money(readChoices(f,p,qty).unit*qty)
+  const split=one(),count=split?1:qty
+  f.querySelector('.stepper').hidden=split
+  f.querySelector('.portion-fixed').hidden=!split
+  minus.disabled=split||qty===1;plus.disabled=split||qty>=maxQty()
+  save.querySelector('span').textContent=money(readChoices(f,p,count).unit*count)
   f.querySelector('.dishalert').innerHTML=stale?`${moved?t('Kurven er endret','Basket changed','سبد تغییر کرد'):current?.sold?sold():t('Menyen er endret','The menu changed','منو تغییر کرد')} <a href="#menu-${p.truck}">${menuLabel()}</a>`:''
  }
  f.onchange()
@@ -444,13 +466,13 @@ function dishPage(id){
   e.preventDefault()
   f.onchange()
   if(save.disabled||!canEditBasket())return
-  const item=readChoices(f,p,qty)
+  const item=readChoices(f,p,one()?1:qty)
   if(cart.length&&item.truck!==cart[0].truck){
     replacing=item
     return modal(`<h3>${t('Bytte vogn?','Change trucks?','تغییر ماشین؟')}</h3><p>${t('Du kan bestille fra én vogn om gangen.','Order from one truck at a time.','در هر سفارش فقط از یک ماشین خرید کنید.')}</p>${button('switchbag',t('Tøm kurven og legg til','Replace basket','جایگزین کردن سبد'),'btn dark full')}${button('cart',basketLabel(),'btn full')}`,'sheetbody')
   }
   const next=cart.slice()
-  if(i)next[index]=item;else next.push(item)
+  if(i)editPortion(next,index,item,one());else next.push(item)
   const issue=basketProblem(next)
   if(issue)return basketWarning(issue)
   if(!commitBasket(next))return
@@ -2011,16 +2033,24 @@ function changeCount(k,n){
  else next[k]={...item,qty}
  const issue=basketProblem(next)
  if(n>0&&issue)return basketWarning(issue)
- if(!commitBasket(next,qty<=0?{index:Number(k),item}:null))return
+ // Undo may restore the contact form on this page, but never persist it.
+ const removed=qty<=0?{index:Number(k),item}:null
+ if(removed&&!next.length&&active==='checkout'&&!sheet.open){
+   rememberGuest()
+   if(guestDraft?.id===item.truck)removed.contact=guestDraft
+ }
+ if(!commitBasket(next,removed))return
  return repaintBasket(qty<=0?'lines':'count')
 }
 function restoreLine(){
  if(!removedLine||!canEditBasket()||submitting)return
- const {item,index}=removedLine
+ const {item,index,contact}=removedLine
  if(cart.length&&item.truck!==cart[0].truck)return
  const next=cart.slice()
  next.splice(index,0,item)
- if(commitBasket(next))return repaintBasket('lines')
+ if(!commitBasket(next))return
+ if(contact?.id===item.truck&&active==='checkout'&&!sheet.open)guestDraft=contact
+ return repaintBasket('lines')
 }
 // A second tap can hit a different action that just appeared under the
 // customer's thumb (Review → Confirm, or Confirm → Home). Intercept that
