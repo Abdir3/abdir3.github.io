@@ -208,7 +208,15 @@ const nordic=(()=>{
      grok.classList.toggle('recent',reportMode()===reportWords().active)
    }
    const list=cleanMarkets()
-   s.rows=mapRows(list).sort(sortByDate)
+   const nextRows=mapRows(list).sort(sortByDate)
+   // The camera paints on its next frame. A previous town's buttons must
+   // stop accepting taps as soon as the operator changes the results.
+   if(s.groups.length&&(s.rows.length!==nextRows.length||s.rows.some((r,i)=>
+     r.id!==nextRows[i].id||r.data.lat!==nextRows[i].data.lat||r.data.lng!==nextRows[i].data.lng))){
+     s.groups=[]
+     for(const [id,node] of s.nodes)if(id.startsWith('pin')){node.remove();s.nodes.delete(id)}
+   }
+   s.rows=nextRows
    if(!s.rows.some(r=>r.id===s.id))s.id=''
    const r=s.rows.find(v=>v.id===s.id)
    const more=list.filter(r=>!point(r.data)).length

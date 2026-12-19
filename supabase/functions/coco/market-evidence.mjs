@@ -60,14 +60,14 @@ export function cleanIntro(s,d,day,now){
 }
 // Never attach text to a different edition, location or set of conditions.
 export function matchesDraft(a,b){
- return !!a&&!!b&&['title','country','location','source','date','end','deadline','deadlineTime','applicationState','vendorFit','vendorEvidence','opportunityType','fee','requirements','terms']
+ return !!a&&!!b&&['title','country','location','source','date','end','deadline','deadlineTime','applicationState','applyMethod','vendorFit','vendorEvidence','opportunityType','fee','requirements','terms']
    .every(k=>(a[k]||'')===(b[k]||''))
 }
 
 export function marketLetter(d,c,intro=''){
  const sv=d.country==='SE'
  const ask=d.applicationState!=='open'||d.vendorFit!=='food_truck'
- const missing='[mangler]',s=k=>c[k]||missing
+ const missing=sv?'[saknas]':'[mangler]',s=k=>c[k]||missing
  const dates=d.date?' ('+d.date+(d.end&&d.date!==d.end?' – '+d.end:'')+')':''
  const place=d.title+' i '+d.location+dates
  const context=d.opportunityType==='permit'

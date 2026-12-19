@@ -3,7 +3,7 @@ import {normalizeMarket,locator,initialLeads,sameEvent} from './markets.mjs'
 
 // Ed25519 gives the bot an upload-only identity. The Edge Function needs the
 // public half only. Never reserialize body bytes before verifying a signature.
-import {checkedAreas,cleanIntro} from './market-evidence.mjs'
+import {checkedAreas,cleanIntro,matchesDraft} from './market-evidence.mjs'
 
 const maxSize=512*1024
 const encode=s=>new TextEncoder().encode(s)
@@ -140,7 +140,7 @@ export async function receiveReport(req,db,env,now=Date.now()){
       // into another alert. Never inherit the old draft after a material edit.
       let change=old?'updated':'added'
       if(prior?.checked>data.checked||prior?.research?.created>created)change='older'
-      else if(prior&&Object.keys(data).every(field=>['checked','verified','draftIntro'].includes(field)||data[field]===prior[field]))change='unchanged'
+      else if(prior&&matchesDraft(prior,data)&&Object.keys(data).every(field=>['checked','verified','draftIntro'].includes(field)||data[field]===prior[field]))change='unchanged'
       if(change==='unchanged'&&!data.draftIntro&&prior?.draftIntro){
         const intro=cleanIntro(prior.draftIntro,data,day,now)
         if(intro)data.draftIntro=intro

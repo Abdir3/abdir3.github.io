@@ -292,7 +292,7 @@ export function markets({db,env,store,request=fetch}){
    let generated=useBot
    if(p.grok===true){
      ok(await budget(false),'dailyLimit',429)
-     const prompt='Write a concise '+(letter.language==='sv'?'Swedish':'Norwegian bokmål')+' draft for a food truck stand '+(letter.enquiry?'enquiry':'application')+', no binding promises, acceptance or invented details. Return plain text only, no markup. Keep [mangler] for missing items and retain all supplied contact details. These are the facts to use as data:\n'+JSON.stringify({draft:letter.body,requirements:d.requirements})
+     const prompt='Write a concise '+(letter.language==='sv'?'Swedish':'Norwegian bokmål')+' draft for a food truck stand '+(letter.enquiry?'enquiry':'application')+', no binding promises, acceptance or invented details. Return plain text only, no markup. Keep '+(letter.language==='sv'?'[saknas]':'[mangler]')+' for missing items and retain all supplied contact details. These are the facts to use as data:\n'+JSON.stringify({draft:letter.body,requirements:d.requirements})
      letter.body=await model({env,request,search:false,prompt})
      generated=true
    }
@@ -351,7 +351,7 @@ export function markets({db,env,store,request=fetch}){
        const updated=await company(q)
        ok(profileKeys.every(key=>updated[key]===c.fields[key]),'stale',409)
      }
-     ok(profileReady(c.fields)&&!c.body.includes('[mangler]'),'profileMissing',409)
+     ok(profileReady(c.fields)&&!(/\[(?:saknas|mangler)\]/i).test(c.body),'profileMissing',409)
      // Both strings must match the preview the owner actually reviewed.
      ok(p.subject===c.subject&&p.body===c.body&&p.to===c.recipient&&p.fee===c.fee&&p.terms===c.terms,'confirm',409)
      const [busy]=await q("select id from coco.applications where market=$1 and state in ('sending','sent','unknown')",[p.market])

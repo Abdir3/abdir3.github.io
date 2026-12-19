@@ -415,3 +415,7 @@
  .atlas .atlas-actions{margin-bottom:9px}
  .market-sheet #letter-editor textarea{min-height:190px}
 }
+
+#market-profile .detail-fields summary{font-size:15px;font-weight:800;padding-block:14px;cursor:pointer}
+#market-profile :is(input,textarea){scroll-margin-block:78px}
+#market-profile .detail-fields[open]{padding-bottom:14px}

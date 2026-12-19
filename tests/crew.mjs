@@ -160,7 +160,11 @@ for(const engine of ['webkit','chromium'])await office(engine,48638,async({p,tap
  await p.waitForFunction(()=>marketMap?.getZoom()<=5.45&&Array.from(document.querySelectorAll('.atlas-pin')).reduce((n,b)=>n+Number(b.dataset.count),0)===3)
  assert.equal(await p.locator('.sky-ticket').count(),3)
  await find('Seljord','Seljord')
- await p.locator('.town-result').first().click()
+ const stalePins=await p.locator('.town-result').first().evaluate(el=>{
+   el.click()
+   return [...document.querySelectorAll('.atlas-pin')].reduce((total,b)=>total+Number(b.dataset.count),0)
+ })
+ assert.ok(stalePins<=1,'The old town must not remain clickable during the first frame')
  await p.waitForSelector('.atlas-pin')
  assert.equal(await p.locator('.atlas-pin').count(),1)
  await p.locator('.sky-ticket').click()

@@ -329,6 +329,11 @@ test('Signed county checks and Grok openings stay private, versioned and reviewa
  await assert.rejects(f.op('letterDraft',draft),/stale/)
  await assert.rejects(f.op('letterDraft',{...draft,botReport:next.id}),/stale/)
  assert.equal((await f.op('letters',{market:lead.id})).length,2)
+ // A later, less specific feed must not silently keep the old truck assurance.
+ const generic=report([{...item,fee:'1 500 SEK',vendorFit:undefined,vendorEvidence:undefined,draftIntro:undefined}])
+ const downgrade=await (await f.respond(post(generic))).json()
+ assert.equal(downgrade.updated,1)
+ assert.equal(downgrade.drafts||0,0)
  assert.equal((await f.db.query('select * from coco.research_usage')).length,0)
  assert.equal(f.messages.length,0)
 })
