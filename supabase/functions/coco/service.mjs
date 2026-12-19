@@ -4,6 +4,7 @@ import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
 import {ticketTools,withPrep} from './ticket-tools.mjs'
+import {countStations,queueBreakdown} from './station-counts.mjs'
 import {cashDesk} from './cash.mjs'
 import {testDomain} from './google-pay.mjs'
 import {digest} from './test-settings.mjs'
@@ -91,11 +92,9 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     const stats=await shift(finance)
     if(includeReports&&reportEnabled(env))stats.research=await reportSummary(db.query)
     if(siteTest){
-      const [current]=await db.query(`select count(*)::int as active,count(*) filter(where stage<2 and
-        paid+coalesce((snapshot->>'eta')::int,15)*interval '1 minute'<now())::int as late
-        from coco.orders where state='paid' and stage<3`)
+      const current=await db.query(queueBreakdown)
       const old=await practice.counts()
-      stats.testQueue={active:current.active+old.active,late:current.late+old.late}
+      stats.testQueue=countStations([...current,...old.stations])
     }
     if(demoOrders)stats.demoQueue=await practice.counts()
     else stats.pickupMessages=await pickupMessages()

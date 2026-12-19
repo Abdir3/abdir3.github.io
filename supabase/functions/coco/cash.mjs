@@ -5,6 +5,7 @@ import {orderStillAvailable} from './payments.mjs'
 // ticket number and SMS jobs are assigned together by an authenticated till.
 const minutes=15
 const valid=`submitted > now() - interval '${minutes} minutes'`
+export {valid as pendingCashWindow}
 const discard=`update coco.orders set state='rejected',pickup_day=null,pickup_num=null,
   updated=now(),contact=null,consent=null,guest='' where channel='cash' and state='pending'`
 const expiresAt=row=>new Date(new Date(row.submitted).getTime()+minutes*60000).toISOString()

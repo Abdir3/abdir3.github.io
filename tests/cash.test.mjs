@@ -34,6 +34,7 @@ test('Unpaid numbers stay private. Staff payment, not order submission, sets kit
   await assert.rejects(command('checkout',{...a,cents:1}),/changed/)
   const [x,y]=await Promise.all([command('checkout',a),command('checkout',a)])
   assert.deepEqual(x,y)
+  assert.deepEqual((await op('shift')).stations,[{truck:'taco',waiting:0,preparing:0,ready:0,late:0,cash:1}])
   assert.equal(x.state,'cash')
   assert.equal(x.amount,288)
   assert.equal(x.pickup,1)

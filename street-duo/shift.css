@@ -552,3 +552,22 @@ button.opening-check:hover{background:#f8f5ea}
 .booking-empty svg{margin-bottom:6px}
 .booking-inbox summary{cursor:pointer;min-height:48px;padding-block:15px 7px;font-weight:700}
 [dir=rtl] .booking-line>svg{transform:scaleX(-1)}
+
+/* Group truck setup, menu status and station work without nesting controls. */
+.shift-spot+.shift-spot{border-top:1px solid #ece8df}
+.shift-fill,.shift-station{color:var(--ink);display:flex;border-radius:14px;min-height:44px;text-align:start;align-items:center;width:100%;margin:0 0 10px;gap:7px;line-height:1.25;touch-action:manipulation}
+.shift-fill{justify-content:center;background:#fff1b9;font-size:14px;font-weight:800}
+.shift-fill:hover{background:var(--sun,#ffda34)}
+.shift-station{padding:8px 11px;display:grid;background:#f3f2ec;font-size:13px}
+.shift-station:hover{background:#e8f8f3}
+.station-go,.station-counts,.station-go em{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.station-go b{margin-inline-end:auto}
+.station-go em{font-style:normal;color:#9e1b43;font-weight:800}
+.station-counts{gap:6px 12px}
+.station-counts span{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700}
+.station-counts bdi{font-size:15px;line-height:1.6;min-width:26px;padding:0 6px;border-radius:9px;text-align:center;background:white;font-weight:860;font-variant-numeric:tabular-nums}
+.station-counts .shift-waiting bdi{background:#ffda34}
+.station-counts .shift-ready bdi{background:#6de7ce}
+.station-counts .shift-cash bdi{background:#d7d7d2}
+.shift-check small{color:#805300}
+[dir=rtl] .station-go>svg{transform:scaleX(-1)}

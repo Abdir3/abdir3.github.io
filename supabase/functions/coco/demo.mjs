@@ -1,4 +1,5 @@
 import {requireOK as ok, uuid, demoQuote} from './catalog.mjs'
+import {countStations} from './station-counts.mjs'
 import {withPrep} from './ticket-tools.mjs'
 import {receiptWithQueue} from './pickup.mjs'
 
@@ -84,9 +85,13 @@ export function rehearsals(db,store){
    return true
  }
  async function counts(){
-   const [stats]=await db.query(`select count(*)::int as active,count(*) filter
-     (where stage<2 and created+(snapshot->>'eta')::int*interval '1 minute'<now())::int as late ${waiting}`)
-   return stats
+   const rows=await db.query(`select truck,
+     count(*) filter(where stage=0)::int as waiting,
+     count(*) filter(where stage=1)::int as preparing,
+     count(*) filter(where stage=2)::int as ready,
+     count(*) filter(where stage<2 and created+(snapshot->>'eta')::int*interval '1 minute'<now())::int as late
+     ${waiting} group by truck`)
+   return countStations(rows)
  }
  const activeTrucks=()=>db.query(`select distinct truck ${waiting}`)
  return {create,track,queue,move,board,counts,activeTrucks}

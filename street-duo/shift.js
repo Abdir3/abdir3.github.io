@@ -201,6 +201,33 @@ function plannedEvents(){
 function todaysStop(v){
  return plannedEvents().find(({data:d})=>d.date<=today()&&(!d.truck||d.truck===v.id||d.truck==='both'))?.data
 }
+function shiftQueue(){
+ const s=desk.stats
+ return service.siteTest?s?.testQueue:service.demoOrders?s?.demoQueue:s
+}
+function stationSummary(id){
+ const station=shiftQueue()?.stations?.find(r=>r.truck===id)
+ if(!station)return ''
+ const kiosk=[
+  ['waiting',t('Nye','New','جدید')],['preparing',t('Lager','Cooking','در پخت')],
+  ['ready',t('Klare','Ready','آماده')],['cash',t('Kasse','Till','صندوق')]
+ ]
+ const counts=kiosk.filter(([key])=>station[key]>0).map(([key,label])=>
+   `<span class="shift-${key}"><bdi>${shiftNumber(station[key])}</bdi>${label}</span>`).join('')
+ if(!counts)return ''
+ const late=station.late?`<em>${ic('clock',14)} ${shiftNumber(station.late)} ${t('forsinket','late','با تأخیر')}</em>`:''
+ const header=t('Åpne kø','Open queue','نمایش صف')
+ return button('focus:'+id,`<span class="station-go"><b>${header}</b>${late}${ic('next',16)}</span><span class="station-counts">${counts}</span>`,'shift-station','aria-description="'+esc(truckName(id))+'"')
+}
+function refreshStations(){
+ for(const row of $$('[data-station-summary]')){
+   const next=stationSummary(row.dataset.stationSummary)
+   if(row.dataset.view===next||row.matches(':active'))continue
+   const focused=row.contains(document.activeElement)
+   row.innerHTML=next;row.dataset.view=next
+   if(focused)(row.querySelector('button')||row.parentElement.querySelector('.where-truck'))?.focus({preventScroll:true})
+ }
+}
 function shiftFleet(){
  const rows=fleet(true),words=shiftWords()
  return `<section class="where"><div class="shift-row"><h3>${t('Vognene i dag','Trucks today','امروز کجا هستیم؟')}</h3>
@@ -214,16 +241,22 @@ function shiftFleet(){
       !enabled?t('Stengt','Closed','بسته'):accepting&&service.siteTest?t('Test','Test','آزمایشی'):
       accepting?t('Åpent','Open','باز'):service.demo?t('Demo','Demo','نمایشی'):t('Nett stengt','Online closed','سفارش بسته')
     const name=event?.title||event?.event
-    return button('truckEdit:'+v.id,`<span class="where-van" style="--paint:${currentPaint(v.id)}">${miniature(v.id)}</span>
+    const menuAction=!dishes.length
+      ?activeDishes(v.id).length?button('truckMenu:'+v.id,ic('edit',16)+viewMenu(),'shift-fill'):button('addToMenu:'+v.id,ic('plus',17)+addDishLabel(),'shift-fill','aria-label="'+addDishLabel()+' · '+esc(v.name)+'"')
+      :!available?button('truckMenu:'+v.id,ic('edit',16)+t('Endre lagerstatus','Update stock','تغییر موجودی'),'shift-fill'):''
+    return `<div class="shift-spot">${button('truckEdit:'+v.id,`<span class="where-van" style="--paint:${currentPaint(v.id)}">${miniature(v.id)}</span>
      <span class="where-place"><bdi>${esc(v.name)}</bdi><small title="${esc(place)}">${esc([name,place].filter(Boolean).join(' · ')||t('Velg hentested','Set pickup point','محل تحویل را انتخاب کنید'))}</small></span>
-     <span class="shift-state ${pausedHere?'paused':enabled&&(service.siteTest||!accepting)?'waiting':accepting?'live':''}">${status}</span>`,'where-truck')
+     <span class="shift-state ${pausedHere?'paused':enabled&&(service.siteTest||!accepting)?'waiting':accepting?'live':''}">${status}</span>`,'where-truck')}
+     ${menuAction}<div data-station-summary="${esc(v.id)}">${stationSummary(v.id)}</div></div>`
   }).join('')||button('truckEdit:new',addTruckLabel(),'pill')}</div>
  </section>`
 }
 function comingUp(){
  const now=today(),events=plannedEvents().filter(r=>r.data.date>now).slice(0,2)
- const due=opportunities().filter(({data:d})=>validDay(d.deadline)&&d.verified===true&&d.deadline>=now&&['plan','apply'].includes(d.status))
-   .sort((a,b)=>a.data.deadline.localeCompare(b.data.deadline))[0]
+ const deadlines=opportunities().filter(({data:d})=>validDay(d.deadline)&&acceptsMarket(d))
+   .sort(({data:a},{data:b})=>a.deadline.localeCompare(b.deadline)||(a.deadlineTime||'24:00').localeCompare(b.deadlineTime||'24:00'))
+ const due=deadlines.find(r=>r.data.verified)
+ const review=deadlines[0]?.data.verified?null:deadlines[0]
  const first=due?.data,left=first?timeLeft(first.deadline):0
  const line=({kind,id,data:d})=>{
    const booking=kind==='booking'
@@ -233,7 +266,8 @@ function comingUp(){
  }
  return `<div class="coming">
  ${events.map(line).join('')||button('section:bookings',ic('calendar',19)+`<span><small>${titleSet().bookings}</small><b>${t('Ingen kommende arrangementer','No upcoming events','رویدادی در پیش نیست')}</b></span>`,'upcoming')}
- ${button(first?'plannedMarket:'+esc(due.id):'section:markets',ic('clock',19)+`<span><small>${t('Neste søknadsfrist','Next deadline','مهلت بعدی')}</small><b>${first?esc(first.title)+' · '+asDay(first.deadline):t('Ingen bekreftet frist','No confirmed deadline','مهلتی تأیید نشده')}</b></span>${first?'<em class="due '+deadlineColor(left)+'">'+daysLabel(left)+'</em>':''}`,'upcoming')}
+ ${review?button('plannedMarket:'+esc(review.id),ic('clock',19)+`<span><small>${t('Sjekk fristen hos arrangøren','Check with organizer','بررسی مهلت با برگزارکننده')}</small><b>${esc(review.data.title)}</b><small>${callDate(review.data)} · ${marketWords().unknown}</small></span>`+ic('next',17),'upcoming shift-check'):''}
+ ${first||!review?button(first?'plannedMarket:'+esc(due.id):'section:markets',ic('clock',19)+`<span><small>${t('Neste søknadsfrist','Next deadline','مهلت بعدی')}</small><b>${first?esc(first.title)+' · '+asDay(first.deadline)+(first.deadlineTime?' · <bdi>'+esc(first.deadlineTime)+'</bdi>':''):t('Ingen bekreftet frist','No confirmed deadline','مهلتی تأیید نشده')}</b></span>${first?'<em class="due '+deadlineColor(left)+'">'+daysLabel(left)+'</em>':''}`,'upcoming'):''}
  </div>`
 }
 // The API returns only paid, NOK order aggregates. Missing stats must never look
@@ -248,7 +282,7 @@ const statsOK=s=>Array.isArray(s?.totals)&&s.totals.every(r=>['day','week','mont
  ['net','refunded','gross','orders'].every(k=>salesValid(r[k]))&&r.net+r.refunded===r.gross)
 const salesUnavailable=()=>t('Salgstall utilgjengelige','Sales unavailable','آمار فروش در دسترس نیست')
 function shiftSummary(){
- const s=desk.stats,ready=statsOK(s),current=service.siteTest?s?.testQueue:service.demoOrders?s?.demoQueue:s,count=current?.active,requests=s?.requests
+ const s=desk.stats,ready=statsOK(s),current=shiftQueue(),count=current?.active,requests=s?.requests
  const rows=ready?s.totals.filter(r=>r.span==='day'):[]
  const later=salesValid(current?.late)&&current.late>0
  const sales=ready?shiftMoney(sumSales(rows,'net')):'—'
@@ -256,7 +290,7 @@ function shiftSummary(){
    ${button('seeSales',`<span>${t('Salg i dag','Sales today','فروش امروز')}${ic('revenue',18)}</span>
     <strong class="${sales.length>12?'wide':''}"><bdi>${sales}</bdi></strong>
     <small>${ready?salesCount(sumSales(rows,'orders')):salesUnavailable()}${ic('down',14)}</small>`,'today-sales')}
-   ${button('ordersNow',`<span>${service.siteTest?t('Testkø','Test queue','صف آزمایشی'):service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
+   ${button('focus:both',`<span>${service.siteTest?t('Testkø','Test queue','صف آزمایشی'):service.demoOrders?t('Demokø','Demo queue','صف نمایشی'):t('I kø nå','Live orders','در صف')}<i></i></span>
     <strong>${salesValid(count)?shiftNumber(count):'—'}</strong>
     <small>${!salesValid(count)?t('Frakoblet','Unavailable','قطع ارتباط'):later?shiftNumber(current.late)+' '+t('forsinket','late','با تأخیر'):t('Se kø','View queue','مشاهده صف')}${ic('next',15)}</small>`,'live-queue'+(later?' is-late':''))}
  </div>${window.pickupSummary?.()||''}${salesValid(requests)&&requests>0?button('section:bookings',ic('calendar',19)+'<span>'+shiftNumber(requests)+' '+t(requests===1?'ny booking':'nye bookinger',requests===1?'new request':'new requests','درخواست جدید')+'</span>'+ic('next',17),'open-requests'):''}`
@@ -387,7 +421,10 @@ function redrawSales(summary=false){
  if(!box)return
  const focus=document.activeElement,command=focus?.dataset.do
  const area=focus?.closest('.shift-sales,.shift-now')
- if(summary&&$('.shift-now'))$('.shift-now').innerHTML=shiftSummary()
+ if(summary&&$('.shift-now')){
+   $('.shift-now').innerHTML=shiftSummary()
+   refreshStations()
+ }
  const research=$('.shift-research')
  if(summary&&research){
    const next=researchUpdate()
@@ -411,6 +448,11 @@ async function refreshShift(){
    if(page==='overview'&&!sheet.open&&!deskTransition&&$('.shift-date')?.dataset.day!==today())return await manage()
    const stats=await rpc('shift',{overview:page==='overview'}).catch(()=>null)
    if(run!==viewKey||desk!==before||section!==page||!role||(sheet.open&&!$('#pickup-log'))||$('.probe:active'))return
+   if(page==='overview'&&stats&&!sheet.open&&!deskTransition&&
+      (stats.research?.latest?.received||'')!==(desk.stats?.research?.latest?.received||'')){
+     // A fresh report may change which deadline the operator should check.
+     return await manage()
+   }
    if(JSON.stringify(stats)!==JSON.stringify(desk.stats)){
      if(stats?.chartDate!==desk.stats?.chartDate)saleFocus=null
      desk.stats=stats;redrawSales(true);window.refreshPickupRows?.()

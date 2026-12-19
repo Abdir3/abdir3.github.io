@@ -1,3 +1,4 @@
+import {countStations,queueBreakdown} from './station-counts.mjs'
 import {requireOK as ok,validate} from './catalog.mjs'
 
 // Aggregate on the server so the dashboard can refresh without fetching every
@@ -32,10 +33,8 @@ export async function shift(query){
         (select coalesce(jsonb_agg(v order by v.span,v.truck,v.bucket),'[]'::jsonb) from trend v) as trend,
         (select coalesce(jsonb_agg(r order by r.span,r.truck,r.id),'[]'::jsonb) from ranked r) as items,
         (select count(*)::int from coco.records where kind='booking' and data->>'status'='new') as requests,
-        (select count(*)::int from coco.orders where state='paid' and stage<3) as active,
-        (select count(*)::int from coco.orders where state='paid' and stage<2 and
-           paid+coalesce((snapshot->>'eta')::int,15)*interval '1 minute'<now()) as late`)
- return row
+        (select coalesce(jsonb_agg(station),'[]'::jsonb) from (${queueBreakdown}) station) as stations`)
+ return {...row,...countStations(row.stations)}
 }
 
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b)

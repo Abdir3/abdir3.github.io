@@ -13,8 +13,8 @@ const kinds={
 }
 function planning(record){
  const {id,kind,data:d}=record
- const {title,event,location,date,end,status,verified,deadline,archived,truck}=d
- return {id,kind,data:{title,event,location,date,end,status,verified,deadline,archived,truck}}
+ const {title,event,location,date,end,status,verified,deadline,deadlineTime,applicationState,vendorFit,archived,truck}=d
+ return {id,kind,data:{title,event,location,date,end,status,verified,deadline,deadlineTime,applicationState,vendorFit,archived,truck}}
 }
 // Poll a small change marker so staff edits and manual imports on another
 // device can refresh the map even when the last Grok report is unchanged.
@@ -50,7 +50,14 @@ export async function readDesk(p,{role,db,env,finance,research,dashboard,practic
      result.leads=await research.leads(rows,{index:p.marketIndex===true})
    }else if(overview){
      const leads=await research.leads(rows,{index:true})
-     result.leads=leads.filter(r=>r.data.verified&&r.data.deadline).map(planning)
+     // Include the next few reported deadlines for review, without
+     // downloading full research, drafts or unverified contact details.
+     const candidates=leads.filter(r=>r.data.deadline&&r.data.status==='plan'&&
+       !['not_open','closed'].includes(r.data.applicationState)&&!['invite_only','excluded'].includes(r.data.vendorFit))
+     const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Oslo'}).format(new Date())
+     const upcoming=candidates.filter(r=>!r.data.verified&&r.data.deadline>=day)
+       .sort((a,b)=>a.data.deadline.localeCompare(b.data.deadline)).slice(0,5)
+     result.leads=[...candidates.filter(r=>r.data.verified),...upcoming].map(planning)
    }
    result.records=legacy?rows:rows.map(row=>{
      if(overview||section==='markets'&&row.kind==='booking'||section==='bookings'&&row.kind==='market')return planning(row)

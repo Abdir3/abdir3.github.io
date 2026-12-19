@@ -70,6 +70,8 @@ test('Public D orders without a wallet use the Stripe test card, require signed 
  assert.deepEqual(await rpc('board',{},null),[{num:1,status:0,truck:'taco',siteTest:true}])
  const stats=await rpc('shift')
  assert.equal(stats.testQueue.active,1)
+ assert.deepEqual(stats.stations,[])
+ assert.deepEqual(stats.testQueue.stations,[{truck:'taco',waiting:1,preparing:0,ready:0,late:0,cash:0}])
  assert.deepEqual(stats.totals,[])
  assert.deepEqual((await rpc('desk')).sales,[])
  const finance=await rpc('desk',{finance:true})
