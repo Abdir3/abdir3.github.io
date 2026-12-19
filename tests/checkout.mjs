@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {initial} from '../supabase/functions/coco/catalog.mjs'
 // Browser contract check. All service responses are intercepted locally. No card details.
+const base=new URL(process.env.BASE_URL||'http://127.0.0.1:47820/')
+assert.ok(['localhost','127.0.0.1','[::1]'].includes(base.hostname))
 const withWallet=process.argv.includes('--google-pay')
 // A deliberately invalid key and synthetic secret exercise the normal sales
 // branch. Both Stripe.js and every order API call are served by this test.
@@ -31,7 +33,7 @@ const salesWallet=`window.Stripe=()=> {
  return {
    elements(params){if(params.clientSecret!=='isolated')throw Error('Unexpected secret');return ui},
    async confirmPayment({elements,confirmParams,redirect}){
-     if(elements!==ui||redirect!=='if_required'||confirmParams.return_url!=='http://127.0.0.1:47820/?payment=return#checkout')throw Error('Unexpected confirmation')
+     if(elements!==ui||redirect!=='if_required'||confirmParams.return_url!==location.origin+'/?payment=return#checkout')throw Error('Unexpected confirmation')
      if(++state.attempts===1)return {error:{message:'fixture decline'}}
      await fetch('/api',{method:'POST',body:JSON.stringify({action:'fixture'})})
      return {}
@@ -57,7 +59,7 @@ try{
      async confirmPayment(){await fetch('/api',{method:'POST',body:JSON.stringify({action:'fixture'})});return {}}
     })`})
   }
-  if(url.origin!=='http://127.0.0.1:47820')return route.abort()
+  if(url.origin!==base.origin)return route.abort()
   if(url.pathname!=='/api')return route.continue()
   const {action,p}=JSON.parse(r.postData())
   let json
@@ -79,7 +81,7 @@ try{
   assert.notEqual(json,undefined)
   return route.fulfill({json})
  })
- await buyer.goto('http://127.0.0.1:47820/#home')
+ await buyer.goto(new URL('#home',base).href)
  await buyer.click('.maincta')
  await buyer.click('a[href="#menu-taco"]')
  const tap=async key=>buyer.locator('[data-do="'+key+'"]:visible').first().click()
