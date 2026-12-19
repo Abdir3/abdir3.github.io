@@ -8,12 +8,13 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {providers} from './provider-fixture.mjs'
 
 const reconnect=process.argv.includes('--reconnect')
-const rush=process.argv.includes('--rush')
+const rollover=process.argv.includes('--rollover')
+const rush=rollover||process.argv.includes('--rush')
 const baseline=rush?654:0
 assert.ok(!(reconnect&&rush))
-const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush'].includes(v))
+const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush','--rollover'].includes(v))
 const minutes=Number(args[0]??1)
-assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush]')
+assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush|--rollover]')
 const home='https://coco.invalid/street-duo/'
 const origin=new URL(home).origin
 const supabase='https://local-shift.invalid'
@@ -192,13 +193,16 @@ async function exercise(name){
  async function prepareRush(){
    // Leave the entire background queue intact. Every arriving ticket must
    // be reached on a later page of each stage, and only that one may move.
+   // Exercise yesterday's still active Taco numbers alongside today's
+   // independently numbered Crêpe orders, also when run during daylight.
+   const day="(now() at time zone 'Europe/Oslo')::date"+(rollover?' - 1':'')
    await f.db.query(`insert into coco.orders(token,truck,channel,amount,state,num,paid,updated,snapshot,guest,locale,pickup_day,pickup_num,stage,ready)
     select gen_random_uuid(),'taco','terminal',12900,'paid',nextval('coco.pickup'),now()-interval '20 min'+i*interval '1 ms',now(),
     '{"truckName":"COCO Taco","eta":15,"items":[{"qty":1,"title":"Pollo Asado","extras":[],"omit":[]}]}',
-    'Local','nb',(now() at time zone 'Europe/Oslo')::date,i,
+    'Local','nb',${day},i,
     case when i<=510 then 0 when i<=554 then 1 else 2 end,case when i>554 then now() end from generate_series(1,$1) i`,[baseline])
    await f.db.query(`insert into coco.pickup_counters(truck,day,last_num)
-     select id,(now() at time zone 'Europe/Oslo')::date,$1 from (values ('taco'),('crepe')) trucks(id)`,[baseline])
+     select id,${day},$1 from (values ('taco'),('crepe')) trucks(id)`,[baseline])
  }
  async function find(kitchen,ticket,step,n){
    const [width,height]=[[320,568],[393,740],[1180,820],[768,1024],[740,360]][(n+step-1)%5]
@@ -214,7 +218,20 @@ async function exercise(name){
    }
    await kitchen.fill('#find-code',String(ticket.pickup))
    await kitchen.press('#find-code','Enter')
-   await kitchen.waitForSelector('[data-ticket="'+ticket.num+'-'+step+'"].located')
+   const card='[data-ticket="'+ticket.num+'-'+step+'"].located'
+   await kitchen.waitForSelector('.find-results button,'+card)
+   // Different trucks can have the same pickup number, especially after
+   // midnight. Staff must choose a truck without changing either ticket.
+   const matches=await kitchen.locator('.find-results button').count()
+   if(rollover&&n===2)assert.equal(matches,2)
+   if(matches){
+     assert.equal(await kitchen.locator(card).count(),0)
+     const label=await kitchen.evaluate(id=>truckName(id),ticket.truck)
+     const match=kitchen.locator('.find-results button').filter({has:kitchen.getByText(label,{exact:true})})
+     assert.equal(await match.count(),1)
+     await match.click()
+   }
+   await kitchen.waitForSelector(card)
    assert.ok(await kitchen.locator('.ticket').count()<=72)
    assert.equal(await kitchen.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false)
  }
@@ -255,6 +272,15 @@ async function exercise(name){
      assert.equal(await card.locator('.prep-line.packed').count(),1)
      await kitchen.locator(move(step)).click()
      await kitchen.waitForSelector(move(step),{state:'detached'})
+     if(rush){
+       const label=await kitchen.evaluate(id=>truckName(id),ticket.truck)
+       assert.equal(await kitchen.locator('#order-undo .move-vehicle').innerText(),label)
+       assert.ok(await kitchen.evaluate(()=>{
+         const undo=document.querySelector('#order-undo').getBoundingClientRect()
+         const toast=document.querySelector('#toast.show')
+         return !toast||toast.getBoundingClientRect().bottom<=undo.top
+       }),'Feedback should leave Undo visible')
+     }
      // A single-ticket board puts the next action at the same coordinates.
      // Serve deliberately. The double-tap case has its own site-test check.
      if(step<2)await delay(1000)
@@ -312,6 +338,7 @@ async function exercise(name){
      await check()
      console.log(name,seconds(),'s',JSON.stringify(counters))
      const due=start+i*interval
+     if(rollover&&i===1&&due>=end)continue
      if(due>=end||Date.now()>=end)break
      await delay(Math.max(0,due-Date.now()))
    }

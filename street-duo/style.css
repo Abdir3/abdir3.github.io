@@ -446,7 +446,10 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 #find-code{width:100%;min-width:0;font-size:22px;font-weight:800;letter-spacing:.04em}
 .ticket-search .find-note:not(:empty){padding-top:12px;font-size:16px;font-weight:650}
 .ticket-search .find-results button{width:100%;margin-top:9px;min-height:52px;display:flex;align-items:center;text-align:start;gap:8px;overflow-wrap:anywhere}
-.ticket-search .find-results span{margin-inline-start:auto;font-size:14px}
+.ticket-search .find-results button::before,.move-vehicle::before{content:"";display:inline-block;flex:none;width:11px;height:11px;background:var(--vehicle);border-radius:50%;border:1px solid #0002}
+.ticket-search .find-results bdi{font-weight:810;min-width:0}
+.ticket-search .find-results span{margin-inline-start:auto;font-size:14px;max-width:43%;font-weight:610}
+.ticket-search .find-results button:active{background:#ffde64}
 .ticket-search .find-results svg{flex:none}
 [dir=rtl] .ticket-search .find-results svg{transform:scaleX(-1)}
 @media(max-width:374px){
@@ -569,6 +572,12 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 #pickup-feedback{min-width:0}
 #pickup-feedback:empty{display:none}
 #order-undo .reverse-order{flex:none}
+#order-undo .move-feedback>span{min-width:0;overflow-wrap:anywhere}
+.move-vehicle{display:inline-block;max-width:min(29vw,15rem);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;margin-inline-start:8px}
+.move-vehicle::before{margin-inline-end:5px}
+.kitchen #toast{transition-property:opacity,transform}
+.kitchen:has(#order-undo button) #toast{bottom:calc(96px + env(safe-area-inset-bottom));font-size:14px;padding:9px 16px}
+@media(max-width:580px){.kitchen:has(#order-undo button) #toast{bottom:calc(122px + env(safe-area-inset-bottom))}}
 #pickup-log{list-style:none;margin:18px 0;padding:0}
 #pickup-log li{display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:center;padding-block:13px;border-top:1px solid #1b312325;overflow-wrap:anywhere}
 #pickup-log li:last-child{border-bottom:1px solid #1b312325}

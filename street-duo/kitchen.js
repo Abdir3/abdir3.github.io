@@ -442,6 +442,7 @@ function findTicket(){
      for(const match of all){
        const row=document.createElement('button')
        row.type='button';row.className='kentry'
+       row.style.setProperty('--vehicle',currentPaint(match.truck))
        row.innerHTML=`<bdi>${esc(truckName(match.truck))}</bdi><span>${match.id?cashLabel():statusName(match.stage)}</span>${ic('next',16)}`
        row.onclick=()=>Promise.resolve(reveal(match)).catch(()=>say(errorMsg()))
        results.append(row)
@@ -558,12 +559,14 @@ function refreshPickupSummary(){
 function renderUndo(){
  const box=$('#order-undo');if(!box)return;
  const m=lastMove;
- box.innerHTML=`<div class="move-feedback">${m?`<span><bdi dir="ltr">${pickupCode(m)}</bdi> · ${statusName(m.from)}</span>`:''}<div id="pickup-feedback"></div></div>${m?button('undo',ic('undo',18)+undoText(),'reverse-order'):''}`
+ const station=m?.truck&&mode==='both'?`<bdi class="move-vehicle" style="--vehicle:${currentPaint(m.truck)}">${esc(truckName(m.truck))}</bdi>`:''
+ box.innerHTML=`<div class="move-feedback">${m?`<span><bdi dir="ltr">${pickupCode(m)}</bdi>${station} · ${statusName(m.from)}</span>`:''}<div id="pickup-feedback"></div></div>${m?button('undo',ic('undo',18)+undoText(),'reverse-order'):''}`
  refreshPickupSummary()
 }
 function rememberMove(num,from,status,undo=false,revision=0){
  clearTimeout(undoTimer);
- lastMove=undo?null:{num,revision,demo:num<0,siteTest:!!service.siteTest,pickup:queue.find(o=>o.num===num)?.pickup,from:status,status:from};
+ const ticket=queue.find(o=>o.num===num)
+ lastMove=undo?null:{num,revision,demo:num<0,siteTest:!!service.siteTest,truck:ticket?.truck,pickup:ticket?.pickup,from:status,status:from};
  if(lastMove)undoTimer=setTimeout(()=>{lastMove=null;renderUndo()},10000);
  renderUndo()
 }
