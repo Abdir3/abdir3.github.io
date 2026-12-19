@@ -1,16 +1,14 @@
-import {spawn} from 'node:child_process'
-import {mkdir,readFile} from 'node:fs/promises'
+import {privateService} from './private-service.mjs'
+import {mkdir} from 'node:fs/promises'
 import {chromium,webkit,devices} from 'playwright-core'
 import assert from 'node:assert/strict'
-export async function office(engineName,port,run,{reportKey=''}={}){
+export async function office(engineName,label,run,{reportKey=''}={}){
  const engine=engineName==='webkit'?webkit:chromium
  const model=engine===webkit?'iPhone 13':'Pixel 7'
- const dir='.coco/office-'+port+'-'+Date.now(),out='.coco/office'
- const child=spawn(process.execPath,['server/local.mjs'],{env:{...process.env,COCO_DIR:dir,COCO_LOCAL_REPORT_KEY:reportKey,COCO_EPHEMERAL:'1',PORT:String(port)},stdio:['ignore','pipe','inherit']})
- const local='http://127.0.0.1:'+port+'/'
+ const out='.coco/office'
+ const {local,url,stop}=await privateService('office-'+label,reportKey)
  let b
  try{
-   await new Promise((resolve,reject)=>{child.stdout.once('data',resolve);child.once('exit',()=>reject(Error('Local fixture unavailable')))})
    await mkdir(out,{recursive:true})
    b=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})})
    const ctx=await b.newContext({...devices[model],serviceWorkers:'block',locale:'nb-NO'})
@@ -30,7 +28,6 @@ export async function office(engineName,port,run,{reportKey=''}={}){
       assert.ok(overflow<=1,name+' overflow '+overflow)
       await p.screenshot({scale:'css',path:out+'/'+engineName+'-'+name+'.png'})
    }
-   const url=(await readFile(dir+'/operator.url.txt','utf8')).trim()
    const op=async(action,payload={})=>{
      const res=await fetch(local+'api',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+url.split('operator-')[1]},body:JSON.stringify({action,p:payload})})
      const data=await res.json()
@@ -39,5 +36,5 @@ export async function office(engineName,port,run,{reportKey=''}={}){
    }
    await run({p,ctx,url,local,op,tap,snap,model,b})
    assert.deepEqual(errors,[])
- }finally{await b?.close();child.kill()}
+ }finally{try{await b?.close()}finally{await stop()}}
 }

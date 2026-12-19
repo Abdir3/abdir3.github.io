@@ -1,4 +1,5 @@
 import http from 'node:http'
+import {once} from 'node:events'
 import {readFile,writeFile,mkdir} from 'node:fs/promises'
 import path from 'node:path'
 import {PGlite} from '@electric-sql/pglite'
@@ -13,7 +14,19 @@ const google=process.argv.includes('--google')
 const cashPractice=process.argv.includes('--cash')
 if(cashPractice&&google)throw Error('Cash practice runs locally without Google')
 // The Google profile uses the exact local Site URL already configured in Auth.
-const base=path.resolve('street-duo'),port=google?3000:cashPractice?47839:Number(process.env.PORT||47820)
+const base=path.resolve('street-duo')
+const requested=google?3000:cashPractice?47839:Number(process.env.PORT||47820)
+// Only disposable test services can request a random loopback port. Keep
+// it bound while migrations run so overlapping suites cannot claim it.
+const dynamic=requested===0&&process.env.COCO_EPHEMERAL==='1'
+const pending=(_req,res)=>res.writeHead(503).end()
+const server=http.createServer()
+if(dynamic){
+  server.on('request',pending)
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+}
+const port=dynamic?server.address().port:requested
 const host=(google?'localhost:':'127.0.0.1:')+port
 const origin='http://'+host,dir=google?'.coco/google-local':cashPractice?'.coco/cash-local':process.env.COCO_DIR||'.coco'
 const profile=google?await googleLocal(origin):null
@@ -40,7 +53,8 @@ const {respond,work}=await handler({env:cashPractice?{SITE_ORIGIN:origin,OWNER_E
   db:cashPractice?siteTestDatabase(source):source,identity,
   testProfile:cashPractice?{isolated:true,site:true,open:()=>true,finance:source.query,home:origin+'/'}:undefined})
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.woff2':'font/woff2','.jpg':'image/jpeg','.mp4':'video/mp4'}
-const server=http.createServer(async(req,res)=>{
+server.off('request',pending)
+server.on('request',async(req,res)=>{
   try{
     if(req.headers.host!==host){res.writeHead(403).end();return}
     const u=new URL(req.url,origin)
@@ -75,6 +89,8 @@ const server=http.createServer(async(req,res)=>{
   }catch{res.writeHead(404).end()}
 })
 const timer=setInterval(()=>work().catch(()=>console.error('Background worker needs attention')),5000)
-server.listen(port,'127.0.0.1',()=>console.log('COCO · '+origin+' · local PostgreSQL'))
+const ready=()=>console.log('COCO · '+origin+' · local PostgreSQL')
+if(dynamic)ready()
+else server.listen(port,'127.0.0.1',ready)
 async function close(){clearInterval(timer);server.close();await db.close();process.exit()}
 process.on('SIGTERM',close);process.on('SIGINT',close)
