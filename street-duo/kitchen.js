@@ -24,6 +24,7 @@ const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
 
 const undoText=()=>t('Angre','Undo','بازگردانی');
 const queueLabel=()=>t('Kø','Queue','صف')
+const prepListLabel=()=>t('Retter i kø','Prep list','فهرست آماده‌سازی')
 const queueToolsLabel=()=>t('Administrer kø','Manage queue','مدیریت صف')
 const editTicketLabel=()=>t('Endre','Edit','ویرایش')
 const ticketModules=()=>Promise.all([staffModule('ticket-editor.js'),staffModule('ticket-editor.css')])
@@ -62,6 +63,7 @@ function kitchenTools(){
  modal(`<h3>${service.orderTools?queueToolsLabel():orderMode()}</h3><p dir="auto">${esc(truckName(mode))}${service.orderTools?' · '+stageTotal():''}</p>
  <div class="kentries">
  ${entry('findTicket','pickupSearch',findLabel(),'find-in-menu')}
+ ${service.orderTools?entry('prepList','fork',prepListLabel(),'prep-list'):''}
  ${service.orderTools&&cashWaiting.some(selected)?entry('allCash','clock',cashLabel()+' · '+cashWaiting.filter(selected).length):''}
  ${canHandleQueue()?entry('removedTickets','undo',t('Nylig fjernet','Recently removed','به‌تازگی حذف‌شده')):''}
  ${canHandleQueue()&&service.siteTest?entry('clearStation','trash',t('Tøm testkø','Clear test queue','پاک کردن صف آزمایشی'),'clear-test'):''}
@@ -75,6 +77,7 @@ function kitchenTools(){
 }
 function connection(){
  refreshCashCheck()
+ sheet.querySelector('.te-prep .te-panel')?.checkList?.()
  const el=$('#connection');if(!el)return;
  const offline=queueStatus==='offline';
  const text=offline?t('Frakoblet','Offline','آفلاین'):isPaused()?paused():t('Tilkoblet','Connected','متصل');
@@ -1484,7 +1487,7 @@ async function kitchenAction(k,v,x,b){
  case 'sound':sound=!sound;put('sound',sound);initAudio();if(sound)ding();drawKitchen();return;
  case 'undo':if(lastMove)await moveTicket(lastMove.num,lastMove.from,lastMove.status,true);return;
  case 'move':return moveTicket(+v,+x,+x+1,false,Number(b.closest('.ticket')?.dataset.revision)||0)
- case 'clearStation':case 'removedTickets':case 'dismissCash':return openTicketTools(k,v,b)
+ case 'prepList':case 'clearStation':case 'removedTickets':case 'dismissCash':return openTicketTools(k,v,b)
  case 'options':{
    if(service.orderTools)return openTicketTools(k,v,b)
    const o=queue.find(z=>z.num===+v)

@@ -195,6 +195,90 @@ function cocoTicketEditor(key,value,buttonEl){
    if(!o||ticketKey(o)!==card?.dataset.ticket||(o.revision||0)!==+card.dataset.revision)throw problem(stale())
    return ticket(o)
  }
+ // A cook can group the next few dishes without advancing any orders.
+ // Don't regroup under a finger. A newer revision invalidates the list.
+ function prepList(stage=activeLane===1||!laneCount(0)&&laneCount(1)?1:0,limit=5){
+   if(kitchenPages[stage]){
+     const box=dialog(heading('',prepListLabel(),truckName(mode))+
+       action('first',t('Vis fra starten av køen','Show the start of the queue','نمایش از ابتدای صف'),'arrow'))
+     box.querySelector('[data-te=first]').onclick=async e=>{
+       const btn=e.currentTarget
+       btn.disabled=true
+       try{
+         await loadPages(allStages,[0,0,0])
+         if(live(box)&&!kitchenPages[stage])prepList(stage,limit)
+       }catch{if(live(box))alertBox(box,errorMsg())}
+       finally{btn.disabled=false}
+     }
+     return
+   }
+   const rows=queueFor(stage).slice(0,limit)
+   const groups=new Map()
+   let portions=0,packed=0
+   for(const [n,order] of rows.entries()){
+     for(const [index,item] of order.items.entries()){
+       if(order.packed?.includes(index)){packed+=item.qty;continue}
+       // Never combine separate trucks, removals, extras or instructions.
+       const {qty,...dish}=item
+       const groupKey=JSON.stringify([order.truck,dish,order.note,order.kitchenNote])
+       if(!groups.has(groupKey))groups.set(groupKey,{dish,order,qty:0,parts:new Map()})
+       const g=groups.get(groupKey)
+       g.parts.set(n,(g.parts.get(n)||0)+qty)
+       g.qty+=qty;portions+=qty
+     }
+   }
+   const toggle=(name,entries,on)=>`<div class="te-choices">${entries.map(([k,value])=>
+     `<button type="button" data-${name}="${k}" aria-pressed="${on===k}">${value}</button>`).join('')}</div>`
+   const countLabel=n=>t('Første '+n,'First '+n,n+' سفارش اول')
+   const watch=t('Køen er endret','Queue changed','صف تغییر کرد')
+   const list=[...groups.values()].map(g=>`<section class="te-group">
+     ${mode==='both'?`<bdi>${esc(truckName(g.order.truck))}</bdi>`:''}
+     <div class="ticketlines">${lines({items:[{...g.dish,qty:g.qty}]})}</div>
+     ${g.order.note?`<bdi class="te-guest-note">${esc(g.order.note)}</bdi>`:''}
+     ${g.order.kitchenNote?`<div class="prep-note">${ic('edit',15)}<bdi>${esc(g.order.kitchenNote)}</bdi></div>`:''}
+     <div class="te-orders">${[...g.parts].map(([n,qty])=>`<button type="button" data-part="${n}" aria-label="${editTicketLabel()} ${pickupCode(rows[n])}">
+       <bdi dir="ltr">${pickupCode(rows[n])} · ${qty}×</bdi>${ic('edit',14)}</button>`).join('')}</div>
+     </section>`).join('')
+   const title=heading('',prepListLabel(),truckName(mode))
+   const box=dialog(`${title}
+     ${toggle('group-stage',[[0,statusName(0)],[1,statusName(1)]],stage)}
+     ${toggle('group-size',[[5,countLabel(5)],[10,countLabel(10)]],limit)}
+     <div class="te-summary" role="status">
+       <span><bdi dir="ltr">${rows.length} / <span data-lane-total>${laneCount(stage)}</span></bdi> ${t('ordrer','orders','سفارش')}</span>
+       <b>${portions} ${t(portions===1?'rett igjen':'retter igjen','to pack','غذا باقی‌مانده')}</b>
+       ${packed?`<span>${packed} ${t('klargjort','packed','بسته‌بندی شده')}</span>`:''}
+     </div>
+     <div class="te-batches">${list||(packed?`<p>${t('Alle rettene er klargjort','All items packed','همهٔ غذاها بسته‌بندی شده‌اند')}</p>`:emptyLane(stage))}</div>`,'te-prep')
+   const summary=box.querySelector('.te-summary'),html=summary.innerHTML
+   const current=()=>queueFor(stage).slice(0,limit)
+   const stamp=list=>JSON.stringify(list.map(o=>[o.num,o.revision]))
+   const before=stamp(rows),truck=mode
+   const offline=t('Frakoblet','Offline','آفلاین')
+   const refresh=t('Oppdater','Refresh','به‌روزرسانی')
+   box.checkList=()=>{
+     if(!live(box))return false
+     const lost=queueStatus==='offline'
+     const reason=lost?offline:mode!==truck||kitchenPages[stage]||before!==stamp(current())?watch:''
+     if((summary.dataset.reason||'')!==reason){
+       summary.dataset.reason=reason
+       summary.innerHTML=reason?`<b>${reason}</b>${lost?'':action('reload',refresh,'down')}`:html
+       for(const b of box.querySelectorAll('[data-part]'))b.disabled=!!reason
+     }
+     const counter=summary.querySelector('[data-lane-total]')
+     if(counter&&counter.textContent!==String(laneCount(stage)))counter.textContent=laneCount(stage)
+     return !reason
+   }
+   box.onclick=e=>{
+     const b=e.target.closest('button')
+     if(!b||!live(box))return
+     if(b.dataset.groupStage)return prepList(+b.dataset.groupStage,limit)
+     if(b.dataset.groupSize)return prepList(stage,+b.dataset.groupSize)
+     if(b.dataset.te==='reload')return prepList(stage,limit)
+     if(b.dataset.part&&box.checkList())ticket(rows[+b.dataset.part])
+   }
+   box.checkList()
+ }
+ if(key==='prepList')return prepList()
  if(!admin)return
  if(key==='removedTickets')return removed()
  if(key==='clearStation'&&service.siteTest){
