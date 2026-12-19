@@ -203,8 +203,15 @@ async function exercise(name){
  async function find(kitchen,ticket,step,n){
    const [width,height]=[[320,568],[393,740],[1180,820],[768,1024],[740,360]][(n+step-1)%5]
    await kitchen.setViewportSize({width,height})
-   if(!await kitchen.locator('.find-ticket').isVisible())await kitchen.click('[data-do=moreKitchen]')
-   await kitchen.click('[data-do=findTicket]:visible')
+   // WebKit may still report the previous layout just after rotating.
+   // A visible header behind a modal is not an available touch target.
+   await kitchen.waitForFunction(w=>innerWidth===w,width)
+   const direct=kitchen.locator('.kbar .find-ticket')
+   if(await direct.isVisible())await direct.click()
+   else{
+     await kitchen.click('[data-do=moreKitchen]')
+     await kitchen.click('#sheet[open] [data-do=findTicket]')
+   }
    await kitchen.fill('#find-code',String(ticket.pickup))
    await kitchen.press('#find-code','Enter')
    await kitchen.waitForSelector('[data-ticket="'+ticket.num+'-'+step+'"].located')

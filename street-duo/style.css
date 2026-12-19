@@ -439,7 +439,6 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 .kitchen .kbar{background:#182124;display:flex;flex-wrap:nowrap;gap:14px;padding:12px clamp(14px,2vw,30px);border-color:#ffffff16}
 .kitchen .kbar>.flex{flex:1;gap:18px;min-width:0;justify-content:flex-start;flex-wrap:nowrap}
 .kitchen .ktools{align-items:center;flex:none;margin:0;padding:0;overflow:visible;gap:10px}
-.kitchen .find-in-menu{display:none}
 .kitchen .lanes .ticket.located{outline:3px solid #ffdb27;outline-offset:1px;scroll-margin-block:8px}
 .kitchen .ticket-search p{margin:4px 0 20px}
 .ticket-search .find-line{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-block:5px}
@@ -452,7 +451,6 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 [dir=rtl] .ticket-search .find-results svg{transform:scaleX(-1)}
 @media(max-width:374px){
  .kitchen .kbar .find-ticket{display:none}
- .kitchen .kentries .find-in-menu{display:flex}
 }
 .kitchen .kselect,.kitchen .kbutton{background:#ffffff0e;border:1px solid #ffffff18;min-height:48px;border-radius:14px;flex-shrink:0}
 .kitchen .kselect{min-width:0;flex-shrink:1;max-width:44vw;padding-inline:14px}
