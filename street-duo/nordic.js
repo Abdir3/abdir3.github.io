@@ -117,7 +117,7 @@ const nordic=(()=>{
     .then(async r=>{
       if(!r.ok)throw Error('atlas')
       const data=await r.json()
-      const towns=[],regions={},areas=[]
+      const towns=[],regions={},areas=[],councils=[]
       for(const k of both){
         if(!data.countries?.[k]?.length||!data.cities?.[k]?.length)throw Error('atlas')
         for(const poly of data.countries[k]){
@@ -129,10 +129,14 @@ const nordic=(()=>{
           const region=data.regions[k][idx]
           if(region&&name&&Number.isFinite(lat)&&Number.isFinite(lng))areas.push({k,name,region,lat,lng})
         }
+        for(const [name,idx,lat,lng] of data.municipalities?.[k]||[]){
+          const region=data.regions[k][idx]
+          if(region&&name&&Number.isFinite(lat)&&Number.isFinite(lng))councils.push({k,name,region,lat,lng})
+        }
         data.cities[k].forEach(([name,lat,lng,region],i)=>towns.push({k,name,lat,lng,region,rank:i,kind:''}))
       }
       towns.sort((a,b)=>a.rank-b.rank)
-      earth={countries:data.countries,regions,towns,areas}
+      earth={countries:data.countries,regions,towns,areas,councils}
       return earth
     }).catch(e=>{loading=null;throw e})
    return loading
@@ -207,7 +211,20 @@ const nordic=(()=>{
      // Only match a complete town name. A trailing town in "Venue, Town"
      // can locate an area but gives no support for a precise venue marker.
      const name=d.location.split(',').at(-1).trim().replace(/ (?:centrum|sentrum)$/iu,'')
-     const place=earth.areaIndex?.get(key(d.country,region,name))
+     let place=earth.areaIndex?.get(key(d.country,region,name))
+     // Some localities repeat inside a county. Only a municipal permit
+     // explicitly naming a single council can use its broad area instead.
+     if(!place&&d.opportunityType==='permit'){
+       const title=d.title.toLowerCase().normalize('NFC')
+       const label=title.match(d.country==='NO'?/^(.+) kommune(?:\s|$)/u:/^(.+) kommun(?:\s|$)/u)?.[1]
+       if(label){
+         const matches=earth.councils.filter(p=>{
+           const town=p.name.toLowerCase().normalize('NFC')
+           return p.k===d.country&&(town===label||p.k==='SE'&&town+'s'===label)&&researchRegion(p.k,p.region)===region
+         })
+         if(matches.length===1)place=matches[0]
+       }
+     }
      return place?[{...r,approximate:true,data:{...d,lat:place.lat,lng:place.lng}}]:[]
    })
  }

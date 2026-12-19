@@ -167,9 +167,11 @@ def add_area_index(data):
     from collections import defaultdict
     from unicodedata import normalize
     data['areas'] = {}
+    data['municipalities'] = {}
     for cc in ('NO', 'SE'):
         dataset = json.loads((ASSETS / ('places-'+cc.lower()+'.json')).read_text(encoding='utf8'))
         grouped = defaultdict(list)
+        councils = []
         for rank, row in enumerate(dataset['places']):
             name, code, lat, lon, *rest = row
             kind = rest[0] if rest else ''
@@ -178,6 +180,8 @@ def add_area_index(data):
                 continue
             key = (data['regions'][cc].index(region), normalize('NFC', name).lower())
             grouped[key].append((kind, code, name, lat, lon, rank))
+            if kind == 'm':
+                councils.append([name, key[0], round(lat, 3), round(lon, 3)])
         points = []
         for (idx, _), rows in grouped.items():
             towns = [r for r in rows if not r[0]]
@@ -188,6 +192,7 @@ def add_area_index(data):
                 continue
             points.append([name, idx, round(lat, 3), round(lon, 3)])
         data['areas'][cc] = points
+        data['municipalities'][cc] = councils
 
 
 def write_map(data):

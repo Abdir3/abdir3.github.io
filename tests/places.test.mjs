@@ -49,6 +49,12 @@ test('Area markers match a single locality or municipality even outside the map 
    if(!all.has(k))all.set(k,[])
    all.get(k).push(entry)
   }
+  const councils=directory.places.filter(row=>row[4]==='m').map(([name,code,lat,lng])=>
+   [name,map.regions[cc].indexOf(directory.regions[code.slice(0,2)]),lat,lng])
+  assert.equal(map.municipalities[cc].length,councils.length)
+  for(const [name,index,lat,lng] of map.municipalities[cc]){
+   assert.ok(councils.some(([n,i,a,b])=>n===name&&i===index&&Math.abs(a-lat)<.00051&&Math.abs(b-lng)<.00051))
+  }
   for(const [name,index,lat,lng] of map.areas[cc]){
    const k=key(name,map.regions[cc][index])
    assert.ok(!used.has(k),k)
