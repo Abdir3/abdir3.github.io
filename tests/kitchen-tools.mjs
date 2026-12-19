@@ -46,7 +46,7 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
      if(url.href!==site.api)return route.abort()
      if(req.method()==='OPTIONS')return route.fulfill({headers,status:204})
      const {action,p}=req.postDataJSON()
-     if(!['catalog','config','desk','shift','queue','ticketChange','removedTickets','clearStation','dismissCash','move','track','membership'].includes(action)){
+     if(!['catalog','config','desk','shift','queue','ticketChange','removedTickets','clearStation','restoreStation','dismissCash','move','track','membership'].includes(action)){
        errors.push('unexpected action '+action)
        return route.abort()
      }
@@ -215,6 +215,16 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
    await p.waitForSelector('.ticket',{state:'hidden'})
    assert.equal((await rpc('queue')).length,0)
    assert.equal((await rpc('removedTickets')).rows.length,24)
+   await p.setViewportSize({width:360,height:720})
+   await tap('moreKitchen')
+   await tap('removedTickets')
+   await p.waitForSelector('.te-undo-group')
+   assert.match(await p.innerText('.te-undo-group'),/655/)
+   await shot('undo-clear')
+   await press('group0')
+   await press('confirm')
+   await p.waitForSelector('.ticket')
+   assert.equal((await rpc('queue')).length,655)
    assert.deepEqual(errors,[])
    assert.equal(traffic.filter(([action,code])=>action==='ticketChange'&&code===409).length,1)
    assert.equal(traffic.filter(([action,code])=>code>=400).length,1)

@@ -54,3 +54,5 @@
  .te-panel .te-btn{font-size:15px;flex-basis:118px}
  .te-panel .te-options .te-btn{flex-basis:100%}
 }
+
+.te-panel .te-btn.te-undo-group{background:#cff6e7;color:#123e36;margin-block:4px 12px}

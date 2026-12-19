@@ -42,7 +42,7 @@ function cocoTicketEditor(key,value,buttonEl){
    try{
      await rpc(method,body)
      if(active!=='kitchen'||!role)return
-     if(method==='clearStation'||body.num&&body.num===lastMove?.num){
+     if(method==='clearStation'||method==='restoreStation'||body.num&&body.num===lastMove?.num){
        clearTimeout(undoTimer);lastMove=null;renderUndo()
      }
      if(live(box))close()
@@ -135,13 +135,24 @@ function cocoTicketEditor(key,value,buttonEl){
    if(!data)return
    const {rows,more}=data
    const code=o=>pickupCode({...o,siteTest:service.siteTest,demo:o.num<0})
+   const groups=service.siteTest?rows.filter((o,i)=>o.batch&&o.batch_count>1&&rows.findIndex(v=>v.batch===o.batch)===i):[]
+   const entire=t('Angre tømming','Undo clear','برگرداندن صف')
+   const undoGroups=groups.map((o,n)=>action('group'+n,entire+' · '+esc(truckName(o.truck))+' ('+o.batch_count+')','undo','te-undo-group')).join('')
    const content=rows.map((o,n)=>`<button type="button" class="te-archived" data-row="${n}">
      <bdi dir="ltr">${code(o)}</bdi><span><bdi>${esc(truckName(o.truck))}</bdi><small>${reasonsName(o.reason)}</small></span>
      <span>${restore}<small>${t('innen','by','تا')} ${new Date(o.until).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'})}</small></span></button>`).join('')
-   const box=dialog(heading('',recently,truckName(mode))+`<p>${rows.length?archivedInfo:t('Ingen fjernede ordrer de siste 15 minuttene.','No removed orders in the last 15 minutes.','در ۱۵ دقیقهٔ گذشته سفارشی حذف نشده است.')}</p>${content}
+   const box=dialog(heading('',recently,truckName(mode))+`<p>${rows.length?archivedInfo:t('Ingen fjernede ordrer de siste 15 minuttene.','No removed orders in the last 15 minutes.','در ۱۵ دقیقهٔ گذشته سفارشی حذف نشده است.')}</p>${undoGroups}${content}
      <div class="te-pair">${action('before',page?back:queueLabel(),'prev')}${more?action('after',t('Neste','Next','بعدی'),'next'):''}</div>`)
    box.querySelector('[data-te=before]').onclick=()=>page?removed(page-1):kitchenTools()
    if(more)box.querySelector('[data-te=after]').onclick=()=>removed(page+1)
+   for(const [i,o] of groups.entries()){
+     box.querySelector('[data-te="group'+i+'"]').onclick=()=>confirm(heading('',truckName(o.truck),recently),
+       t('Gjenopprette '+o.batch_count+' testordrer?','Restore '+o.batch_count+' test orders?','بازگردانی '+o.batch_count+' سفارش آزمایشی؟'),
+       [t('Køtidene beholdes. Sjekk tidligere klare ordrer under Tilberedes.','Queue times are preserved. Recheck previously ready orders under Preparing.','زمان صف حفظ می‌شود. سفارش‌های قبلاً آماده را در بخش «در حال آماده‌سازی» بررسی کنید.'),
+        t('Nye ordrer beholdes. Ingen SMS sendes.','New orders stay in place. No texts will be sent.','سفارش‌های جدید در صف می‌مانند. پیامکی ارسال نمی‌شود.')],
+       restore,panel=>submit(panel,'restoreStation',{truck:o.truck,batch:o.batch,count:o.batch_count,confirm:true},
+         truckName(o.truck)+' · '+t('Kø gjenopprettet','Queue restored','صف بازگردانده شد')),()=>removed(page),'',false)
+   }
    for(const button of box.querySelectorAll('[data-row]')){
      const o=rows[+button.dataset.row]
      button.onclick=()=>confirm(heading(code(o),truckName(o.truck)),restore+' · '+statusName(o.target)+'?',

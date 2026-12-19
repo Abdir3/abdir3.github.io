@@ -143,8 +143,23 @@ test('Clearing one rehearsal station is reviewed, aborts on change and keeps cus
   const archived=await rpc('removedTickets',{station:truck})
   assert.ok(archived.more&&archived.rows.length===24)
   const row=archived.rows[0]
+  assert.equal(row.batch_count,655)
+  const group={truck,batch:row.batch,count:655,confirm:true}
+  assert.equal((await api('restoreStation',group,null)).status,403)
+  assert.equal((await api('restoreStation',{...group,truck:'crepe'})).status,409)
+  assert.equal((await api('restoreStation',{...group,confirm:false})).status,400)
   await rpc('ticketChange',{truck,num:row.num,revision:row.revision,from:3,operation:'restore'})
   assert.equal((await rpc('queue',read)).tickets.length,4)
+  assert.equal((await api('restoreStation',group)).status,409)
+  await seed('taco',2,656)
+  const reduced={...group,count:654}
+  assert.deepEqual(await rpc('restoreStation',reduced),{count:654})
+  assert.equal((await api('restoreStation',reduced)).status,409)
+  assert.equal((await rpc('removedTickets',{station:truck})).rows.length,0)
+  const queue=await rpc('queue')
+  assert.equal(queue.length,660)
+  assert.equal(queue.filter(o=>o.truck===truck&&o.pickup<=655&&o.status===2).length,0)
+  assert.equal(queue.filter(o=>o.truck===truck&&o.pickup<=655&&o.kitchenNote==='test').length,1)
   assert.equal((await f.db.query('select * from coco.orders')).length,0)
   assert.equal((await f.db.query("select * from coco.audit where action like 'ticket%'")).length,0)
 })

@@ -1,4 +1,4 @@
-import {requireOK as ok} from './catalog.mjs'
+import {requireOK as ok, uuid} from './catalog.mjs'
 import {digest} from './test-settings.mjs'
 
 // The original order, selections, allergens, prices, payment and pickup number
@@ -63,6 +63,7 @@ export function ticketTools(db,siteTest){
         delete kitchen.removed
         delete kitchen.was
         delete kitchen.reason
+        delete kitchen.batch
       }
       // Saving prep notes must not extend the 10s ordinary Undo window.
       await q(`update ${table} set snapshot=jsonb_set(snapshot,'{kitchen}',$2::text::jsonb),
@@ -86,6 +87,8 @@ export function ticketTools(db,siteTest){
       where ${archived} and ${visibleDemo}`
     const rows=await db.query(`select num,pickup,truck,prep->>'reason' as reason,
       (prep->>'revision')::int as revision,least((prep->>'was')::int,1) as target,
+      prep->>'batch' as batch,
+      case when prep->>'batch' is not null then count(*) over(partition by truck,prep->>'batch')::int end as batch_count,
       updated+interval '15 minutes' as until from (${p.demo===true?rehearsal:siteTest?actual+' union all '+rehearsal:actual}) recent
       where ($1::text is null or truck=$1) order by updated desc,num desc limit 25 offset $2`,[scope,page*24])
     return {rows:rows.slice(0,24),more:rows.length>24}
@@ -109,14 +112,38 @@ export function ticketTools(db,siteTest){
       const ids=JSON.stringify(list.map(o=>o.num))
       await q(`update coco.orders set stage=3,ready=null,updated=now(),
         snapshot=jsonb_set(snapshot,'{kitchen}',coalesce(snapshot->'kitchen','{}'::jsonb)||
-          jsonb_build_object('removed',true,'reason','cleanup','was',stage,
+          jsonb_build_object('removed',true,'reason','cleanup','was',stage,'batch',$3::text,
           'revision',coalesce((snapshot->'kitchen'->>'revision')::int,0)+1))
-        where truck=$1 and num in (select jsonb_array_elements_text($2::text::jsonb)::int)`,[p.truck,ids])
+        where truck=$1 and num in (select jsonb_array_elements_text($2::text::jsonb)::int)`,[p.truck,ids,crypto.randomUUID()])
       await q(`delete from coco.outbox where kind='ready' and state='queued' and attempts=0
         and num in (select jsonb_array_elements_text($1::text::jsonb)::int)`,[ids])
       await log(q,actor,'cleanup',p.truck+' '+list.length+' '+fingerprint)
       return {count:list.length}
     })
   }
-  return {change,removed,clear}
+  // Restoring a cleared group is conditional on that exact remaining count.
+  // Clearing a different shift always creates a different server-side batch.
+  async function restoreStation(p,{role,actor}){
+    ok(siteTest&&supervisor(role)&&!p.demo,'denied',403)
+    ok(uuid(p.batch)&&p.confirm===true&&Number.isSafeInteger(p.count)&&p.count>0&&
+      typeof p.truck==='string'&&p.truck&&p.truck!=='both'&&p.truck.length<=100)
+    return db.tx(async q=>{
+      const rows=await q(`select num from coco.orders where truck=$1 and ${live} and ${archived}
+        and snapshot @> '{"siteTest":true}'::jsonb and snapshot->'kitchen'->>'batch'=$2
+        and snapshot->'kitchen'->>'reason'='cleanup' order by num for update`,[p.truck,p.batch])
+      ok(rows.length===p.count,'stale',409)
+      // Do not recreate a Ready event, change the pickup number, submit a
+      // payment or trigger a text. A cook must re-check anything previously ready.
+      await q(`update coco.orders set updated=now(),ready=null,
+        stage=least((snapshot->'kitchen'->>'was')::int,1),
+        snapshot=jsonb_set(snapshot,'{kitchen}',
+          ((snapshot->'kitchen')-'removed'-'reason'-'was'-'batch')||
+          jsonb_build_object('revision',(snapshot->'kitchen'->>'revision')::int+1))
+        where truck=$1 and num in (select jsonb_array_elements_text($2::text::jsonb)::int)`,
+        [p.truck,JSON.stringify(rows.map(o=>o.num))])
+      await log(q,actor,'restore group',p.truck+' '+p.count+' '+p.batch)
+      return {count:p.count}
+    })
+  }
+  return {change,removed,clear,restoreStation}
 }

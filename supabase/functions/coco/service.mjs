@@ -323,12 +323,13 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(action==='membership')return {role,truck}
     if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
     if(role==='kitchen')ok(['queue','move','counter','confirmCash','dismissCash','ticketChange','availability'].includes(action),'denied',403)
-    if(['ticketChange','removedTickets','clearStation','dismissCash'].includes(action)){
+    if(['ticketChange','removedTickets','clearStation','restoreStation','dismissCash'].includes(action)){
       ok(!testProfile||siteTest,'denied',403)
       if(action==='dismissCash')return cash.dismiss(p,actor,truck)
       const staff={role,actor,truck}
       if(action==='removedTickets')return tools.removed(p,staff)
       if(action==='clearStation')return tools.clear(p,staff)
+      if(action==='restoreStation')return tools.restoreStation(p,staff)
       return tools.change(p,staff)
     }
     if(action==='marketReport')return openReport(db,p.id)

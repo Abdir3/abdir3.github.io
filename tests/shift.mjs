@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {office} from './office-fixture.mjs'
 for(const engine of ['webkit','chromium'])await office(engine,48768,async({p,tap,op,snap,url,local,b,model})=>{
@@ -45,7 +46,9 @@ for(const engine of ['webkit','chromium'])await office(engine,48768,async({p,tap
  await snap('sales')
  await p.evaluate(()=>scrollTo(0,0));await tap('truckEdit:taco')
  await p.fill('#truckform [name=location]','Torget 1')
- await p.setInputFiles('#truck-file','street-duo/assets/taco.webp')
+ // WebKit may deny access to files in a hidden build directory. Exercise
+ // the same photo bytes without a dependency on the runner's path.
+ await p.setInputFiles('#truck-file',{name:'taco.webp',mimeType:'image/webp',buffer:await readFile('street-duo/assets/taco.webp')})
  await p.waitForSelector('#paint-preview img',{timeout:3000}).catch(async e=>{
    console.log('Photo status',await p.textContent('#truck-photo-status'),await p.evaluate(()=>[document.querySelector('#truck-file').files.length,typeof preparePhoto]))
    throw e
