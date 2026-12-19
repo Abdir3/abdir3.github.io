@@ -1554,7 +1554,18 @@ async function poll(){
    lastReceiptCheck=Date.now()
    const token=receipt.token
    const o=await rpc('track',{token,demo:!!receipt.demo}).catch(e=>{if(!['invalid','missing'].includes(e.message))throw e})
-   if(active==='shop'&&token===receipt?.token&&(!o||o.status>=3||o.state==='rejected')){
+   if(active==='shop'&&token===receipt?.token){
+     // Removal can be reversed. A guest may be browsing the menu when
+     // the kitchen pauses and then restores their ticket.
+     if(o?.removed&&!receipt.point?.removedAt){
+       receipt.point=pickupSnapshot(o)
+       if(get('receipt',null)?.token===token)saveTicket(receipt)
+     }else if(o&&o.status<3&&receipt.point?.removedAt){
+       delete receipt.point.removedAt
+       if(get('receipt',null)?.token===token)saveTicket(receipt)
+     }
+   }
+   if(active==='shop'&&token===receipt?.token&&(!o||o.status===3||o.removed&&!reviewRemoval()||o.state==='rejected')){
      forgetTicket(token)
      receipt=get('receipt',null)
      const link=$('.progresslink[href="#order"]')

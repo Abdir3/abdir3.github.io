@@ -425,8 +425,9 @@ dialog#sheet.pickup-pass[open]{display:flex;align-items:center;flex-direction:co
 .ticket-details .addmore{min-height:44px}
 .orderview .ticket-links{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .orderview .ticket-links :is(.addmore,.paybtn){display:flex;justify-content:center;margin:0;flex:1;min-height:46px;font-size:15px;line-height:1.15;padding:9px 6px}
-.ticket-links .new-order{color:#22201a;border:1px solid #e2ddd2;border-radius:24px}
-.ticket-links .new-order svg{flex:none}
+.ticket-links :is(.new-order,.check-removed){color:#22201a;border:1px solid #e2ddd2;border-radius:24px}
+.ticket-links :is(.new-order,.check-removed) svg{flex:none}
+.ticket-links .check-removed{gap:6px}
 .orderpaper .ordersteps:empty{display:none}
 .orderpaper .pickup-note{margin:8px 0 0;line-height:1.26}
 @media(max-width:760px),(max-height:760px) and (pointer:coarse){

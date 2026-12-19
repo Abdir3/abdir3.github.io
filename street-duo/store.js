@@ -1017,7 +1017,8 @@ const recentTickets=saved=>{
      !(Date.parse(r.point.paid)>cutoff)||seen.has(r.token))return false
    seen.add(r.token)
    return true
- }).map(({token,num,demo,siteTest,point,payment,reference})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true,...(payment==='vipps'?{payment,reference}:payment==='cash'?{payment}:{})}:{}),point:{truck:point.truck,location:point.location,paid:point.paid}}))
+ }).map(({token,num,demo,siteTest,point,payment,reference})=>({token,num,demo:!!demo,...(siteTest?{siteTest:true,...(payment==='vipps'?{payment,reference}:payment==='cash'?{payment}:{})}:{}),point:{truck:point.truck,location:point.location,paid:point.paid,
+   ...(Number.isFinite(point.removedAt)?{removedAt:point.removedAt}:{})}}))
 }
 function saveTicket(ticket){
  const next={...ticket}
@@ -1856,10 +1857,18 @@ function showLine(o,expanded){
 // Only confirmed tickets have a pickup snapshot. It cannot be used to issue
 // food, authorize another payment or infer a live preparation stage.
 let recentCollection=0
+// Staff can restore a removed ticket. Keep the pickup reference during
+// this period, even when the guest leaves for Home. Only the server
+// decides whether restoration is still possible.
+const removalElapsed=()=>Date.now()-(receipt?.point?.removedAt||0)
+const reviewRemoval=()=>removalElapsed()<15*60000
+const pickupSnapshot=(o,firstRemoval)=>({truck:o.truckName,location:o.location||'',paid:o.created,
+ ...(o.removed?{removedAt:Number.isFinite(firstRemoval)?firstRemoval:Date.now()}:{})})
 function receiptInterval(){
  const state=Number($('.orderpaper')?.dataset.key?.split('.')[1])
  // The kitchen can undo a handover for 10 seconds. Keep listening during
  // that window, even if the current screen already says "collected".
+ if(state===4&&reviewRemoval())return removalElapsed()<90000?3000:8000
  if(state>=3&&Date.now()-recentCollection>15000)return 30000
  const volume=Number($('.customer-line')?.dataset.volume)
  return state!==2&&volume>300?5000:1500
@@ -1968,16 +1977,17 @@ async function readTicket(){
    if(optOut)optOut.disabled=false
    return
  }
+ const firstRemoval=receipt?.point?.removedAt
  const walletReceipt=o.siteTest&&o.channel==='vipps'?[pending,receipt,...recentTickets(get('receipt',null))].find(r=>r?.token===token&&r.payment==='vipps'):null
  receipt={token,num:o.pickup??o.num,demo:!!o.demo,...(o.siteTest?{siteTest:true}:{}),
    ...(o.siteTest&&o.channel==='vipps'?{payment:'vipps',reference:walletReceipt?.reference}:o.siteTest&&o.channel==='cash'?{payment:'cash'}:{})}
- if(o.status<3)receipt.point={truck:o.truckName,location:o.location,paid:o.created}
+ if(o.status<3||o.removed)receipt.point=pickupSnapshot(o,firstRemoval)
  // A receipt already being watched in a different tab must not overwrite
  // a newer purchase every time the older ticket changes status.
  const saved=get('receipt',null)
  if(pending?.token===token)saveConfirmed(pending,receipt)
  else if(!saved||saved.token===token||linked)saveTicket(receipt)
- else if(o.status>=3)forgetTicket(token)
+ else if(o.status===3&&!o.removed)forgetTicket(token)
  const ready=o.status===2
  const wasReady=!!$('.orderpaper.done')
  const justReady=ready&&!wasReady&&!!$('.orderpaper .customer-line')
@@ -2005,7 +2015,9 @@ async function readTicket(){
  ${o.refunded?`<p>${t('Refundert','Refunded','بازپرداخت')} ${money(o.refunded)}</p>`:''}
  ${o.smsOptIn&&o.status<2?button('noSMS',t('Avmeld SMS','Cancel SMS','لغو پیامک'),'addmore'):''}
  </details>
- <div class="ticket-links">${site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
+ <div class="ticket-links">${o.removed?
+   button('refreshTicket',ic('clock',17)+t('Sjekk status','Check status','بررسی وضعیت'),'addmore check-removed')
+   :site.sandbox?'':'<a class="addmore new-order" href="#market">'+ic('plus',18)+t('Ny bestilling','New order','سفارش جدید')+'</a>'}
  ${button('finish',t('Til forsiden','Back to home','صفحه اصلی'),'paybtn wide')}</div></div></section>`
  const handover=$('#show-pickup')
  if(handover)handover.onclick=()=>presentPickup(o)
@@ -2132,11 +2144,14 @@ const storeActions={
  },
  watch:watchTicket,
  refreshTicket:async(v,x,b)=>{b.disabled=true;try{await track()}finally{b.disabled=false}},
- finish:()=>{if($('.orderpaper')?.dataset.key.split('.')[1]>=3){
-   forgetTicket(receipt?.token)
-   receipt=get('receipt',null)
- }else receipt=get('receipt',receipt)
- go('home')},
+ finish:()=>{
+   const stage=$('.orderpaper')?.dataset.status
+   if(stage==='3'||stage==='4'&&!reviewRemoval()){
+     forgetTicket(receipt?.token)
+     receipt=get('receipt',null)
+   }else receipt=get('receipt',receipt)
+   go('home')
+ },
  noSMS:async(v,x,b)=>{
    const token=receipt.token
    b.disabled=true
