@@ -33,3 +33,35 @@ for(const [cc,size,municipalities,urban,small,required] of [
  if(cc==='SE')assert.ok(d.places.find(x=>x[0]==='Göteborg')[5].includes('Gothenburg'))
  assert.ok((await asset(d.notice)).toString().includes('creativecommons.org/licenses/by/4.0'))
 })
+
+test('Area markers match a single locality or municipality even outside the map label set',async()=>{
+ const bytes=await asset('nord-data.json')
+ assert.ok(gzipSync(bytes).length<100000,'keep the map independent of the two full search indexes')
+ const map=JSON.parse(bytes)
+ for(const cc of ['NO','SE']){
+  const directory=JSON.parse(await asset('places-'+cc.toLowerCase()+'.json'))
+  const key=(name,region)=>name.normalize('NFC').toLowerCase()+'|'+region
+  const all=new Map(),used=new Set()
+  for(const entry of directory.places){
+   const [name,code,,,kind]=entry
+   if(kind&&kind!=='m')continue
+   const k=key(name,directory.regions[code.slice(0,2)])
+   if(!all.has(k))all.set(k,[])
+   all.get(k).push(entry)
+  }
+  for(const [name,index,lat,lng] of map.areas[cc]){
+   const k=key(name,map.regions[cc][index])
+   assert.ok(!used.has(k),k)
+   used.add(k)
+   const rows=all.get(k)
+   assert.equal(new Set(rows.map(r=>r[1])).size,1,k)
+   const towns=rows.filter(r=>!r[4])
+   assert.ok(towns.length<=1,k)
+   const place=towns[0]||rows[0]
+   assert.ok(Math.abs(place[2]-lat)<.00051&&Math.abs(place[3]-lng)<.00051,k)
+  }
+  for(const name of cc==='NO'?['Bærum','Trondheim','Mosjøen']:['Gotland','Kivik','Jokkmokk','Östersund']){
+   assert.ok(map.areas[cc].some(row=>row[0]===name),name)
+  }
+ }
+})

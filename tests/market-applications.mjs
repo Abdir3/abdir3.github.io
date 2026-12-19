@@ -9,7 +9,7 @@ const reportKey=Buffer.from(publicKey.export({format:'jwk'}).x,'base64url').toSt
 const day=new Date().toISOString().slice(0,10)
 const intro='Vi är intresserade av en plats för vår foodtruck i Varberg. Vilka platser är lediga under högsäsongen?'
 const source='https://festival.example.invalid/food'
-const info={country:'SE',location:'Varberg',region:'Halland',checked:day,title:'Matvagn på torget',
+const info={country:'SE',location:'Torget, Varberg',region:'Halland',checked:day,title:'Matvagn på torget',
   date:'2030-07-12',end:'2030-07-13',deadline:'2030-01-15',deadlineTime:'16:00',opportunityType:'permit',source,lat:null,lng:null,mapSource:null,
   applicationState:'open',apply:source,applyMethod:'form',vendorFit:'food_truck',vendorEvidence:'Foodtrucks är välkomna.',
   draftIntro:intro,fee:'1 200 SEK',terms:'Svar inom sju dagar.',requirements:'Ange strömbehov.'}

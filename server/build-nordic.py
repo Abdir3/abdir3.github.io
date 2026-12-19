@@ -45,18 +45,8 @@ def download():
             etopo(north, west)
 
 
-import numpy as np
-import rasterio as rio
-from rasterio.features import rasterize
-from scipy.ndimage import gaussian_filter, distance_transform_edt, map_coordinates
-from shapely import geometry, get_parts, set_precision
-from shapely import transform
-
-
 def shape_transform(fn, g):
     return transform(g, fn, interleaved=False)
-import shapefile
-from io import BytesIO
 
 
 def vector(name):
@@ -169,6 +159,43 @@ def relief(cols, rows, tile, countries, lakes, arctic=False):
     save('nord-'+('arctic' if arctic else 'terrain')+'.webp', rgb, quality=81)
 
 
+def add_area_index(data):
+    # Use the full directory to rule out ambiguous place names, even when the
+    # smaller map label set would have shown only one of them. Include the
+    # highest-ranked localities plus municipalities as a separate fallback.
+    # This is staff map context only. No stall address or routing coordinates.
+    from collections import defaultdict
+    from unicodedata import normalize
+    data['areas'] = {}
+    for cc in ('NO', 'SE'):
+        dataset = json.loads((ASSETS / ('places-'+cc.lower()+'.json')).read_text(encoding='utf8'))
+        grouped = defaultdict(list)
+        for rank, row in enumerate(dataset['places']):
+            name, code, lat, lon, *rest = row
+            kind = rest[0] if rest else ''
+            region = dataset['regions'].get(code[:2])
+            if kind not in ('', 'm') or region not in data['regions'][cc]:
+                continue
+            key = (data['regions'][cc].index(region), normalize('NFC', name).lower())
+            grouped[key].append((kind, code, name, lat, lon, rank))
+        points = []
+        for (idx, _), rows in grouped.items():
+            towns = [r for r in rows if not r[0]]
+            if len(towns) > 1 or len({r[1] for r in rows}) > 1:
+                continue
+            kind, code, name, lat, lon, rank = (towns or rows)[0]
+            if rank >= dataset['urban'] + 400 and not any(r[0] == 'm' for r in rows):
+                continue
+            points.append([name, idx, round(lat, 3), round(lon, 3)])
+        data['areas'][cc] = points
+
+
+def write_map(data):
+    add_area_index(data)
+    content = json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('],[[', '],\n[[')
+    (ASSETS / 'nord-data.json').write_text(content + '\n', encoding='utf8')
+
+
 def geo():
     countries = list(vector('ne_10m_admin_0_countries'))
     region = geometry.box(-12,48,46,83)
@@ -206,14 +233,26 @@ def geo():
         places.sort(key=lambda p: first[cc].index(p[0]) if p[0] in first[cc] else 1000)
         locations[cc] = places
     data = {'countries':country_coords, 'cities':locations, 'regions':regions}
-    (ASSETS/'nord-data.json').write_text(json.dumps(data, ensure_ascii=False, separators=(',',':')).replace('],[[','],\n[[')+'\n', encoding='utf8')
+    write_map(data)
     return areas, lakes
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--names-only',action='store_true')
+    parser.add_argument('--areas-only', action='store_true',
+                        help='Refresh just the town index from the existing local files.')
     opts = parser.parse_args()
+    if opts.areas_only:
+        write_map(json.loads((ASSETS / 'nord-data.json').read_text(encoding='utf8')))
+        raise SystemExit
+    import numpy as np
+    import rasterio as rio
+    from rasterio.features import rasterize
+    from scipy.ndimage import gaussian_filter, distance_transform_edt, map_coordinates
+    from shapely import geometry, get_parts, set_precision, transform
+    import shapefile
+    from io import BytesIO
     if not opts.names_only:
         download()
     countries, lakes = geo()

@@ -117,7 +117,7 @@ const nordic=(()=>{
     .then(async r=>{
       if(!r.ok)throw Error('atlas')
       const data=await r.json()
-      const towns=[],regions={}
+      const towns=[],regions={},areas=[]
       for(const k of both){
         if(!data.countries?.[k]?.length||!data.cities?.[k]?.length)throw Error('atlas')
         for(const poly of data.countries[k]){
@@ -125,10 +125,14 @@ const nordic=(()=>{
           poly.bounds=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]
         }
         regions[k]=new Set(data.regions[k].map(r=>r.toLowerCase().replace(/ län$/,'')))
+        for(const [name,idx,lat,lng] of data.areas?.[k]||[]){
+          const region=data.regions[k][idx]
+          if(region&&name&&Number.isFinite(lat)&&Number.isFinite(lng))areas.push({k,name,region,lat,lng})
+        }
         data.cities[k].forEach(([name,lat,lng,region],i)=>towns.push({k,name,lat,lng,region,rank:i,kind:''}))
       }
       towns.sort((a,b)=>a.rank-b.rank)
-      earth={countries:data.countries,regions,towns}
+      earth={countries:data.countries,regions,towns,areas}
       return earth
     }).catch(e=>{loading=null;throw e})
    return loading
@@ -182,14 +186,17 @@ const nordic=(()=>{
  const areaOnly=()=>t('Kun område','Area only','فقط محدوده')
  function mapRows(list){
    const key=(country,region,name)=>[country,region,name?.normalize('NFC').toLowerCase().trim()].join('|')
-   const index=new Map()
-   if(earth&&list.some(r=>!point(r.data)&&r.data.research)){
-     for(const p of earth.towns){
+   if(!earth?.areas.length||!list.some(r=>!point(r.data)&&r.data.research))return list.filter(r=>point(r.data))
+   if(!earth.areaIndex){
+     const index=new Map()
+     for(const p of earth.areas){
        const region=researchRegion(p.k,p.region)
        if(!region)continue
        const code=key(p.k,region,p.name)
        index.set(code,index.has(code)?null:p)
      }
+     // A slow or older service may not have supplied the county list yet.
+     if(index.size)earth.areaIndex=index
    }
    return list.flatMap(r=>{
      const d=r.data
@@ -197,7 +204,10 @@ const nordic=(()=>{
      if(!d.research||!d.country||!d.region||!d.location||d.mapSource)return []
      const region=researchRegion(d.country,d.region)
      if(!region)return []
-     const place=index.get(key(d.country,region,d.location))
+     // Only match a complete town name. A trailing town in "Venue, Town"
+     // can locate an area but gives no support for a precise venue marker.
+     const name=d.location.split(',').at(-1).trim().replace(/ (?:centrum|sentrum)$/iu,'')
+     const place=earth.areaIndex?.get(key(d.country,region,name))
      return place?[{...r,approximate:true,data:{...d,lat:place.lat,lng:place.lng}}]:[]
    })
  }
