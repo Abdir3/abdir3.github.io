@@ -17,7 +17,9 @@ const body=JSON.stringify({id:randomUUID(),createdAt:new Date().toISOString(),su
  coverage:[{country:'NO',region:'Vestland',checked:day,outcome:'partial',source},
  {country:'SE',region:'Halland',checked:day,outcome:'found',source}],
  items:[info,{...info,country:'NO',location:'Hamar',lat:60.79,lng:11.09,mapSource:source,region:'Innlandet',
- title:'Kun for inviterte',source:'https://another.example.invalid',vendorFit:'invite_only',draftIntro:''}]})
+ title:'Kun for inviterte',source:'https://another.example.invalid',vendorFit:'invite_only',applicationState:'closed',draftIntro:''},
+ {...info,title:'Alternativt torg',date:'2030-08-12',end:'2030-08-13',location:'Uten kjent sted',region:'Halland',
+  source:'https://else.example.invalid',vendorFit:'food_vendor',draftIntro:''}]})
 for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap,snap,op,url,local,model})=>{
  const {width,height}=engine==='webkit'?{width:320,height:568}:{width:390,height:844}
  await p.setViewportSize({width,height})
@@ -77,9 +79,10 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  assert.equal(await p.locator('.county-check.found').count(),1)
  await check('coverage')
  await p.click('.county-check.found button')
- assert.equal(await p.locator('.market-line').count(),1)
+ assert.equal(await p.locator('.market-line').count(),2)
  await tap('place:'+target.id)
  assert.match(await p.innerText('.vendor-check'),/Matvogner tillatt/)
+ assert.match(await p.innerText('.shared-form'),/2 treff/)
  await check('source')
  await tap('prepare:'+target.id)
  await p.waitForSelector('#market-profile')
@@ -130,6 +133,10 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  assert.equal(await p.locator('#letter-editor').count(),0)
  assert.equal(await p.innerText('.letter-body'),'Ändrat utkast')
  assert.equal((await op('letters',{market:target.id}))[0].state,'draft','Never claim the COCO draft was delivered')
+ await tap('close')
+ await tap('place:'+data.leads.find(v=>v.data.title==='Alternativt torg').id)
+ await p.waitForSelector('.shared-form.in-progress')
+ assert.match(await p.innerText('.shared-form'),/allerede begynt/)
  await tap('close')
  await p.selectOption('[data-lang]','fa')
  await p.waitForSelector('html[dir=rtl] .linked-feed')

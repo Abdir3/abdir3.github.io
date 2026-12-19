@@ -689,6 +689,20 @@ function externalSubmission(id){
    if(marketRoom())say(t('Søknad registrert','Application recorded','درخواست ثبت شد')+' ✓')
  })
 }
+function sharedFormNote(row){
+ const data=row?.sharedForm
+ if(!Number.isSafeInteger(data?.count)||data.count<2)return ''
+ const count=shiftNumber(data.count)
+ const title=t(count+' treff deler én søknadslenke',count+' listings share this application link',count+' مورد با یک پیوند درخواست')
+ const hint=data.started
+  ?t('Dere har allerede begynt på en annen søknad via denne lenken. Sjekk den før dere sender en ny.',
+     'Another application using this link has already been started. Check it before submitting again.',
+     'درخواست دیگری با این پیوند شروع شده است. قبل از ثبت دوباره آن را بررسی کنید.')
+  :t('Sjekk om dere kan velge flere i samme skjema.',
+     'Check whether one form can cover several events.',
+     'بررسی کنید که آیا می‌شود چند رویداد را در یک فرم انتخاب کرد.')
+ return `<div class="shared-form${data.started?' in-progress':''}"><b>${title}</b>${hint}</div>`
+}
 function marketDetails(id){
  const row=findMarket(id);if(!row)return
  if(row.brief)return fullMarket(row,()=>marketDetails(id))
@@ -714,6 +728,7 @@ function marketDetails(id){
   ${showPin?`<div class="venue-routes">${button('reportPin:'+id,ic('mapFold',17)+reportWords().pin,'soft-action')}${directions}</div>`:directions}
   ${point(d)&&reportFor(row)?'<small class="access-note">'+t('Kartpunktet viser arrangementsområdet. Avklar innkjøring med arrangøren.','The pin marks the event area. Confirm vehicle access with the organizer.','نشان، محوطهٔ رویداد را مشخص می‌کند. مسیر ورود خودرو را با برگزارکننده هماهنگ کنید.')+'</small>':''}
   ${evidencePanel(row)}
+  ${sharedFormNote(row)}
   ${reportSource(row)}
   <div class="market-deadline ${verifiedDate(d)?'verified':'uncertain'}">${ic(verifiedDate(d)?'check':'clock',19)}
   <span>${w.deadline}<b>${callDate(d)}</b>
@@ -887,6 +902,7 @@ function prepareLetter(id){
  modal(`<h3>${t('Lag utkast','Prepare draft','تهیه پیش‌نویس')}</h3>
  <p><bdi>${esc(c.name)}</bdi> → <bdi>${esc(d.title)}</bdi></p>
  <p>${t('Se gjennom hele søknaden før du sender.','Review the full application before sending.','پیش از ارسال، کل درخواست را مرور کنید.')}</p>
+ ${sharedFormNote(r)}
  ${missingProfile(c)}
  ${button('profile:'+id,ic('user',17)+w.profile,'soft-action')}
  ${botIntro(r)?suggestion(r)+button('makeLetter:'+id+':bot',ic('edit',18)+t('Bruk Grok-utkast','Use Grok draft','استفاده از متن Grok'),'btn sun full'):''}
@@ -940,6 +956,7 @@ function presentLetter(row,confirmed=false){
  }
  modal(`${scene}
  ${c.enquiry?`<p class="source-note">${t('Forespørsel om matvognplass','Enquiry about food-truck space','استعلام دربارهٔ محل ماشین غذا')}</p>`:''}
+ ${sharedFormNote(currentMarket)}
  ${missingProfile(c.fields)}
  <form id="letter-editor">
   ${field(t('Emne','Subject','موضوع'),'subject','text',c.subject,true,'maxlength="240" dir="auto"')}

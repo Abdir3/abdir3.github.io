@@ -422,3 +422,7 @@
 
 .market-tools .external-mark{background:#c5f6e8;color:#104b3a;border-color:#90dfca}
 #external-submission .checkline{padding:14px 0;min-height:52px}
+
+.market-sheet .shared-form{color:#16433b;background:#daf5eb;border-radius:14px;padding:12px 14px;margin-block:12px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
+.market-sheet .shared-form b{display:block;font-size:15px;margin-block-end:4px}
+.market-sheet .shared-form.in-progress{color:#583600;background:#ffefbe}

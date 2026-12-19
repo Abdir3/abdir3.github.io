@@ -157,9 +157,12 @@ export function markets({db,env,store,request=fetch}){
    const today=osloDay()
    // Keep every upcoming venue searchable. Only the compact client asks
    // for a map index. Older clients and detail requests get complete rows.
-   // Exclude lengthy terms before transferring a large result to the worker.
+   // Compare the complete signed facts for saved drafts even in a large
+   // inbox. Only the server needs the form addresses for grouping.
+   const matchingSource=saved.length?`and not (data ? 'draftIntro' and data->>'source' in
+       (select r.data->>'source' from coco.records r where r.kind='market' and r.data->>'source' is not null))`:''
    const columns=index?`count(*) over()>64 as brief,
-     case when count(*) over()>64 then data - array['requirements','terms','apply','fee','evidence','mapSource','dateSource','feeSource','draftIntro','vendorEvidence']
+     case when count(*) over()>64 ${matchingSource} then data - array['requirements','terms','fee','evidence','mapSource','dateSource','feeSource','draftIntro','vendorEvidence']
       else data end as data`:'data'
    const rows=await db.query(`select id,locator,${columns} from coco.market_leads
      where coalesce(data->>'end','9999')>=$1 ${id?'and id=$2':''} order by checked desc,id`,id?[today,id]:[today])
@@ -180,7 +183,7 @@ export function markets({db,env,store,request=fetch}){
      }
      all.set(key,{id:row.id,kind:'market',suggested:true,data,...(row.brief?{brief:true}:{})})
    }
-   const result=[]
+   const result=[],forms=new Map()
    for(const [key,v] of all){
      if(v.data.end&&v.data.end<today)continue
      const savedRow=saved.find(x=>x.id===v.id||x.data.source&&([key,locator(v.data)].includes(locator(x.data))||sameEvent(x.data,v.data)))
@@ -191,6 +194,17 @@ export function markets({db,env,store,request=fetch}){
        const {title,location,region,country,date,end,deadline,deadlineTime,verified,applicationState,vendorFit,opportunityType,applyMethod,checked,lat,lng,status,research}=v.data
        result.push({...v,data:{title,location,region,country,date,end,deadline,deadlineTime,verified,applicationState,vendorFit,opportunityType,applyMethod,checked,lat,lng,status,research}})
      }else result.push(v)
+     const d=savedRow?.data||v.data
+     if(!d.archived&&d.applyMethod==='form'&&d.applicationState==='open'&&d.apply?.startsWith('https://')){
+       // Compare complete URLs. Two forms on the same host can be unrelated.
+       if(!forms.has(d.apply))forms.set(d.apply,new Set())
+       forms.get(d.apply).add(savedRow||result.at(-1))
+     }
+   }
+   for(const rows of forms.values())if(rows.size>1){
+     const started=r=>['apply','sent','confirmed'].includes(r.data.status)
+     const total=[...rows].filter(started).length
+     for(const r of rows)r.sharedForm={count:rows.size,started:total-Number(started(r))}
    }
    return result
  }

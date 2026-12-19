@@ -351,3 +351,42 @@ test('Local application cutoffs use the same Nordic time across summer, winter a
  assert.equal(matchesDraft({...data,deadlineTime:'17:00'},data),false)
  assert.equal(matchesDraft({...data,opportunityType:null},data),false)
 })
+
+test('Large market indexes preserve relevant Grok drafts and identify shared application links',async t=>{
+ const {key,post}=pair()
+ const f=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(f.close)
+ const intro='Vi är intresserade av en plats för vår foodtruck. Vilka dagar finns det plats?'
+ const shared='https://forms.example.invalid/summer'
+ const list=Array.from({length:70},(_,i)=>({...row,name:'Stadsfestival '+i,location:'Stad '+i,
+   source:'https://tour.example.invalid/event/'+i,apply:i<3?shared:shared+'/'+i,
+   applyMethod:'form',vendorFit:'food_truck',vendorEvidence:'Foodtrucks får delta.',
+   terms:'Föranmälan krävs',draftIntro:intro}))
+ const payload=report(list)
+ assert.equal((await (await f.respond(post(payload))).json()).accepted,70)
+ const read=()=>f.op('desk',{section:'markets',marketIndex:true})
+ const map=await read()
+ const first=map.leads.find(v=>v.data.title===list[0].name)
+ assert.equal(first.brief,true)
+ assert.equal(first.data.draftIntro,undefined)
+ assert.equal(first.data.apply,undefined)
+ const lead=await f.op('marketLead',{id:first.id})
+ await f.op('marketSave',{id:first.id,data:{...lead.data,status:'apply'}})
+ const board=await read()
+ const saved=board.records.find(v=>v.id===first.id)
+ assert.equal(saved.research.draftIntro,intro)
+ assert.deepEqual(saved.sharedForm,{count:3,started:0})
+ const same=board.leads.find(v=>v.data.title===list[1].name)
+ const other=board.leads.find(v=>v.data.title===list[3].name)
+ assert.deepEqual(same.sharedForm,{count:3,started:1})
+ assert.equal(other.sharedForm,undefined)
+ const latest=await f.op('marketFeed',{marketIndex:true,force:true})
+ assert.equal(latest.records.find(v=>v.id===first.id).research.draftIntro,intro)
+ await f.op('marketSave',{id:first.id,changed:saved.changed,data:{...saved.data,terms:'Andra villkor',apply:'https://other.example.invalid/form'}})
+ const after=await read()
+ const stale=after.records.find(v=>v.id===first.id)
+ assert.equal(stale.research.draftIntro,undefined)
+ assert.equal(stale.sharedForm,undefined)
+ assert.deepEqual(after.leads.find(v=>v.id===same.id).sharedForm,{count:2,started:0})
+ assert.equal((await f.db.query('select * from coco.applications')).length,0)
+})
