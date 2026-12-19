@@ -88,6 +88,7 @@ for(const siteTest of [true,false]){
      await inspect(p,'checkout')
      await p.click('#confirm-method')
      await p.waitForSelector('#cash-waiting')
+     assert.equal(await p.locator('.cartsummary a[href^="#menu-"],.jump-contact,.cartline').count(),0,'A pending slip has to be cancelled before editing')
    }
    await order(true)
    assert.equal(await p.innerText('#cash-number'),code)

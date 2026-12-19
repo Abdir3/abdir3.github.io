@@ -10,7 +10,7 @@ const check=async(p,label)=>{
  const issues=await p.evaluate(()=>{
    const selectors=['html','body','#app','.shift-title','.shift-nav','.kbar','.ktools','.kjump',
      '.lanes','.lane','.lane-pages','.stack','.ticket','.ticket-top','.ticket-copy','.ticket-actions','.ticketlines','.priority',
-     '.nextstage','.cashWaiting','.cash-list','.cash-number','#order-undo','dialog[open]','.lane-range','.range-choice']
+     '.nextstage','.cashWaiting','.cash-list','.cash-number','.cash-pages','.cash-directory','.cash-filter','#order-undo','dialog[open]','.lane-range','.range-choice']
    const failures=[]
    for(const el of document.querySelectorAll(selectors.join(','))){
      const {x,width}=el.getBoundingClientRect()
@@ -142,6 +142,52 @@ for(const engine of ['chromium','webkit'])await office(engine,48654,async({p,url
  assert.match(await p.innerText('.cash-check h3'),/31016/)
  await check(p,engine+' cash check')
  await tap('close')
+ // A large line of unpaid slips must never hide a paid ticket or leave
+ // hundreds of numbers mounted, including inside the all-cash directory.
+ const newCash=i=>({...waiting[0],id:randomUUID(),pickup:31000+i})
+ const regular=waiting.slice()
+ while(waiting.length<520)waiting.push(newCash(waiting.length))
+ await p.evaluate(()=>syncQueue())
+ await p.waitForFunction(()=>document.querySelector('.cash-heading b')?.textContent==='520')
+ assert.equal(await p.locator('.cash-list .cash-number').count(),24)
+ await tap('allCash')
+ const before=p.locator('.cash-pages button').first(),after=p.locator('.cash-pages button').last()
+ const matches=p.locator('.cash-directory .cash-number')
+ assert.equal(await matches.count(),24)
+ assert.ok(await before.isDisabled())
+ for(const [width,height] of [[320,568],[568,320],[768,1024]]){
+   await p.setViewportSize({width,height})
+   await check(p,engine+' cash pages '+width)
+   assert.ok(await matches.first().evaluate(el=>el.getBoundingClientRect().bottom<=innerHeight))
+ }
+ await snap('unpaid-index-fa')
+ await after.click()
+ assert.match(await matches.first().innerText(),/31024/)
+ await before.click()
+ await p.fill('#cash-code','D۳۱۵۱۹')
+ assert.equal(await matches.count(),1)
+ assert.match(await matches.first().innerText(),/31519/)
+ await p.press('#cash-code','Enter')
+ assert.equal(await p.locator('.cash-check').count(),0,'Typing does not confirm payment')
+ await p.fill('#cash-code','99999')
+ assert.equal(await matches.count(),0)
+ assert.ok(await p.locator('.cash-directory [role=status]').innerText())
+ await p.fill('#cash-code','#31000')
+ const old=await matches.first().boundingBox()
+ const lost=waiting.shift()
+ waiting.push(newCash(520))
+ await p.evaluate(()=>syncQueue())
+ await p.waitForSelector('.cash-directory .cash-number:disabled')
+ assert.deepEqual(await matches.first().boundingBox(),old,'A withdrawn slip stays in place')
+ await p.fill('#cash-code','31520')
+ assert.equal(await matches.count(),1,'A fresh search sees incoming cash')
+ await matches.first().click()
+ assert.match(await p.innerText('.cash-check h3'),/31520/)
+ await tap('close')
+ waiting.splice(0,waiting.length,lost,...regular.slice(1))
+ await p.evaluate(()=>syncQueue())
+ await p.waitForFunction(()=>document.querySelector('.cash-heading b')?.textContent==='17')
+ await p.setViewportSize({width:320,height:568})
  await tap('mode')
  await tap('focus:taco')
  await p.waitForSelector('.lanes[data-mode=taco]')

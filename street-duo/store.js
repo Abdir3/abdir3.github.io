@@ -683,7 +683,7 @@ function dialPicker(f){
    const code=e.target.closest('button')?.dataset.country
    if(!code||!f.isConnected)return
    dialSet(f,code)
-   f.querySelector('.err').textContent=''
+   clearGuestError(f,f.elements.phone)
    close()
    f.elements.phone.focus()
  }
@@ -976,6 +976,10 @@ function submittedLines(d){
 function lockReview(){
  const lines=$('.review-items')
  if(!pending||!lines)return
+ // Basket shortcuts outside the item list must lock with the submitted
+ // selection. Edits become available again after an explicit cancellation.
+ $('.reviewtruck .addmore')?.remove()
+ stopContactShortcut()
  lines.outerHTML=submittedLines(pending)
  $('.cartsummary')?.removeAttribute('inert')
  if(!pending.demo)$('.reviewpage h1').textContent=checkoutTitle()
@@ -1078,6 +1082,7 @@ function reviewContactShortcut(f,amount){
  contactObserver.observe(f)
 }
 function guestFieldError(f,field,message){
+ clearGuestError(f)
  const err=f.querySelector('.err')
  const target=f.elements[field]
  err.id='contact-error'
@@ -1089,8 +1094,10 @@ function guestFieldError(f,field,message){
  target.focus({preventScroll:true})
  target.scrollIntoView({block:'center',behavior:'instant'})
 }
-function clearGuestError(f){
+function clearGuestError(f,changed){
  const err=f.querySelector('.err')
+ // Editing a different field cannot resolve this validation error.
+ if(changed&&err.id==='contact-error'&&changed.getAttribute('aria-describedby')!==err.id)return
  err.textContent=''
  if(!err.id)return
  for(const input of f.querySelectorAll('[aria-describedby="contact-error"]')){
@@ -1208,7 +1215,7 @@ async function checkoutView(update=''){
  <div role="alert" class="err"></div>
  </form>`
  const f=$('#guest')
- f.oninput=()=>clearGuestError(f)
+ f.oninput=e=>clearGuestError(f,e.target)
  clearGuestError(f)
  if(!previousForm)configurePhone(f,guestDraft?.id===id?guestDraft.country:null)
  f.removeAttribute('aria-busy')

@@ -65,7 +65,9 @@ The shared store and staff permissions remain authoritative. The new private `co
 
 Choose **Kontant** in checkout and show the gray number at the matching truck. An unpaid number is valid for 15 minutes. It reserves no place in the cooking queue. The guest can cancel and edit while the order is unpaid.
 
-In Order Mode, tap the matching gray number below the cooking lanes. Verify the truck, name, dishes and amount. For a D number choose **Simulate payment** and never take money. For an approved sales site, collect the cash and then tap **Cash received**. Wait for the paid ticket before preparing food. The same number appears on the guest phone and pickup display. An eligible receipt SMS is queued at confirmation, and a pickup SMS follows Ready.
+In Order Mode, tap the matching gray number below the cooking lanes. **Vis alle** opens the unpaid list. Above 24 slips, enter the pickup number to search all unpaid slips at this station or page through 24 at a time. A withdrawn number is disabled in place. Searching or opening a slip does not mark it paid.
+
+Verify the truck, name, dishes and amount. For a D number choose **Simulate payment** and never take money. For an approved sales site, collect the cash and then tap **Cash received**. Wait for the paid ticket before preparing food. The same number appears on the guest phone and pickup display. An eligible receipt SMS is queued at confirmation, and a pickup SMS follows Ready.
 
 If a device loses its connection, check the queue before retrying. Do not collect twice. If payment cannot be confirmed because the slip expired, the guest cancelled or the dish changed, return any cash and have the guest review the basket again.
 

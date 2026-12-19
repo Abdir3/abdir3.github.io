@@ -85,6 +85,7 @@ for(const engine of [chromium,webkit]){
    await report(p,name+'-country-picker')
    await p.click('.dial-list [data-country=SE]')
    assert.equal(await prefix.getAttribute('data-country'),'SE')
+   assert.equal(await p.locator('#guest [aria-invalid=true],#contact-error').count(),0,'Changing the prefix clears the prior phone error')
    await phone.fill('070 123 45 67')
    await act(p,'more:0')
    await p.waitForSelector('#guest .paybtn:enabled')
@@ -120,6 +121,7 @@ for(const engine of [chromium,webkit]){
    drop=true
    await p.click('#confirm-method')
    await p.waitForSelector('#awaiting-payment')
+   assert.equal(await p.locator('.cartsummary a[href^="#menu-"],.jump-contact,.cartline').count(),0,'Payment confirmation must not offer basket edits')
    await p.waitForFunction(()=>!document.querySelector('#test-pay'))
    for(let i=0;i<50&&!s.confirmations.size;i++)await p.waitForTimeout(50)
    assert.equal(s.confirmations.size,1)
@@ -128,6 +130,7 @@ for(const engine of [chromium,webkit]){
    assert.equal(f.intents.size,1)
    await p.reload()
    await p.waitForSelector('#awaiting-payment')
+   assert.equal(await p.locator('.cartsummary a[href^="#menu-"],.jump-contact,.cartline').count(),0)
    assert.equal(s.confirmations.size,1)
    assert.equal(f.messages.length,0)
    assert.equal((await s.signed('succeeded')).status,200)

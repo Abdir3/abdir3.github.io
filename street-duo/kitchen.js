@@ -85,10 +85,67 @@ function cashButton(o){
  const detail=`<bdi dir="ltr">${pickupCode(o)}</bdi><span>${mode==='both'?`<bdi>${esc(o.truckName)}</bdi>`:''}<bdi>${money(o.amount)}</bdi></span>`
  return button('cashTicket:'+o.id,detail,'cash-number','aria-haspopup="dialog"')
 }
+// Keep the short cash list simple. During rushes only mount one group of
+// buttons. A number search must still cover every slip at this station.
+const cashPageSize=24
+function checkCashDirectory(){
+ if(!sheet.open)return
+ const list=sheet.querySelector('.cash-directory')
+ if(!list)return
+ const current=new Set(cashWaiting.filter(selected).map(o=>o.id))
+ for(const el of list.querySelectorAll('.cash-number')){
+   // Keep a withdrawn number in its old slot until the next search.
+   if(!current.has(el.dataset.do.slice('cashTicket:'.length)))el.disabled=true
+ }
+}
+function cashDirectory(rows){
+ const label=t('Hentenummer','Pickup number','شمارهٔ سفارش')
+ const previous=t('Forrige','Previous','قبلی'),next=t('Neste','Next','بعدی')
+ modal(`<h3>${cashLabel()} · <bdi>${rows.length}</bdi></h3>
+   <label class="cash-filter">${ic('pickupSearch',20)}
+     <input id="cash-code" type="search" inputmode="numeric" enterkeyhint="done"
+       autocomplete="off" maxlength="14" placeholder="${label}" aria-label="${label}">
+   </label>
+   <div class="cash-pages">
+     <button type="button" aria-label="${previous}">${ic('prev',20)}</button>
+     <bdi dir="ltr" role="status"></bdi>
+     <button type="button" aria-label="${next}">${ic('next',20)}</button>
+   </div>
+   <div class="cash-directory"></div>`,'sheetbody cash-directory-sheet cash-index')
+ const input=sheet.querySelector('#cash-code'),list=sheet.querySelector('.cash-directory')
+ const pages=sheet.querySelector('.cash-pages'),range=pages.querySelector('bdi')
+ const [back,forward]=pages.querySelectorAll('button')
+ let start=0,results=rows
+ function draw(){
+   const end=Math.min(start+cashPageSize,results.length)
+   back.disabled=!start
+   forward.disabled=end>=results.length
+   range.textContent=results.length?(start+1)+'–'+end+' / '+results.length:'0'
+   list.innerHTML=results.length?results.slice(start,end).map(cashButton).join(''):
+     '<p role="status">'+t('Ingen ubetalte med dette nummeret.','No unpaid order with this number.','سفارش پرداخت‌نشده‌ای با این شماره پیدا نشد.')+'</p>'
+   checkCashDirectory()
+   list.scrollTop=0
+ }
+ back.onclick=()=>{if(start){start-=cashPageSize;draw()}}
+ forward.onclick=()=>{if(!forward.disabled){start+=cashPageSize;draw()}}
+ input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();input.blur()}}
+ input.oninput=()=>{
+   // Re-read the latest slips only on a deliberate search or clear. Keep
+   // page positions stable as the queue changes under the cashier's hand.
+   const all=cashWaiting.filter(selected)
+   sheet.querySelector('h3 bdi').textContent=all.length
+   const value=numerals(input.value).replace(/^[d#]\s*/,'')
+   results=!value?all:/^\d{1,10}$/.test(value)?all.filter(o=>o.pickup===+value):[]
+   start=0
+   draw()
+ }
+ draw()
+}
 function allCash(){
  if(active!=='kitchen'||!role)return
  const rows=cashWaiting.filter(selected)
  if(!rows.length)return say(cashStale())
+ if(rows.length>cashPageSize)return cashDirectory(rows)
  // Freeze positions during selection. cashDialog resolves the ID against
  // the current queue before allowing staff to confirm an amount.
  modal(`<h3>${cashLabel()} · ${rows.length}</h3><p>${t('Velg nummeret kunden viser.','Select the customer’s number.','شمارهٔ مشتری را انتخاب کنید.')}</p>
@@ -106,10 +163,11 @@ function cashStrip(){
    list=strip.querySelector('.cash-list')
  }
  strip.querySelector('.cash-heading b').textContent=orders.length
- const ids=new Set(orders.map(o=>o.id))
+ const visible=orders.slice(0,cashPageSize)
+ const ids=new Set(visible.map(o=>o.id))
  for(const el of [...list.children])if(!ids.has(el.dataset.do.split(':')[1]))el.remove()
  const mounted=new Set([...list.children].map(el=>el.dataset.do))
- for(const o of orders){
+ for(const o of visible){
    if(mounted.has('cashTicket:'+o.id))continue
    list.insertAdjacentHTML('beforeend',cashButton(o))
  }
@@ -589,6 +647,7 @@ async function syncQueue(pages=kitchenPages){
  const waiting=result.cashWaiting||[]
  const cashChanged=waiting.length!==cashWaiting.length||waiting.some((o,i)=>o.id!==cashWaiting[i].id)
  cashWaiting=waiting
+ if(cashChanged)checkCashDirectory()
  const history=result.pickupMessages||[]
  const historyChanged=JSON.stringify(history)!==JSON.stringify(recentPickup)
  recentPickup=history
