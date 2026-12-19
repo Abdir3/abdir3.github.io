@@ -79,7 +79,7 @@ const nordic=(()=>{
    modal(`<div class="atlas sky-help"><h3>${countryName('')}</h3>
     <p>${t('Velg en by for å se markeder i nærheten. Trykk på et tall for å zoome inn. Velg en dato for å se stedet og fristen.','Choose a town to see nearby markets. Tap a number to zoom in. Pick a date to see the venue and deadline.','برای دیدن بازارهای نزدیک نام شهر را بزنید. برای بزرگ‌نمایی عدد را لمس کنید. برای دیدن محل و مهلت، تاریخ را انتخاب کنید.')}</p>
     <b>${w.deadline}</b><div class="map-legend">${legend.map(([tone,label])=>`<span><i class="${tone}"></i>${esc(label)}</span>`).join('')}</div>
-    <p>${t('Kartpunkter viser arrangementsområder. Avstand er målt i luftlinje. Høyder er overdrevet i 3D.','Pins indicate venue areas. Distances are in a straight line. Heights are exaggerated in 3D.','نشان‌ها محدوده رویداد را نمایش می‌دهند. فاصله‌ها مستقیم هستند. ارتفاع‌ها در نمای سه‌بعدی برجسته‌تر نمایش داده می‌شوند.')}</p>
+    <p>${t('≈ viser kun stedet. Bekreft adressen hos arrangøren. Avstand er målt i luftlinje. Høyder er overdrevet i 3D.','≈ indicates a town, never a venue. Distances are in a straight line. Heights are exaggerated in 3D.','≈ یعنی محدوده شهر و مکان دقیق مشخص نیست. فاصله‌ها مستقیم هستند. ارتفاع‌ها در نمای سه‌بعدی برجسته‌تر نمایش داده می‌شوند.')}</p>
     <a class="source-link" target="_blank" rel="noopener" href="assets/nord-sources.txt">${t('Kartkilder','Map credits','منابع نقشه')} ${ic('upRight',14)}</a>
     <a class="source-link" target="_blank" rel="noopener" href="assets/places-notice.txt">GeoNames · Kartverket · SSB · SCB ${ic('upRight',14)}</a></div>`,'sheetbody market-sheet')
  }
@@ -144,18 +144,18 @@ const nordic=(()=>{
  function card(r){
    const d=r.data
    return button('mapStop:'+r.id,`${dateBox(d)}
-    <span><b dir="auto">${title(d)}</b><small><i></i><bdi>${esc(placeName(d))}</bdi> · ${validDay(d.date)?Number(d.date.slice(0,4)).toLocaleString(locale(),{useGrouping:false}):marketWords().unknown}</small></span>`,
+    <span><b dir="auto">${title(d)}</b><small><i></i><bdi>${esc(placeName(d))}</bdi> · ${r.approximate?areaOnly():validDay(d.date)?Number(d.date.slice(0,4)).toLocaleString(locale(),{useGrouping:false}):marketWords().unknown}</small></span>`,
      'sky-ticket '+dueTone(d),'title="'+esc(d.title+' · '+when(d))+'"')
  }
  function selection(s,r){
    const d=r.data,idx=s.rows.indexOf(r),w=marketWords()
-   const tag=verifiedDate(d)?w.deadline+' · '+dated(d.deadline):t('Frist ikke bekreftet','Unverified deadline','مهلت تأیید نشده')
+   const tag=verifiedDate(d)?w.deadline+' · '+callDate(d):t('Frist ikke bekreftet','Unverified deadline','مهلت تأیید نشده')
    const prev=t('Forrige marked','Previous market','بازار قبلی'),next=t('Neste marked','Next market','بازار بعدی')
    return `<div class="sky-focus ${dueTone(d)}" data-market="${esc(r.id)}">
      <div class="sky-topline"><span>${shiftNumber(idx+1)} / ${shiftNumber(s.rows.length)} &nbsp;·&nbsp; ${when(d)}</span>
       ${iconBtn('mapExit','close',t('Lukk marked','Close market','بستن بازار'),'sky-dismiss')}</div>
      <button class="sky-description" data-do="place:${esc(r.id)}" type="button">
-      <span><bdi>${esc(d.title)}</bdi><small><bdi>${esc(d.location)}</bdi></small></span>
+      <span><bdi>${esc(d.title)}</bdi><small>${r.approximate?areaOnly()+' · ':''}<bdi>${esc(d.location)}</bdi></small></span>
       <strong>${w.details} ${ic('next',16)}</strong>
      </button>
      <div class="sky-facts"><span><i></i>${tag}</span><b>${statusOf(d)}</b></div>
@@ -176,6 +176,31 @@ const nordic=(()=>{
    first?.focus({preventScroll:true})
    first?.scrollIntoView({block:'nearest',inline:'start',behavior:'instant'})
  }
+ // A municipality is not an address. Project a separate, explicitly coarse
+ // marker only for an exact, unique place in the reported country AND county.
+ // Never give radius search, routing, saved records or the editor these coordinates.
+ const areaOnly=()=>t('Kun område','Area only','فقط محدوده')
+ function mapRows(list){
+   const key=(country,region,name)=>[country,region,name?.normalize('NFC').toLowerCase().trim()].join('|')
+   const index=new Map()
+   if(earth&&list.some(r=>!point(r.data)&&r.data.research)){
+     for(const p of earth.towns){
+       const region=researchRegion(p.k,p.region)
+       if(!region)continue
+       const code=key(p.k,region,p.name)
+       index.set(code,index.has(code)?null:p)
+     }
+   }
+   return list.flatMap(r=>{
+     const d=r.data
+     if(point(d))return [r]
+     if(!d.research||!d.country||!d.region||!d.location||d.mapSource)return []
+     const region=researchRegion(d.country,d.region)
+     if(!region)return []
+     const place=index.get(key(d.country,region,d.location))
+     return place?[{...r,approximate:true,data:{...d,lat:place.lat,lng:place.lng}}]:[]
+   })
+ }
  function dock(s){
    const grok=$('.sky-reports')
    if(grok){
@@ -183,17 +208,18 @@ const nordic=(()=>{
      grok.classList.toggle('recent',reportMode()===reportWords().active)
    }
    const list=cleanMarkets()
-   s.rows=list.filter(r=>point(r.data)).sort(sortByDate)
+   s.rows=mapRows(list).sort(sortByDate)
    if(!s.rows.some(r=>r.id===s.id))s.id=''
    const r=s.rows.find(v=>v.id===s.id)
-   const more=list.length-s.rows.length
-   $('.sky-count').textContent=more?shiftNumber(s.rows.length)+' / '+shiftNumber(list.length)+' '+t('på kartet','mapped','روی نقشه'):status(s.rows.length)
+   const more=list.filter(r=>!point(r.data)).length
+   const areas=s.rows.filter(r=>r.approximate).length
+   $('.sky-count').textContent=areas?shiftNumber(s.rows.length-areas)+' '+t(s.rows.length-areas===1?'sted':'steder',s.rows.length-areas===1?'venue':'venues','محل')+' · '+shiftNumber(areas)+' '+t(areas===1?'område':'områder',areas===1?'area':'areas','محدوده'):more?shiftNumber(s.rows.length)+' / '+shiftNumber(list.length)+' '+t('på kartet','mapped','روی نقشه'):status(s.rows.length)
    $('.sky-filter').setAttribute('aria-pressed',hasFilters()?'true':'false')
    for(const b of $$('.sky-scope'))b.setAttribute('aria-pressed',String(b.dataset.do==='mapCountry:'+atlasCountry))
    const local=$('.sky-local')
    local.innerHTML=(r?'':areaPanel(s.rows.length))
    const bar=$('.sky-events')
-   const missing=more?button('unmapped',shiftNumber(more)+' '+t('uten kartpunkt','without a pin','بدون نشان روی نقشه')+ic('next',14),'sky-missing'):''
+   const missing=more?button('unmapped',shiftNumber(more)+' '+t('uten bekreftet sted','without a confirmed venue','بدون مکان تأییدشده')+ic('next',14),'sky-missing'):''
    const scope=atlasCountry?countryName(atlasCountry):''
    const empty=hasFilters()?t('Ingen treff med valgte filtre','No matches for these filters','نتیجه‌ای با این فیلترها پیدا نشد'):
       scope?t('Ingen registrerte markeder i '+scope,'No saved markets in '+scope,'بازاری در '+scope+' ثبت نشده است'):
@@ -261,7 +287,7 @@ const nordic=(()=>{
      const first=placeName(best.data)
      const labelText=g.rows.every(row=>placeName(row.data)===first)?first:''
      const txt=labelText.length>21?labelText.slice(0,19)+'…':labelText
-     const tip=g.rows.slice(0,4).map(v=>v.data.title).join(' · ')+(g.rows.length>4?' · +'+shiftNumber(g.rows.length-4):'')
+     const tip=g.rows.slice(0,4).map(v=>v.data.title+(v.approximate?' · '+areaOnly():'')).join(' · ')+(g.rows.length>4?' · +'+shiftNumber(g.rows.length-4):'')
      const labelWidth=Math.ceil(txt.length*7.6)+24
      const gap=many?20:16
      const near=group.some(q=>q!==g&&Math.abs(q.x-g.x)<44&&Math.abs(q.y-g.y)<42)
@@ -274,8 +300,9 @@ const nordic=(()=>{
      const open=txt&&zoom<10&&candidates.find(c=>free(c.x,c.y,labelWidth,30)&&
        !group.some(q=>q!==g&&q.x>c.x-20&&q.x<c.x+labelWidth+20&&q.y>c.y-20&&q.y<c.y+50))
      const type=g===selected?'chosen':many?'cluster':'dot'
-     const html=`<i>${many?shiftNumber(g.rows.length):''}</i>${open?'<b dir="auto">'+esc(txt)+'</b>':''}`
-     const text=button('mapGroup:'+i,html,'atlas-pin '+(open?.side||'')+' '+type+' '+dueTone(best.data)+(near?' snug':''),
+     const approximate=g.rows.every(v=>v.approximate)||g===selected&&best.approximate
+     const html=`<i>${many?shiftNumber(g.rows.length):approximate?'≈':''}</i>${open?'<b dir="auto">'+esc(txt)+'</b>':''}`
+     const text=button('mapGroup:'+i,html,'atlas-pin '+(approximate?'area-pin ':'')+(open?.side||'')+' '+type+' '+dueTone(best.data)+(near?' snug':''),
        `data-count="${g.rows.length}" aria-label="${esc(tip)}" title="${esc(tip)}" aria-pressed="${selected===g}"`)
      put('pin'+best.id,text,g.x-21,g.y-21)
      addBlock(g.x-22,g.y-22,44,44)
@@ -366,7 +393,7 @@ const nordic=(()=>{
    const home=overview(s,m.gl)
    if(!spot&&!localArea&&s.tileError){s.tileError=false;clearTimeout(s.scan);notice(s,'')}
    let view=home
-   if(spot)view=placeView(s,coord(spot.data),s.tileError?7:13.7,m.gl&&s.tilt?48:0)
+   if(spot)view=placeView(s,coord(spot.data),s.tileError?7:spot.approximate?8:13.7,!spot.approximate&&m.gl&&s.tilt?48:0)
    else if(localArea){
      const arc=nordMaps.ring(localArea,withinKm)
      const width=s.root.clientWidth,height=s.root.clientHeight
@@ -477,10 +504,11 @@ const nordic=(()=>{
      return
    }
    const box=nordMaps.bounds(g.rows.map(r=>coord(r.data)),s.root.clientWidth*.47,s.root.clientHeight*.36,0,17)
-   if(box.zoom-marketMap.getZoom()<.65){
+   if(box.zoom-marketMap.getZoom()<.65||box.zoom>10&&g.rows.some(r=>r.approximate)){
      // Identical coordinates remain individually accessible even at street scale.
-     modal(`<div class="atlas cluster-list"><h3>${status(g.rows.length)}</h3>${marketPage(g.rows)}</div>`,'sheetbody market-sheet')
-     sheet.querySelector('.cluster-list').venues=g.rows
+     const venues=g.rows.map(r=>findMarket(r.id)).filter(Boolean)
+     modal(`<div class="atlas cluster-list"><h3>${status(g.rows.length)}</h3>${marketPage(venues)}</div>`,'sheetbody market-sheet')
+     sheet.querySelector('.cluster-list').venues=venues
      return
    }
    s.id='';s.atHome=false;s.lift=null

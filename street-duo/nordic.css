@@ -306,3 +306,9 @@ body:has(.sky-desk){overflow:hidden;overscroll-behavior:none}
  .sky .sky-notice{font-size:12px;padding:6px 10px}
 }
 @media(prefers-reduced-motion:reduce){.sky *,.sky *:after{animation:none!important;transition:none!important}}
+
+/* Dashed town markers are never venue pins. */
+.sky .atlas-pin.area-pin i{width:29px;height:29px;border:2px dashed #fff;background:#12394c;color:white;font-size:18px;box-shadow:0 0 0 7px #8ce6ea40}
+.sky .atlas-pin.area-pin.cluster i{font-size:13px}
+.sky .atlas-pin.area-pin i::after{animation:none;box-shadow:none;border-style:dashed}
+.sky .atlas-pin.area-pin.chosen i{color:#ffe54d;border-color:#ffe54d}

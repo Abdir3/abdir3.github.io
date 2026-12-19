@@ -10,13 +10,13 @@ const day=new Date().toISOString().slice(0,10)
 const intro='Vi är intresserade av en plats för vår foodtruck i Varberg. Vilka platser är lediga under högsäsongen?'
 const source='https://festival.example.invalid/food'
 const info={country:'SE',location:'Varberg',region:'Halland',checked:day,title:'Matvagn på torget',
-  date:'2030-07-12',end:'2030-07-13',deadline:'2030-01-15',deadlineTime:'16:00',opportunityType:'permit',source,lat:57.1,lng:12.2,mapSource:source,
+  date:'2030-07-12',end:'2030-07-13',deadline:'2030-01-15',deadlineTime:'16:00',opportunityType:'permit',source,lat:null,lng:null,mapSource:null,
   applicationState:'open',apply:source,applyMethod:'form',vendorFit:'food_truck',vendorEvidence:'Foodtrucks är välkomna.',
   draftIntro:intro,fee:'1 200 SEK',terms:'Svar inom sju dagar.',requirements:'Ange strömbehov.'}
 const body=JSON.stringify({id:randomUUID(),createdAt:new Date().toISOString(),summary:'Funn for matvogner',
  coverage:[{country:'NO',region:'Vestland',checked:day,outcome:'partial',source},
  {country:'SE',region:'Halland',checked:day,outcome:'found',source}],
- items:[info,{...info,country:'NO',location:'Hamar',lat:60.79,lng:11.09,region:'Innlandet',
+ items:[info,{...info,country:'NO',location:'Hamar',lat:60.79,lng:11.09,mapSource:source,region:'Innlandet',
  title:'Kun for inviterte',source:'https://another.example.invalid',vendorFit:'invite_only',draftIntro:''}]})
 for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap,snap,op,url,local,model})=>{
  const {width,height}=engine==='webkit'?{width:320,height:568}:{width:390,height:844}
@@ -45,7 +45,18 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
    await snap('calls-'+name)
  }
  await tap('section:markets')
- await p.waitForSelector('.atlas-pin')
+ await p.waitForSelector('.atlas-pin.area-pin')
+ assert.equal(target.data.lat,null)
+ await p.click('.atlas-pin.area-pin')
+ await p.waitForSelector('.sky-focus')
+ assert.match(await p.innerText('.sky-description'),/Kun område/)
+ await p.waitForFunction(()=>marketMap?.getZoom()>=7.8)
+ await check('area')
+ await p.click('.sky-description')
+ await p.waitForSelector('.venue-unknown')
+ assert.equal(await p.locator('.directions-link').count(),0)
+ await tap('close')
+ await tap('mapExit')
  await tap('atlasMode:list')
  await p.waitForSelector('.call-filters')
  await tap('calls:trucks')

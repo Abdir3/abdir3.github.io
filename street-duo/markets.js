@@ -566,7 +566,9 @@ function atlas(limit=marketChunk){
  const tab=(key,name,icon)=>button('atlasMode:'+key,ic(icon,16)+name,'atlas-mode','aria-pressed="'+(atlasMode===key)+'"')
  const proximity=localArea?t('Med kartpunkt · i luftlinje','Mapped venues · straight line','مکان‌های روی نقشه · فاصله مستقیم'):''
  const nothing=localArea?t('Ingen registrerte markeder i dette området.','No mapped markets here yet.','هنوز بازاری در این محدوده ثبت نشده است.'):t('Ingen markeder med disse valgene.','No markets match these filters.','بازاری با این شرایط یافت نشد.')
- const count=t(list.length===1?'marked':'markeder',list.length===1?'market':'markets','بازار')
+ const permits=list.filter(r=>r.data.opportunityType==='permit').length
+ const count=permits===list.length&&permits?t(permits===1?'tillatelse':'tillatelser',permits===1?'permit':'permits','مجوز'):
+   permits?t('treff','results','نتیجه'):t(list.length===1?'marked':'markeder',list.length===1?'market':'markets','بازار')
  return `<div class="atlas">
   ${townSearch.control()}
   ${areaPanel(list.length)}
@@ -669,9 +671,9 @@ function marketDetails(id){
  const directions=point(d)?orgLink('https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(destination),showPin?'Google Maps':t('Veibeskrivelse i Google Maps','Directions in Google Maps','مسیریابی با Google Maps'),'directions-link'):
    destination?`<div class="venue-unknown">
     <b>${t('Nøyaktig sted er ikke bekreftet','Exact venue unconfirmed','محل دقیق تأیید نشده است')}</b>
-    <small>${t('Velg et sted for å undersøke området. Markedet får ingen nål før vi har en kilde.',
-     'Choose a town to explore the area. A pin requires a venue source.',
-     'برای بررسی منطقه، یک شهر انتخاب کنید. نشان بازار پس از تأیید منبع اضافه می‌شود.')}</small>
+    <small>${t('≈ viser kun området. Bekreft oppmøtested med arrangøren.',
+     '≈ marks the town only. Confirm the exact venue with the organizer.',
+     'علامت ≈ فقط محدوده را نشان می‌دهد. نشانی دقیق را از برگزارکننده بپرسید.')}</small>
     ${button('findArea:'+id,ic('search',17)+t('Finn området','Look up the area','جست‌وجوی منطقه'),'soft-action')}
     ${orgLink('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(destination),t('Søk i Google Maps','Search Google Maps','جست‌وجو در نقشهٔ گوگل'))}
    </div>`:''

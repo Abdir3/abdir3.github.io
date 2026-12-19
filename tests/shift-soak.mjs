@@ -30,7 +30,7 @@ async function exercise(name){
  const f=await providers({env:{GOOGLE_ENABLED:'true',COCO_MARKET_REPORT_KEY:key,SITE_ORIGIN:origin}})
  let browser,stopping=false
  const errors=[]
- const counters={refresh:0,marketFeed:0,shift:0,queue:0,unchanged:0,orders:0,reports:0}
+ const counters={refresh:0,marketFeed:0,shift:0,queue:0,unchanged:0,orders:0,reports:0,ticketChange:0}
  const makeSession=(n,ttl)=>({flowId:'local-shift',refresh_token:'fixture-r-'+n,access_token:'fixture-'+n,expires_at:Math.floor(Date.now()/1000)+ttl})
  let disconnected=false
  // Cross the 45-second renewal threshold midway through even a short
@@ -69,7 +69,7 @@ async function exercise(name){
    }
    assert.equal(url.href,site.api)
    const {action,p}=req.postDataJSON()
-   if(!['catalog','desk','membership','queue','shift','marketFeed','move','history','marketReport'].includes(action)){
+   if(!['catalog','desk','membership','queue','shift','marketFeed','move','ticketChange','history','marketReport'].includes(action)){
      errors.push('unexpected action '+action)
      return route.abort()
    }
@@ -241,6 +241,18 @@ async function exercise(name){
      if(rush)await find(kitchen,ticket,step,n)
      await kitchen.waitForSelector(move(step),{state:'attached'})
      if(!await kitchen.locator(move(step)).isVisible())await kitchen.locator('[data-do="jump:'+step+'"]').click()
+     const card=kitchen.locator('[data-ticket="'+ticket.num+'-'+step+'"]')
+     const note='Separat '+n
+     if(!step){
+       await card.locator('[data-do^="options:"]').click()
+       await kitchen.fill('#te-note',note)
+       await kitchen.check('.te-item input')
+       await kitchen.click('[data-te=save]')
+       await kitchen.waitForSelector('#te-note',{state:'detached'})
+     }
+     await card.locator('.prep-note bdi').waitFor()
+     assert.equal(await card.locator('.prep-note bdi').innerText(),note)
+     assert.equal(await card.locator('.prep-line.packed').count(),1)
      await kitchen.locator(move(step)).click()
      await kitchen.waitForSelector(move(step),{state:'detached'})
      // A single-ticket board puts the next action at the same coordinates.
@@ -308,6 +320,7 @@ async function exercise(name){
    assert.ok(counters.refresh>=Math.max(1,Math.floor(minutes/60)))
    if(rush)assert.ok(counters.unchanged>0,'Unchanged rush polls should skip ticket downloads')
    assert.equal(counters.orders,counters.reports)
+   assert.equal(counters.orders,counters.ticketChange)
    assert.equal(f.intents.size,counters.orders)
    assert.equal((await f.db.query('select count(*)::int n from coco.market_leads'))[0].n,1)
    assert.equal((await f.db.query('select count(*)::int n from coco.orders where stage=3'))[0].n,counters.orders)
