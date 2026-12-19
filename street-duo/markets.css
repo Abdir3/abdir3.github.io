@@ -426,3 +426,19 @@
 .market-sheet .shared-form{color:#16433b;background:#daf5eb;border-radius:14px;padding:12px 14px;margin-block:12px;font-size:14px;line-height:1.4;overflow-wrap:anywhere}
 .market-sheet .shared-form b{display:block;font-size:15px;margin-block-end:4px}
 .market-sheet .shared-form.in-progress{color:#583600;background:#ffefbe}
+
+/* Subsets of applications that are currently open. */
+.call-kinds{display:flex;gap:5px;margin:-2px 0 12px}
+.call-kind{flex:1 1 auto;display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;min-height:44px;background:#e0f6f0;color:#174b41;padding:6px 9px;border-radius:12px;font-size:14px;font-weight:760;line-height:1.2;border:1px solid #194c4118}
+.call-kind.ask{background:#ffefc7;color:#683f0b}
+.call-kind b{font-size:16px;font-weight:850;font-variant-numeric:tabular-nums}
+.call-kind[aria-pressed=true]{background:#172523;color:white}
+.call-kind[aria-pressed=true] b{color:#ffde56}
+@media(max-width:610px){
+ .call-kind{font-size:12px;padding:5px;gap:3px}
+ .call-kinds:has(>:nth-child(3)) .call-kind{flex-direction:column}
+}
+@media(max-width:365px){
+ .call-kind{font-size:11px;padding:5px 2px}
+ .call-kinds{gap:3px}
+}

@@ -17,6 +17,7 @@ const nordic=(()=>{
  const command=(doIt,icon,name,cls='',extra='')=>button(doIt,ic(icon,20)+'<span>'+name+'</span>','sky-key '+cls,`aria-label="${esc(name)}" title="${esc(name)}" ${extra}`)
  const flag=code=>`<i class="sky-flag flag-${code}" aria-hidden="true"></i>`
  Object.assign(icons,{
+   permitDoc:'M14 2H5v20h14V7l-5-5zM14 2v5h5M8 14l3 3 5-6',
    atlasBack:'M20 12H4m7-7-7 7 7 7',
    frame:'M9 4H4v5m0 6v5h5m6 0h5v-5m0-6V4h-5M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
    playTrip:'M7 4v16l13-8z',stopTrip:'M8 5v14M16 5v14',
@@ -37,7 +38,9 @@ const nordic=(()=>{
       <div class="sky-brand">
        ${command('section:overview','atlasBack',titleSet().overview,'sky-back')}
        <span class="sky-word" dir="ltr">${cocoScript()}</span>
-       <div class="sky-heading"><h2>${titleSet().markets}</h2><small class="sky-count"></small></div>
+       <div class="sky-heading"><h2>${titleSet().markets} ${ic('down',15)}</h2><small class="sky-count"></small>
+        ${button('mapCounts','','sky-breakdown','aria-label="'+mapCountsLabel()+'" aria-haspopup="dialog"')}
+       </div>
       </div>
       ${townSearch.control()}
       <div class="sky-actions">
@@ -141,7 +144,8 @@ const nordic=(()=>{
     }).catch(e=>{loading=null;throw e})
    return loading
  }
- const dateBox=d=>validDay(d.date)?`<time datetime="${esc(d.date)}"><b dir="ltr">${shiftNumber(+d.date.slice(8))}</b><small>${new Intl.DateTimeFormat(locale(),{month:'short',timeZone:'Europe/Oslo',calendar:'gregory'}).format(new Date(d.date+'T12:00Z'))}</small></time>`:ic('calendar',21)
+ const mapCountsLabel=()=>t('Treff på og utenfor kartet','On and off the map','نتیجه‌های روی نقشه و بدون موقعیت')
+ const dateBox=d=>d.opportunityType==='permit'?`<span class="sky-permit" aria-label="${callTypes()[1][1]}">${ic('permitDoc',21)}</span>`:validDay(d.date)?`<time datetime="${esc(d.date)}"><b dir="ltr">${shiftNumber(+d.date.slice(8))}</b><small>${new Intl.DateTimeFormat(locale(),{month:'short',timeZone:'Europe/Oslo',calendar:'gregory'}).format(new Date(d.date+'T12:00Z'))}</small></time>`:ic('calendar',21)
  const placeName=d=>d.location?.split(',').at(-1)?.trim()||d.region||''
  const sortByDate=(a,b)=>(a.data.date||'9999').localeCompare(b.data.date||'9999')||a.data.title.localeCompare(b.data.title)
  const title=d=>esc(d.title.replace(new RegExp('\\s'+(d.date||'').slice(0,4)+'$'),''))
@@ -152,7 +156,7 @@ const nordic=(()=>{
  function card(r){
    const d=r.data
    return button('mapStop:'+r.id,`${dateBox(d)}
-    <span><b dir="auto">${title(d)}</b><small><i></i><bdi>${esc(placeName(d))}</bdi> · ${r.approximate?areaOnly():validDay(d.date)?Number(d.date.slice(0,4)).toLocaleString(locale(),{useGrouping:false}):marketWords().unknown}</small></span>`,
+    <span><b dir="auto">${title(d)}</b><small><i></i><bdi>${esc(placeName(d))}</bdi> · ${d.opportunityType==='permit'?t('Tillatelse','Permit','مجوز')+(r.approximate?' ≈':''):r.approximate?areaOnly():validDay(d.date)?Number(d.date.slice(0,4)).toLocaleString(locale(),{useGrouping:false}):marketWords().unknown}</small></span>`,
      'sky-ticket '+dueTone(d),'title="'+esc(d.title+' · '+when(d))+'"')
  }
  function selection(s,r){
@@ -228,6 +232,28 @@ const nordic=(()=>{
      return place?[{...r,approximate:true,data:{...d,lat:place.lat,lng:place.lng}}]:[]
    })
  }
+ // Keep unplaced results one tap away even if the horizontal timeline
+ // spans hundreds of listings. A shared town name is not a venue.
+ function mapCounts(){
+   if(!isOpen())return
+   const s=session
+   stop(s)
+   const seen=new Set(s.rows.map(r=>r.id))
+   const missing=cleanMarkets().filter(r=>!seen.has(r.id))
+   const areas=s.rows.filter(r=>r.approximate).length
+   const counts=[
+    [s.rows.length-areas,t('Med kartpunkt','With a pin','دارای نشان')],
+    [areas,areaOnly()],
+    [missing.length,t('Kun i listen','List only','فقط فهرست')]
+   ]
+   modal(`<div class="atlas cluster-list"><h3>${mapCountsLabel()}</h3>
+     <div class="map-counts">${counts.map(([n,l])=>`<div><b>${shiftNumber(n)}</b>${l}</div>`).join('')}</div>
+     ${areas?`<p>≈ ${t('Viser bare området. Avklar oppmøtested med arrangøren.', 'Area only. Check the meeting point with the organizer.', 'فقط محدوده را نشان می‌دهد. محل دقیق را از برگزارکننده بپرسید.')}</p>`:''}
+     ${missing.length?`<h4>${counts[2][1]}</h4>${marketPage(missing)}`:''}
+     ${button('mapListAll',t('Åpne listen','Open list','نمایش فهرست'),'addmore')}
+   </div>`,'sheetbody market-sheet')
+   sheet.querySelector('.cluster-list').venues=missing
+ }
  function dock(s){
    const grok=$('.sky-reports')
    if(grok){
@@ -248,7 +274,8 @@ const nordic=(()=>{
    const r=s.rows.find(v=>v.id===s.id)
    const more=list.filter(r=>!point(r.data)).length
    const areas=s.rows.filter(r=>r.approximate).length
-   $('.sky-count').textContent=areas?shiftNumber(s.rows.length-areas)+' '+t(s.rows.length-areas===1?'sted':'steder',s.rows.length-areas===1?'venue':'venues','محل')+' · '+shiftNumber(areas)+' '+t(areas===1?'område':'områder',areas===1?'area':'areas','محدوده'):more?shiftNumber(s.rows.length)+' / '+shiftNumber(list.length)+' '+t('på kartet','mapped','روی نقشه'):status(s.rows.length)
+   $('.sky-count').textContent=areas&&s.rows.length===list.length?shiftNumber(s.rows.length-areas)+' '+t(s.rows.length-areas===1?'sted':'steder',s.rows.length-areas===1?'venue':'venues','محل')+' · '+shiftNumber(areas)+' '+t(areas===1?'område':'områder',areas===1?'area':'areas','محدوده'):more?shiftNumber(s.rows.length)+' / '+shiftNumber(list.length)+' '+t('på kartet','mapped','روی نقشه'):status(s.rows.length)
+   $('.sky-breakdown').setAttribute('aria-label',mapCountsLabel()+' · '+$('.sky-count').textContent)
    $('.sky-filter').setAttribute('aria-pressed',hasFilters()?'true':'false')
    for(const b of $$('.sky-scope'))b.setAttribute('aria-pressed',String(b.dataset.do==='mapCountry:'+atlasCountry))
    const local=$('.sky-local')
@@ -760,6 +787,7 @@ const nordic=(()=>{
    }catch{retire(s)}
  }
  Object.assign(ops,{
+   mapCounts,mapListAll:()=>{close();ops.atlasMode('list')},
    moreStops,mapCountry:country,mapExtent:home,mapGroup:pickPin,mapInfo:help,mapExit:refresh,
    mapTown:i=>focusOn(session,+i),mapPlay:play,mapStep:step,mapStop:id=>visit(session,id),
    mapZoom:k=>{

@@ -93,6 +93,33 @@ const researchRegion=(country,name)=>{
  const key=(name||'').toLowerCase().split(' (')[0].replace(/ (?:fylke|län)$/u,'').trim()
  return desk.providers?.regions?.[country]?.find(r=>key===r.toLowerCase()||country==='SE'&&key===r.toLowerCase()+'s')
 }
+// Openings can include stall or catering calls where a vehicle still has
+// to be approved. Do not count a permit as a bookable event.
+const callGroup=d=>d.vendorFit!=='food_truck'?'ask':d.opportunityType==='permit'?'permit':'event'
+function groupsFor(rows){
+ const f=atlasFilters
+ if(f.call!=='open'&&f.call!=='trucks')return ''
+ const groups=[
+   ['event',t('Arrangementer','Events','رویدادها')],
+   ['permit',t('Tillatelser','Permits','مجوزها')],
+   ['ask',t('Spør først','Ask first','اول بپرسید')]
+ ]
+ const counts={event:0,permit:0,ask:0}
+ for(const {data:d} of rows)if(isOpening(d)&&(f.call!=='trucks'||d.vendorFit==='food_truck'))counts[callGroup(d)]++
+ const keys=groups.filter(([key])=>counts[key]||f.choice===key)
+ if(!keys.length||keys.length===1&&!f.choice&&f.call==='trucks')return ''
+ const label=t('Søknader for matvogner','Food truck applications','درخواست‌های ماشین غذا')
+ return `<div class="call-kinds" role="group" aria-label="${label}">${keys.map(([key,title])=>
+   button('callKind:'+key,`<b>${shiftNumber(counts[key])}</b>${title}`,
+    'call-kind '+key,'aria-pressed="'+(f.choice===key)+'"')).join('')}</div>`
+}
+function chooseKind(key){
+ if(!['event','permit','ask'].includes(key)||!['open','trucks'].includes(atlasFilters.call))return
+ if(atlasFilters.choice===key)delete atlasFilters.choice
+ else atlasFilters.choice=key
+ renderDesk()
+ $('.call-kinds [data-do="callKind:'+key+'"]')?.focus({preventScroll:true})
+}
 function opportunityBar(){
  const rows=cleanMarkets(true)
  const short={open:t('Åpne','Open','باز'),trucks:t('Vogner','Trucks','ماشین'),check:t('Sjekk','Recheck','بررسی'),working:t('Utkast','Drafts','پیش‌نویس')}
@@ -100,11 +127,12 @@ function opportunityBar(){
  return `<div class="call-filters" role="group" aria-label="${marketWords().filter}">${tenderOptions().map(([k,label,test])=>{
    const count=rows.filter(r=>test(r.data)).length
    return button('calls:'+k,`<b>${shiftNumber(count)}</b><span>${label}</span><span class="call-short" aria-hidden="true">${short[k]}</span>`,
-     'call-filter','aria-label="'+esc(label+' · '+count)+'" aria-pressed="'+(atlasFilters.call===k)+'"')}).join('')}</div>`
+     'call-filter','aria-label="'+esc(label+' · '+count)+'" aria-pressed="'+(atlasFilters.call===k)+'"')}).join('')}</div>${groupsFor(rows)}`
 }
 function chooseCall(key){
  if(!tenderOptions().some(([k])=>k===key))return
  close()
+ delete atlasFilters.choice
  if(atlasFilters.call===key)delete atlasFilters.call
  else atlasFilters.call=key
  atlasMode='list'
@@ -184,7 +212,7 @@ function cleanMarkets(ignoreCall=false){
  const f=atlasFilters
  const filterCall=!ignoreCall&&f.call?tenderOptions().find(v=>v[0]===f.call)?.[2]:null
  const day=today()
- return opportunities().filter(r=>!f.week||weekChange(r)).filter(({data:d})=>(!filterCall||filterCall(d))&&
+ return opportunities().filter(r=>!f.week||weekChange(r)).filter(({data:d})=>(!filterCall||filterCall(d)&&(!f.choice||f.choice===callGroup(d)))&&
   (!f.type||f.type===(d.opportunityType||'event'))&&(!f.county||researchRegion(d.country,d.region)===f.county)&&nearArea(d)&&(!atlasCountry||nordic.countryOf(d)===atlasCountry)&&
   (!f.unmapped||!point(d))&&(!f.region||d.region===f.region)&&(!f.status||d.status===f.status)&&
   (!f.after||(d.end||d.date)>=f.after)&&(!f.before||(d.date&&d.date<=f.before))
@@ -218,7 +246,7 @@ const reportWords=()=>({
  updated:t('Oppdatert','Updated','به‌روز شده'),
  older:t('Eldre funn','Older result','یافتهٔ قدیمی‌تر'),
  unchanged:t('Uendret','Unchanged','بدون تغییر'),
- missing:t('Uten kartpunkt','No pin','بدون نشان'),
+ missing:t('Sted må bekreftes','Confirm location','تأیید محل لازم است'),
  results:t('Funn','Findings','یافته‌ها'),
  skip:t('Utelatt','Skipped','رد شده'),
  active:t('Automatisk fra Grok','Automatically from Grok','دریافت خودکار از Grok'),
@@ -587,7 +615,7 @@ function atlas(limit=marketChunk){
   ${atlasFilters.county?`<p class="feed-tag">${esc(atlasFilters.county)}</p>`:''}
   <section class="atlas-list"><div class="atlas-count"><h3>${shiftNumber(list.length)} ${count}</h3>${filtered||localArea?button('clearFilter',t('Vis alle','Show all','نمایش همه'),'textlink'):''}</div>
    ${atlasFilters.week?'<p class="feed-tag week-label">Grok · '+reportWords().week+'</p>':''}
-   ${atlasFilters.unmapped?'<p class="needs-point">'+ic('pin',17)+t('Viser kun funn uten kartpunkt','Only showing findings without a pin','فقط یافته‌های بدون نشان روی نقشه')+'</p>':''}
+   ${atlasFilters.unmapped?'<p class="needs-point">'+ic('pin',17)+t('Viser kun funn uten bekreftet sted','Findings without a confirmed venue','یافته‌های بدون مکان تأییدشده')+'</p>':''}
    ${atlasCountry?'<small class="distance-key">'+townSearch.country(atlasCountry)+'</small>':''}
    ${proximity?'<small class="distance-key">'+proximity+'</small>':''}
    ${marketPage(list,0,limit)||empty(nothing)}
@@ -1034,7 +1062,7 @@ async function deliverLetter(id,x,b){
  }
 }
 Object.assign(ops,{
- calls:chooseCall,reportCoverage:c=>showCoverage(c||'NO'),byCounty,
+ calls:chooseCall,callKind:chooseKind,reportCoverage:c=>showCoverage(c||'NO'),byCounty,
  unmapped:()=>{
    atlasFilters.unmapped=true
    atlasMode='list';scrollTo({top:0,behavior:'instant'});renderDesk()
