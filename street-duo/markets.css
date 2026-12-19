@@ -349,3 +349,69 @@
  .manage .market-sheet .market-deadline{padding:10px;gap:8px}
  .market-deadline .due{padding-inline:6px}
 }
+
+/* Application triage stays in the results. Research history and source
+   coverage are separate from the owner's verified deadlines. */
+.call-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0 18px}
+.call-filter{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;text-align:start;gap:4px;min-width:0;min-height:70px;padding:11px 10px;border-radius:14px;background:#fffef9;border:1px solid var(--line);color:#202720}
+.call-filter b{font-size:22px;font-weight:850;line-height:1.06;font-variant-numeric:tabular-nums}
+.call-filter span{overflow-wrap:anywhere;font-size:13px;font-weight:750;line-height:1.2}
+.call-filter:first-child{background:#c5f6e9}
+.call-filter[aria-pressed=true]{color:#fff;background:#172523;border-color:#172523}
+.call-filter[aria-pressed=true] b{color:#ffde56}
+.market-line .market-fit{color:#663f02;font-weight:750}
+.market-line .market-fit.eligible{color:#125745}
+.feed-source.coverage-link{width:100%;margin-top:10px;background:#daf6ec;color:#124c40}
+.feed-source.coverage-link small{display:block;margin-top:2px;font-size:13px;color:#29564c}
+.scope-pills{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:10px 0}
+.scope-pills button{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:5px;padding:8px;min-height:48px}
+.scope-pills button[aria-pressed=true]{background:#172523;color:white}
+.scope-report .county-check{display:flex;align-items:center;justify-content:space-between;min-height:64px;gap:6px;border-bottom:1px solid var(--line);padding:8px 0}
+.county-check>div{border-inline-start:4px solid #269977;padding-inline-start:10px;min-width:0}
+.county-check.partial>div{border-color:#da8900}
+.county-check.unknown>div{border-color:#c7c6bc}
+.county-check small{display:block;margin:3px 0 0;color:#53594e;font-weight:620}
+.county-check .source-link{font-size:13px}
+.county-check button{min-width:50px;min-height:44px;justify-content:center}
+.county-check>b{min-width:48px;text-align:center;color:#737369}
+.market-sheet .vendor-check,.market-sheet .intro-review,.market-sheet .draft-missing{margin:14px 0;border-radius:16px;padding:14px 15px;background:#fff0ce;color:#503910;overflow-wrap:anywhere;text-align:start}
+.market-sheet .vendor-check.truck-fit{color:#144e40;background:#ddf7eb}
+.vendor-check>div,.vendor-check small,.intro-review strong{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.vendor-check>div{justify-content:space-between}
+.vendor-check>div span{font-size:13px;font-weight:760}
+.vendor-check>strong{display:block;margin-top:3px;font-size:14px}
+.vendor-check small{font-size:14px;margin-top:8px;font-weight:700}
+.market-sheet .vendor-check p,.market-sheet .intro-review p{color:inherit;font-size:15px;line-height:1.5;margin:8px 0 0}
+.market-sheet .intro-review{background:#dcf8ee;color:#173b33}
+.market-sheet .intro-review small{display:block;margin-top:10px;font-weight:650;font-size:13px;line-height:1.4}
+.market-sheet .draft-missing{font-size:14px;line-height:1.46}
+.draft-missing b{display:block}
+[dir=rtl] .scope-report .textlink svg,[dir=rtl] .scope-report .county-check button svg{transform:scaleX(-1)}
+@media(max-width:480px){
+ .call-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .call-filter{flex-direction:row;align-items:center;gap:8px;min-height:50px;padding:8px 10px}
+ .call-filter b{font-size:18px}
+ .market-sheet .apply-actions{gap:6px;flex-wrap:wrap}
+ .market-sheet .apply-actions>*{padding:8px 5px;min-width:0;flex-basis:108px;min-height:48px}
+}
+
+.call-short{display:none}
+.atlas .results-stack .atlas-count h3,.atlas .results-stack .atlas-count .textlink{margin:0}
+.atlas .results-stack .atlas-count .textlink{width:auto}
+.results-stack .atlas-count{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+.market-sheet .draft-save{position:sticky;bottom:0;z-index:1;background:white;padding:4px 0 max(2px,env(safe-area-inset-bottom));border-top:1px solid #1526201c}
+.market-sheet .draft-save .btn{margin-block:4px}
+.market-sheet #letter-editor :is(textarea,input){font-weight:570;scroll-margin-bottom:84px}
+@media(max-width:480px){
+ .call-filters{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0}
+ .call-filter{flex-direction:column;align-items:center;gap:3px;padding:8px 2px;text-align:center;min-height:54px;border-radius:12px}
+ .call-filter span:not(.call-short){display:none}
+ .call-filter .call-short{display:block;font-size:12px}
+ .results-stack .atlas-count h3{font-size:17px}
+ .results-stack .atlas-count{padding-bottom:2px}
+ .atlas .atlas-list{padding:4px 12px 8px}
+ .market-line{padding:12px 0}
+ .atlas .research-bar{margin-bottom:8px;padding:9px 10px}
+ .atlas .atlas-actions{margin-bottom:9px}
+ .market-sheet #letter-editor textarea{min-height:190px}
+}

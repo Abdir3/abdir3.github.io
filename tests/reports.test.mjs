@@ -265,3 +265,84 @@ test('An operator can queue only directory areas. A separate signed read returns
  assert.deepEqual((await old.json()).areas,[])
  assert.deepEqual(await get(),{requests:[]})
 })
+
+test('Signed county checks and Grok openings stay private, versioned and reviewable without paid calls',async t=>{
+ const {key,post}=pair()
+ const f=await providers({env:{COCO_MARKET_REPORT_KEY:key}})
+ t.after(f.close)
+ const day=new Date().toISOString().slice(0,10)
+ const intro='Vi är intresserade av att delta med en foodtruck i Varberg. Vilka platser har tillgång till el?'
+ const item={...row,name:'Ny matplats 2030',place:'Varberg',region:'Hallands län',checked:day,
+   vendorFit:'food_truck',vendorEvidence:'Foodtrucks får delta.',applyMethod:'form',draftIntro:intro}
+ const coverage=[
+   {country:'SE',region:'Hallands län',checked:day,outcome:'found',source:'https://festival.example.invalid/info?private=1'},
+   {country:'NO',region:'Telemark',checked:day,outcome:'partial',source:'https://example.invalid/nytt/'},
+   {country:'NO',region:'Oslo',checked:day,outcome:'none',source:'https://example.invalid/'},
+   {country:'SE',region:'Halland',checked:day,outcome:'none',source:'https://example.invalid/'},
+   {country:'NO',region:'Vestland',checked:'2090-01-01',outcome:'found',source:'https://example.invalid/'},
+   {country:'NO',region:'Troms',checked:day,outcome:'found',source:'http://invalid.local/'}
+ ]
+ const r={...report([item,
+   {...item,name:'Invite only',vendorFit:'invite_only',date:'2030-07-04',source:'https://other.example.invalid/'},
+   {...item,name:'Keep the finding',draftIntro:'Contact person at private@example.invalid and open https://test.invalid/',source:'https://third.example.invalid/'}
+ ]),coverage}
+ const result=await (await f.respond(post(r))).json()
+ assert.equal(result.accepted,3)
+ assert.equal(result.drafts,1)
+ assert.deepEqual(result.draftIssues,[2,3])
+ assert.deepEqual(result.coverage.map(it=>it.region),['Halland','Telemark','Oslo'])
+ assert.equal(result.coverageIssues,3)
+ assert.equal(result.coverage[0].source,'https://festival.example.invalid/info')
+ assert.equal((await f.respond(post(r))).status,200)
+ const desk=await f.op('desk',{section:'markets',marketIndex:true})
+ assert.deepEqual(desk.reports[0].receipt.coverage,result.coverage)
+ assert.equal(desk.providers.regions.NO.length,15)
+ assert.equal(desk.providers.regions.SE.length,21)
+ const lead=desk.leads.find(r=>r.data.title===item.name)
+ assert.equal(lead.data.vendorFit,'food_truck')
+ assert.equal(lead.data.draftIntro,intro)
+ assert.equal(lead.data.verified,false)
+ const other=desk.leads.find(r=>r.data.title==='Invite only')
+ assert.equal(other.data.draftIntro,undefined)
+ assert.ok(!JSON.stringify(desk.leads).includes('private@example.invalid'))
+ assert.ok(!JSON.stringify(await f.command('catalog')).includes(intro))
+ assert.equal((await f.db.query('select * from coco.applications')).length,0)
+ await f.op('marketSave',{id:lead.id,data:{...lead.data,draftIntro:'Tampered'}})
+ await f.op('marketSave',{id:other.id,data:other.data})
+ await f.op('profileSave',{data:{name:'Kjøkken',contact:'Team',menu:'Tacos',power:'16A',space:'4m',org:'123456789',email:'contact@example.invalid',phone:'+4790000000'}})
+ const draft={market:lead.id,lead:lead.id,botReport:r.id}
+ await assert.rejects(f.op('letterDraft',{...draft,market:other.id}),/marketStatus/)
+ await assert.rejects(f.op('letterDraft',{...draft,botReport:randomUUID()}),/stale/)
+ await assert.rejects(f.op('letterDraft',{...draft,lead:other.id}),/stale/)
+ const made=await f.op('letterDraft',draft)
+ assert.equal(made.contents.botReport,r.id)
+ assert.ok(made.contents.body.includes(intro)&&made.contents.body.includes('Kjøkken')&&!made.contents.body.includes('Tampered'))
+ assert.equal(made.contents.language,'sv')
+ assert.equal(made.contents.enquiry,false)
+ assert.equal(made.state,'draft')
+ const local=await f.op('letterDraft',{market:lead.id})
+ assert.equal(local.contents.generated,false)
+ assert.match(local.contents.body,/Vänliga hälsningar/)
+ await f.op('letterReview',{id:made.id,market:lead.id,changed:made.changed,subject:made.contents.subject,body:'Private revised copy'})
+ const next=report([{...item,fee:'1 500 SEK'}])
+ assert.equal((await f.respond(post(next))).status,200)
+ await assert.rejects(f.op('letterDraft',draft),/stale/)
+ await assert.rejects(f.op('letterDraft',{...draft,botReport:next.id}),/stale/)
+ assert.equal((await f.op('letters',{market:lead.id})).length,2)
+ assert.equal((await f.db.query('select * from coco.research_usage')).length,0)
+ assert.equal(f.messages.length,0)
+})
+
+test('Local application cutoffs use the same Nordic time across summer, winter and permit edits',async()=>{
+ const {draftAllowed,matchesDraft,vendorFacts}=await import('../supabase/functions/coco/market-evidence.mjs')
+ const data={opportunityType:'permit',deadline:'2027-01-22',deadlineTime:'16:00',vendorFit:'food_vendor',applicationState:'open'}
+ assert.equal(vendorFacts(data).deadlineTime,'16:00')
+ assert.equal(vendorFacts(data).opportunityType,'permit')
+ assert.equal(vendorFacts({...data,deadlineTime:'24:00'}).deadlineTime,undefined)
+ assert.equal(vendorFacts({...data,deadline:null}).deadlineTime,undefined)
+ assert.equal(draftAllowed(data,data.deadline,Date.parse('2027-01-22T14:59:45Z')),true)
+ assert.equal(draftAllowed(data,data.deadline,Date.parse('2027-01-22T15:00:00Z')),false)
+ assert.equal(draftAllowed({...data,deadline:'2027-06-01'},'2027-06-01',Date.parse('2027-06-01T14:00:00Z')),false)
+ assert.equal(matchesDraft({...data,deadlineTime:'17:00'},data),false)
+ assert.equal(matchesDraft({...data,opportunityType:null},data),false)
+})

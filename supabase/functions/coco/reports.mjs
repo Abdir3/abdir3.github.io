@@ -3,6 +3,8 @@ import {normalizeMarket,locator,initialLeads,sameEvent} from './markets.mjs'
 
 // Ed25519 gives the bot an upload-only identity. The Edge Function needs the
 // public half only. Never reserialize body bytes before verifying a signature.
+import {checkedAreas,cleanIntro} from './market-evidence.mjs'
+
 const maxSize=512*1024
 const encode=s=>new TextEncoder().encode(s)
 const unbase64=(s,n)=>{
@@ -60,7 +62,7 @@ async function decodeReport(req,env,now){
   ok(Array.isArray(report.items)&&report.items.length<=100,'marketCount')
   const requestIds=report.requestIds??[]
   ok(Array.isArray(requestIds)&&requestIds.length<=5&&requestIds.every(uuid),'requestIds')
-  return {id:report.id.toLowerCase(),digest,created:new Date(created).toISOString(),summary:report.summary.trim(),items:report.items,requestIds}
+  return {id:report.id.toLowerCase(),digest,created:new Date(created).toISOString(),summary:report.summary.trim(),items:report.items,requestIds,coverage:report.coverage}
 }
 const inArea=(d,k)=>k==='SE'?d.lat>=55&&d.lat<=69.2&&d.lng>=10.8&&d.lng<=24.3:
  (d.lat>=57.8&&d.lat<=71.4&&d.lng>=4&&d.lng<=31.3)||(d.lat>=74&&d.lat<=81&&d.lng>=8&&d.lng<=36)
@@ -88,12 +90,17 @@ const byKey=(rows,d)=>{
 const known=initialLeads.map(r=>({...r,locator:locator(r.data)}))
 
 export async function receiveReport(req,db,env,now=Date.now()){
-  const {id,digest,created,summary,items,requestIds}=await decodeReport(req,env,now)
+  const {id,digest,created,summary,items,requestIds,coverage}=await decodeReport(req,env,now)
   const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Oslo'}).format(new Date(now))
-  const skipped=[],rows=[]
+  const skipped=[],rows=[],draftIssues=[]
   for(const [i,v] of items.entries()){
     try{
       const data=normalizeFinding(v,day)
+      if(v.draftIntro){
+        const intro=cleanIntro(v.draftIntro,data,day,now)
+        if(intro)data.draftIntro=intro
+        else draftIssues.push(i+1)
+      }
       ok(encode(locator(data)).length<2300,'marketLink')
       ok(!byKey(rows,data),'duplicate')
       rows.push({data,locator:locator(data),keepVenue:v.clearPoint!==true&&v.lat==null&&v.lng==null&&!v.mapSource})
@@ -115,7 +122,7 @@ export async function receiveReport(req,db,env,now=Date.now()){
     ok(limit.n<24,'limit',429)
     const leads=await q("select id,locator,data from coco.market_leads where coalesce(data->>'end','9999')>=$1 order by checked desc",[day])
     const findings=[]
-    const receipt={id,accepted:rows.length,added:0,updated:0,unchanged:0,older:0,mapped:0,skipped}
+    const receipt={id,accepted:rows.length,added:0,updated:0,unchanged:0,older:0,mapped:0,skipped,...checkedAreas(coverage,day),...(draftIssues.length?{draftIssues}:{})}
     for(const {data,keepVenue} of rows){
       const match=byKey(leads,data),curated=byKey(known,data)
       const old=match||curated
@@ -129,9 +136,16 @@ export async function receiveReport(req,db,env,now=Date.now()){
           data.date&&data.date===prior.date&&data.location===prior.location&&inArea(prior,data.country)){
         Object.assign(data,{lat:prior.lat,lng:prior.lng,mapSource:prior.mapSource})
       }
+      // A signed draft can change without turning an unchanged opportunity
+      // into another alert. Never inherit the old draft after a material edit.
       let change=old?'updated':'added'
       if(prior?.checked>data.checked||prior?.research?.created>created)change='older'
-      else if(prior&&Object.keys(data).every(field=>['checked','verified'].includes(field)||data[field]===prior[field]))change='unchanged'
+      else if(prior&&Object.keys(data).every(field=>['checked','verified','draftIntro'].includes(field)||data[field]===prior[field]))change='unchanged'
+      if(change==='unchanged'&&!data.draftIntro&&prior?.draftIntro){
+        const intro=cleanIntro(prior.draftIntro,data,day,now)
+        if(intro)data.draftIntro=intro
+      }
+      if(change!=='older'&&data.draftIntro)receipt.drafts=(receipt.drafts||0)+1
       const suggestion={...data,research:{id,created}}
       let lead=old?.id
       if(change!=='older'){

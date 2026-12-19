@@ -21,7 +21,9 @@ let lang=get('lang','nb'), device=get('device',uid()), cart=savedBasket(),receip
 put('device',device);
 const t=(n,e,f)=>({nb:n,en:e,fa:f})[lang]??n;
 const locale=()=>t('nb-NO','en-GB','fa-IR'), money=(n,c=config.currency)=>Number(n).toLocaleString(locale(),{maximumFractionDigits:2})+' '+(c==='NOK'&&lang==='nb'?'kr':c);
-const dateStr=x=>new Date(x).toLocaleDateString(locale(),{day:'numeric',month:'short',year:'numeric',calendar:'gregory',timeZone:'Europe/Oslo'}),today=()=>new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Oslo'});
+const dayInOslo=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Oslo'})
+const today=()=>dayInOslo.format(new Date())
+const dateStr=x=>new Date(x).toLocaleDateString(locale(),{day:'numeric',month:'short',year:'numeric',calendar:'gregory',timeZone:'Europe/Oslo'});
 let service={selling:[]}, viewKey=0, pending=get('pending',null)
 const isLocal=loopback&&!endpoint
 // Only cache a public menu. A saved copy cannot authorize an order.

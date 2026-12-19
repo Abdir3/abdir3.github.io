@@ -790,7 +790,7 @@ function adjust(){
  }).join('')
  modal(`<h3>${t('Ventetid og utsolgt','Wait time & sold out','زمان انتظار و اتمام موجودی')}</h3>
    <form id="adjust">
-   ${trucks.length>1?select(t('Matvogn','Food truck','ماشین غذا'),'where',trucks.map((v,i)=>[String(i),esc(v.name)]),'0'):`<bdi>${esc(trucks[0].name)}</bdi>`}
+   ${trucks.length>1?select(t('Matvogn','Food truck','ماشین غذا'),'where',trucks.map((v,i)=>[String(i),v.name]),'0'):`<bdi>${esc(trucks[0].name)}</bdi>`}
    ${controls}<div class="stock-apply">${submitButton(txtSave())}</div></form>
    <div class="station-links">${langSelect()}<a class="textlink" href="#display" target="_blank" rel="noopener">${t('Åpne henteskjerm','Open pickup screen','باز کردن نمایشگر')}</a></div>`,'sheetbody service-control')
  const form=$('#adjust'),panels=[...form.querySelectorAll('.station-stock')]
