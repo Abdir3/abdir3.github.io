@@ -660,6 +660,35 @@ async function fullMarket(row,next){
  delete row.brief
  return next()
 }
+// A link click never submits an application. Record the external handoff only
+// after the operator confirms it, using the version they actually reviewed.
+const externalLabel=()=>t('Jeg har søkt','I already applied','درخواست را فرستادم')
+const canRecordSubmission=row=>row&&!row.suggested&&!row.data.archived&&row.data.status==='apply'
+function externalSubmission(id){
+ const row=findMarket(id)
+ if(!canRecordSubmission(row))return
+ if(row.brief)return fullMarket(row,()=>externalSubmission(id))
+ const changed=row.changed,data={...row.data,status:'sent'}
+ modal(`<h3>${t('Registrere søknaden som sendt?','Mark application as submitted?','درخواست به‌عنوان ارسال‌شده ثبت شود؟')}</h3>
+   <p><bdi>${esc(data.title)}</bdi></p>
+   <p>${t('Dette endrer bare statusen i COCO. Utkastene beholdes. Ingenting sendes til arrangøren.',
+     'This only updates the status in COCO. Drafts stay on file. Nothing is sent to the organizer.',
+     'فقط وضعیت در کوکو به‌روز می‌شود. پیش‌نویس‌ها می‌مانند و چیزی برای برگزارکننده ارسال نمی‌شود.')}</p>
+   <form id="external-submission">
+    <label class="checkline"><input type="checkbox" required name="alreadySent">
+     ${t('Jeg har sendt søknaden utenfor COCO.','I submitted this application outside COCO.','درخواست را خارج از کوکو ارسال کرده‌ام.')}</label>
+    ${submitButton(t('Oppdater status','Update status','ثبت وضعیت'))}
+   </form>${button('place:'+id,t('Avbryt','Cancel','انصراف'),'addmore')}`,'sheetbody market-sheet')
+ formHandler('#external-submission',async values=>{
+   if(!values.alreadySent)return
+   const form=$('#external-submission')
+   await marketRpc('marketSave',{id,changed,data})
+   if(!form.isConnected||!sheet.open)return
+   close()
+   await manage()
+   if(marketRoom())say(t('Søknad registrert','Application recorded','درخواست ثبت شد')+' ✓')
+ })
+}
 function marketDetails(id){
  const row=findMarket(id);if(!row)return
  if(row.brief)return fullMarket(row,()=>marketDetails(id))
@@ -694,7 +723,7 @@ function marketDetails(id){
   ${d.evidence?'<p class="source-note" dir="auto">'+esc(d.evidence)+'</p>':''}
   <dl>${details(w.fee,d.fee)+details(w.requirements,d.requirements)+details(w.terms,d.terms)}</dl>
   <div class="atlas-sources">${links}</div>
-  <div class="market-tools">${button('editMarket:'+id,ic('edit',17)+shiftWords().edit,'soft-action')}${row.suggested||canApply&&d.status==='apply'?'':button('letters:'+id,w.letters,'soft-action')}</div>
+  <div class="market-tools">${canRecordSubmission(row)?button('externalSubmission:'+id,ic('check',17)+externalLabel(),'soft-action external-mark'):''}${button('editMarket:'+id,ic('edit',17)+shiftWords().edit,'soft-action')}${row.suggested||canApply&&d.status==='apply'?'':button('letters:'+id,w.letters,'soft-action')}</div>
   ${canApply?`<div class="apply-actions">${orgLink(dst,applyLabel,'soft-action')}${d.status==='apply'?button('letters:'+id,t('Se utkast','Review drafts','بررسی پیش‌نویس‌ها'),'btn sun'):button('prepare:'+id,botIntro(row)?ic('edit',16)+t('Grok-utkast','Grok draft','پیش‌نویس Grok'):w.agent,'btn sun')}</div>`:''}
  </div>`,'sheetbody market-sheet')
 }
@@ -891,13 +920,15 @@ function letterFacts(c){
 function presentLetter(row,confirmed=false){
  const c=row.contents,w=marketWords(),draft=row.state==='draft',mail=!!c.recipient
  const currentMarket=findMarket(row.market)
- const usable=role==='owner'&&desk.providers?.email&&mail&&draft&&c.from===desk.providers.from&&currentMarket&&acceptsMarket(currentMarket.data)&&!missingProfile(c.fields)
+ const readOnly=draft&&!canRecordSubmission(currentMarket)
+ const usable=!readOnly&&role==='owner'&&desk.providers?.email&&mail&&draft&&c.from===desk.providers.from&&currentMarket&&acceptsMarket(currentMarket.data)&&!missingProfile(c.fields)
  const data=companyLabel()
  letterView=row
  const scene=`<span class="stage-label">${letterState(row.state)} · ${c.botReport?'Grok Bot':c.generated?'Grok':t('Firmamal','Company template','الگوی شرکت')} · ${c.language==='sv'?'SV':'NO'}</span><h3 dir="auto">${esc(c.market)}</h3>
  ${mail?`<p>${t('Til','To','به')} <bdi>${esc(c.recipient)}</bdi></p>`:''}`
- if(confirmed||!draft){
+ if(confirmed||!draft||readOnly){
    modal(`${scene}
+   ${readOnly?`<p class="source-note">${t('Lagret utkast','Saved draft','پیش‌نویس ذخیره شده')} · ${currentMarket?statusOf(currentMarket.data):''}</p>`:''}
    ${c.from&&mail?`<p>${t('Fra','From','از')} <bdi>${esc(c.from)}</bdi></p>`:''}
    <h4 dir="auto">${esc(c.subject)}</h4><p class="letter-body" dir="auto">${esc(c.body)}</p>
    ${letterFacts(c)}
@@ -914,7 +945,7 @@ function presentLetter(row,confirmed=false){
   ${field(t('Emne','Subject','موضوع'),'subject','text',c.subject,true,'maxlength="240" dir="auto"')}
   ${longField(t('Søknadstekst','Application','متن درخواست'),'body',c.body,6500,true)}
   <div class="letter-copy-actions">${button('copyAnswer:body',ic('copy',16)+w.copy,'soft-action')}
-  ${mail?orgLink('mailto:'+c.recipient,t('E-postapp','Mail app','ایمیل'),'soft-action'):orgLink(c.apply||c.source,w.form,'soft-action')}</div>
+  ${mail?orgLink('mailto:'+c.recipient,t('E-postapp','Mail app','ایمیل'),'soft-action'):orgLink(c.apply||c.source,!c.apply?w.source:c.apply===c.source?t('Finn skjema','Find form','یافتن فرم'):w.form,'soft-action')}</div>
   ${c.botReport?'':desktopDraft(c.source,c.language)}
   ${mail?'':`<details class="detail-fields" open><summary>${t('Svar til skjema','Form answers','پاسخ فرم')}</summary>
     ${Object.entries(c.fields).filter(([k,v])=>data[k]&&v).map(([k,v])=>button('copyAnswer:'+k,`<span><small>${data[k]}</small><bdi>${esc(v)}</bdi></span>${ic('copy',18)}`,'copy-line')).join('')}</details>`}
@@ -1003,7 +1034,7 @@ Object.assign(ops,{
  atlasMode:key=>{if(key==='map')delete atlasFilters.unmapped;atlasMode=key;scrollTo({top:0,behavior:'instant'});renderDesk()},atlasFilter:filterMarkets,
  clearTown:()=>{localArea=null;if(atlasMode==='map')nordic.home();else renderDesk()},
  clearFilter:()=>{atlasFilters={};localArea=null;atlasCountry='';close();if(atlasMode==='map')nordic.home();else renderDesk()},
- moreMarkets,place:marketDetails,editMarket:id=>marketEditor(id),profile:companyProfile,letters,prepare:prepareLetter,
+ moreMarkets,place:marketDetails,externalSubmission,editMarket:id=>marketEditor(id),profile:companyProfile,letters,prepare:prepareLetter,
  readLetter:i=>presentLetter(letterList[Number(i)]),returnLetter:()=>presentLetter(letterView),
  makeLetter:createLetter,copyAnswer,copyGrok,deliverLetter,grok:showReports,
  useMenu:()=>{
