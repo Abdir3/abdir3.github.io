@@ -1935,7 +1935,7 @@ async function readTicket(){
  if(linked)history.replaceState(null,'',location.pathname+'#order')
  if(o.status!==2)dismissPass()
  const eta=pickupTiming(o)
- const key=[o.num,o.status,o.refunded,lang,o.smsOptIn,o.smsIssue,o.kitchenStale].join('.')
+ const key=[o.num,o.status,o.refunded,o.removed,lang,o.smsOptIn,o.smsIssue,o.kitchenStale].join('.')
  if($('.orderpaper')?.dataset.key===key){
    $('#pickup-gap')?.remove()
    const time=$('.pickup-eta')
@@ -1964,10 +1964,11 @@ async function readTicket(){
  const detailsOpen=!justReady&&$('.ticket-details')?.open
  const pickupNote=o.status>=3||o.siteTest||o.demo?'':o.pickupText?o.pickupText[lang]:copyFor('pickup')
  app.innerHTML=nav()+`<section class="orderpaper ${ready?'done':''}" data-key="${key}" data-status="${o.status}">
- <div class="tickethead" role="status"><h2>${o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
+ <div class="tickethead" role="status"><h2>${o.removed?t('Tatt ut av køen','Removed from queue','از صف خارج شد'):o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
  ${eta?`<p class="pickup-eta${o.kitchenStale?' outdated':''}">${esc(eta)}</p>`:''}
  ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle()}</button>`:''}</div>
+ ${o.removed?`<p class="pickup-note" role="status">${t('Vis nummeret til betjeningen før du bestiller på nytt.','Show your number to the staff before ordering again.','پیش از سفارش دوباره، شماره را به کارکنان نشان دهید.')}</p>`:''}
  ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status>=3?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}"${s===o.status?' aria-current="step"':''}>${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
  ${o.status<3&&!site.sandbox?customerLine():''}

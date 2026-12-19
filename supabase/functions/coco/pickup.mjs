@@ -125,12 +125,14 @@ export async function allocatePickup(q,truck,siteTest=false){
   // restored with Undo. The upsert locks today's counter while we skip numbers.
   const earlier=await q(`select pickup_num from coco.orders where truck=$1
     and pickup_day<>$2::date and pickup_num>=$3
-    and ((state='paid' and (stage<3 or (stage=3 and updated>=now()-interval '10 seconds')))
+    and ((state='paid' and (stage<3 or (stage=3 and (updated>=now()-interval '10 seconds'
+          or (snapshot->'kitchen'->>'removed'='true' and updated>=now()-interval '15 minutes')))))
       or (channel='cash' and state='pending'))`,[truck,row.day,row.number])
   // Unexpired D tickets created before the switch share the same display.
   const previous=siteTest?await q(`select number as pickup_num from coco_demo.tickets
     where truck=$1 and number>=$2 and created>now()-interval '24 hours'
-    and (stage<3 or updated>=now()-interval '10 seconds')`,[truck,row.number]):[]
+    and (stage<3 or updated>=now()-interval '10 seconds'
+      or (snapshot->'kitchen'->>'removed'='true' and updated>=now()-interval '15 minutes'))`,[truck,row.number]):[]
   if(earlier.length||previous.length){
     const used=new Set([...earlier,...previous].map(o=>o.pickup_num))
     const first=row.number

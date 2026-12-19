@@ -605,6 +605,38 @@ html[lang=fa] .truck-choice bdi{letter-spacing:0;line-height:1.45}
 .voicepanel .voice-accept{position:sticky;bottom:0;background:var(--cream);padding-block:8px;z-index:2}
 .voicepanel textarea{min-height:76px}
 @media(prefers-reduced-motion:no-preference){.ticket.incoming{animation:incoming .18s ease-out}@keyframes incoming{from{opacity:.48}}}
+/* Kitchen service controls. Pair common tasks and give every toggle a
+   textual state, keeping the original stage and cash actions stationary. */
+.service-tools .kentries{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.service-tools .kentry{display:flex;flex-direction:column;align-items:flex-start;justify-content:flex-start;font-size:15px;line-height:1.24;gap:8px;min-height:74px;padding:12px;overflow-wrap:anywhere}
+.service-tools .kentry svg{flex:none}
+.service-tools .find-in-menu{background:#ffdc53}
+.service-tools .kentry[data-do=adjust]{background:#c9f6eb}
+.service-tools .kentry:is([data-do=logout],[data-do=quit]){grid-column:1/-1;flex-direction:row;align-items:center;min-height:44px;background:transparent;border:1px solid #14171928}
+.service-tools .kentry:active{background:#ffd864}
+.kitchen .service-control{max-width:min(510px,calc(100vw - 16px));padding:clamp(16px,4vw,28px);overflow-wrap:anywhere}
+.service-control h3{font-size:clamp(21px,5.5vw,28px);padding-inline-end:32px;line-height:1.25}
+.service-control form{margin-block:14px}
+.service-control .station-stock[hidden]{display:none}
+.service-control .station-stock{display:block;margin-block:18px}
+.service-control .service-wait,.service-control .te-stock-line,.service-control .station-links{display:flex;align-items:center;gap:10px;justify-content:space-between;margin-block:8px;font-weight:800;flex-wrap:wrap}
+.service-control .service-wait input{margin:0;max-width:88px;min-height:44px;text-align:center;font-weight:800}
+.service-control .service-presets{display:flex;gap:6px;margin:10px 0 18px}
+.service-control .service-presets button{flex:1;min-width:0;border:1px solid #142a2c32;border-radius:12px;min-height:44px;font-size:16px;font-weight:780;color:#162324;background:white}
+.service-control .service-presets button[aria-pressed=true]{color:white;background:#162324}
+.service-control .stock-row{display:flex;align-items:center;gap:10px;min-height:56px;background:white;border:1px solid #18202228;line-height:1.22;border-radius:12px;padding:10px 12px;margin:5px 0;cursor:pointer}
+.service-control .stock-row bdi{font-weight:750;font-size:16px}
+.service-control .stock-row span{margin-inline-start:auto;font-size:13px;font-weight:800;color:#186652}
+.service-control .stock-row input{width:22px;height:22px;margin:0;accent-color:#a6291f;flex:none}
+.service-control .station-stock .stock-row:has(:checked),.service-control #station-pause .stock-row:not(:has(:checked)){background:#ffe5e0}
+.service-control .station-stock .stock-row:has(:checked) span,.service-control #station-pause .stock-row:not(:has(:checked)) span{color:#932828}
+.service-control #station-pause .stock-row input{accent-color:#12654d}
+.service-control .stock-apply{padding-block:6px;position:sticky;bottom:0;background:var(--cream);z-index:1}
+.service-control :is(.stock-apply,#station-pause) .btn{margin-top:7px;min-height:50px}
+@media(max-width:380px){
+ .kitchen .service-tools{padding:18px 15px}
+ .service-tools .kentry{font-size:14px;padding:10px}
+}
 /* A single scroll surface. The stage buttons and the cashier stay in reach. */
 .kitchen #app{--gutter:clamp(9px,1.5vw,24px);--board:#141719;--paper:#fffcf3;min-height:100dvh;overflow-y:auto;background:var(--board);padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
 .kitchen #app :is(.kbar,.kjump,#service-notices,#order-undo){flex:none;min-width:0}
@@ -781,6 +813,27 @@ html[lang=fa] .kitchen .ticket .num{font-family:Anton,Impact,sans-serif;letter-s
  .kitchen .rush .ticket-copy{padding-inline:8px}
  .kitchen .rush .ticket .row small{padding:2px 4px}
  .kitchen .rush .nextstage{font-size:14px;padding-inline:3px}
+}
+/* The number is the secondary action in the compact rush view. Text stays
+   attached to it while the primary stage action stays on the opposite edge. */
+.kitchen .kbar .queue-tools{width:auto;min-width:52px;gap:6px;padding:0 12px;font-size:15px;font-weight:800;background:#273437;color:#fff}
+.kitchen .moreopt{display:flex;align-items:center;justify-content:center;gap:5px;width:auto;min-width:52px;color:#252724;letter-spacing:0;font-size:14px;font-weight:800;padding-inline:10px}
+.kitchen .rush .ticket-top{padding-block-end:28px}
+.kitchen .rush .moreopt{justify-content:center;align-items:flex-end;gap:4px;padding-block-end:6px;color:#22241f;font-size:13px;letter-spacing:0;line-height:15px}
+.kitchen .prep-line{display:flex;align-items:baseline;gap:4px}
+.kitchen .prep-line+.prep-line{border-top:1px dashed #19171533;margin-top:6px;padding-top:6px}
+.kitchen .prep-line>.row{min-width:0;flex:1}
+.kitchen .prep-line.packed svg{color:#08614e;flex:none}
+.kitchen .prep-line.packed .line-dish{color:#075943}
+.kitchen .prep-note{display:flex;align-items:baseline;gap:6px;font-size:clamp(15px,3cqi,18px);font-weight:800;line-height:1.34;margin-top:8px;background:#ffecac;color:#382e13;padding:7px 8px;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere}
+.kitchen .prep-note svg{flex:none;align-self:start;margin-top:2px}
+.kitchen .remove-slip,.kitchen .kentries .clear-test{color:#982627}
+.kitchen .remove-slip{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;background:transparent;width:100%;margin-top:6px;font-weight:780}
+@media(max-width:900px){
+ .kitchen .kbar .queue-tools{flex-direction:column;gap:2px;line-height:1;padding:0 4px;font-size:12px}
+}
+@container slip (max-width:385px){
+ .kitchen .lanes:not(.rush) .moreopt{flex-direction:column;gap:1px;padding-inline:7px;font-size:13px}
 }
 /* A shared window or a single truck can use the same public display. */
 .display{background:#101719;color:var(--cream)}

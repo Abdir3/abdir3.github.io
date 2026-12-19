@@ -1,4 +1,5 @@
 import {requireOK as ok, uuid, demoQuote} from './catalog.mjs'
+import {withPrep} from './ticket-tools.mjs'
 import {receiptWithQueue} from './pickup.mjs'
 
 // Demo tickets are deliberately outside the payment lifecycle. A negative
@@ -7,7 +8,7 @@ export function ticket(row){
  const d=row.snapshot
  return {num:-row.number,pickup:row.number,truck:row.truck,truckName:d.truckName,
    location:d.location,created:new Date(row.created).toISOString(),eta:d.eta,
-   ready:row.ready?new Date(row.ready).toISOString():null,status:row.stage,
+   ready:row.ready?new Date(row.ready).toISOString():null,status:d.kitchen?.removed?4:row.stage,...(d.kitchen?.removed?{removed:true}:{}),
    items:d.items,amount:d.cents/100,currency:'NOK',channel:'demo',demo:true}
 }
 const alive="created>now()-interval '24 hours'"
@@ -66,18 +67,19 @@ export function rehearsals(db,store){
    return {...ticket(row),...(row.public_queue?{queue:row.public_queue}:{}),...(row.queue_window?{queueWindow:row.queue_window}:{})}
  }
  async function queue(truck){
-   return (await db.query(`select * ${waiting} and ($1::text is null or truck=$1) order by created,number`,[truck])).map(ticket)
+   return (await db.query(`select * ${waiting} and ($1::text is null or truck=$1) order by created,number`,[truck])).map(row=>withPrep(ticket(row),row))
  }
  async function board(){
    return db.query(`select number as num,truck,stage as status,true as demo ${waiting} order by created,number`)
  }
  async function move(p,truck){
-   ok(Number.isSafeInteger(p.num)&&p.num<0&&Number.isInteger(p.from)&&Number.isInteger(p.status)&&
+   ok(Number.isSafeInteger(p.num)&&p.num<0&&Number.isInteger(p.from)&&p.from>=0&&p.from<=3&&Number.isSafeInteger(p.revision??0)&&Number.isInteger(p.status)&&
      Math.abs(p.status-p.from)===1&&p.status>=0&&p.status<=3)
    const [o]=await db.query(`update coco_demo.tickets set stage=$3,updated=now(),
      ready=case when $3=2 and $2=1 then now() when $3<2 then null else ready end
      where number=$1 and stage=$2 and ($4::text is null or truck=$4) and ${alive}
-     and ($3>$2 or updated>=now()-interval '10 seconds') returning number`,[-p.num,p.from,p.status,truck])
+     and coalesce((snapshot->'kitchen'->>'revision')::int,0)=$5 and snapshot->'kitchen'->>'removed' is distinct from 'true'
+     and ($3>$2 or updated>=now()-interval '10 seconds') returning number`,[-p.num,p.from,p.status,truck,p.revision??0])
    ok(o,'stale',409)
    return true
  }

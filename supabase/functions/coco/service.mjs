@@ -3,6 +3,7 @@ import {rehearsals,ticket as demoTicket} from './demo.mjs'
 import {messages} from './sms.mjs'
 import {shopAddress} from './site.mjs'
 import {payments} from './payments.mjs'
+import {ticketTools,withPrep} from './ticket-tools.mjs'
 import {cashDesk} from './cash.mjs'
 import {testDomain} from './google-pay.mjs'
 import {digest} from './test-settings.mjs'
@@ -24,8 +25,8 @@ export function mobileNumber(raw){
 
 export const stamp=d=>d?new Date(d).toISOString():null
 export function ticket(o){
-  const {selection,receiptHome,...details}=o.snapshot
-  return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:o.stage,...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
+  const {selection,receiptHome,kitchen,...details}=o.snapshot
+  return {num:o.num,pickup:o.pickup_num,truck:o.truck,status:kitchen?.removed?4:o.stage,...(kitchen?.removed?{removed:true}:{}),...details,amount:o.amount/100,smsIssue:!!o.sms_issue,
     created:stamp(o.paid),ready:stamp(o.ready),currency:'NOK',name:o.guest,channel:o.channel,refunded:o.refunded/100}
 }
 export function service({db,env,stripe,send,identity,marketTransport,readPlaces,clock=()=>Date.now(),testProfile}){
@@ -72,6 +73,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     return row
   }
   const practice=rehearsals(db,store)
+  const tools=ticketTools(db,siteTest)
   // Only authenticated staff see these summaries. Match the internal order id,
   // never the daily, per-truck number printed on the customer's receipt.
   async function pickupMessages(truck=null){
@@ -188,12 +190,13 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     return counter?ticket(row):atTruck?cash.status(row):webWallet?wallet.begin(row):pay.begin(row)
   }
   async function move(p,actor,truck){
-    ok(Number.isInteger(p.num)&&Number.isInteger(p.from)&&Number.isInteger(p.status)&&Math.abs(p.status-p.from)===1&&p.status>=0&&p.status<=3)
+    ok(Number.isInteger(p.num)&&p.num>0&&Number.isInteger(p.from)&&p.from>=0&&p.from<=3&&Number.isSafeInteger(p.revision??0)&&Number.isInteger(p.status)&&Math.abs(p.status-p.from)===1&&p.status>=0&&p.status<=3)
     return db.tx(async q=>{
       const [o]=await q(`update coco.orders set stage=$3, updated=now(),
         ready=case when $3=2 and $2=1 then now() when $3<2 then null else ready end
         where num=$1 and stage=$2 and state='paid' and ($4::text is null or truck=$4)
-        and ($3>$2 or updated>=now()-interval '10 seconds') returning *`,[p.num,p.from,p.status,truck])
+        and coalesce((snapshot->'kitchen'->>'revision')::int,0)=$5 and snapshot->'kitchen'->>'removed' is distinct from 'true'
+        and ($3>$2 or updated>=now()-interval '10 seconds') returning *`,[p.num,p.from,p.status,truck,p.revision??0])
       ok(o,'stale',409)
       await q(siteTest?"insert into coco_site_test.audit(actor,action,subject) values ($1,$2,$3)":
         "insert into coco.audit(actor,action,subject) values ($1,$2,$3)",[actor,'stage '+p.status,String(p.num)])
@@ -214,7 +217,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       if(action==='track')return practice.track(p,siteTest)
       if(action==='board'&&!Array.isArray(p.pages))return practice.board()
       if(action==='board')return laneWindow(db.query,{demo:true,board:true,pages:p.pages,truck:p.station})
-      ok(['queue','move'].includes(action))
+      ok(['queue','move','ticketChange','removedTickets'].includes(action))
     }
     if(action==='board'){
       if(Array.isArray(p.pages))return laneWindow(db.query,{siteTest,board:true,pages:p.pages,truck:p.station})
@@ -302,6 +305,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
       // Send images only when the menu has changed, even during busy service.
       const open=config.trucks.filter(t=>openTruck(config,t.id)).map(t=>t.id)
       return {role,truck,rev,selling,open,online,demoOrders,
+        ...(role&&(!testProfile||siteTest)?{orderTools:true}:{}),
         stations:role==='owner'||role==='manager'?present.map(p=>p.truck):undefined,
         salesSite:address,cash:cashEnabled,
         ...(siteTest||cashEnabled?{paymentMethods:[...(stripeOnline?['stripe']:[]),...(walletEnabled?['vipps']:simulateVipps?['vipps-sim']:[]),...(cashEnabled?['cash']:[])]}:{}),
@@ -319,7 +323,15 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     }
     if(action==='membership')return {role,truck}
     if(siteTest)ok(!['refund','counter'].includes(action),'closed',409)
-    if(role==='kitchen')ok(['queue','move','counter','confirmCash','availability'].includes(action),'denied',403)
+    if(role==='kitchen')ok(['queue','move','counter','confirmCash','dismissCash','ticketChange','availability'].includes(action),'denied',403)
+    if(['ticketChange','removedTickets','clearStation','dismissCash'].includes(action)){
+      ok(!testProfile||siteTest,'denied',403)
+      if(action==='dismissCash')return cash.dismiss(p,actor,truck)
+      const staff={role,actor,truck}
+      if(action==='removedTickets')return tools.removed(p,staff)
+      if(action==='clearStation')return tools.clear(p,staff)
+      return tools.change(p,staff)
+    }
     if(action==='marketReport')return openReport(db,p.id)
     if(action==='requestResearch')return queueRequest(db,env,p,readPlaces)
     if(action==='cancelResearch')return cancelRequest(db,p.id)
@@ -362,10 +374,10 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
             and b.kind=case when o.stage=2 then 'ready' else 'receipt' end
           where o.state='paid' and o.stage<3 and ($1::text is null or o.truck=$1) order by o.paid,o.num`,[truck])
         const tickets=orders.map(o=>{
-          if(o.rehearsal)return demoTicket({...o,number:o.pickup_num,created:o.paid})
+          if(o.rehearsal)return withPrep(demoTicket({...o,number:o.pickup_num,created:o.paid}),o)
           const row=ticket({...o,sms_issue:['failed','undelivered','unknown'].includes(o.message_state)})
           if(o.stage===2&&o.message_state)row.pickupSms=o.message_state
-          return row
+          return withPrep(row,o)
         })
         const waiting=p.withCash===true?{cashWaiting:cashEnabled&&!p.demo?await cash.waiting(scope):[]}:{}
         if(batch){
@@ -474,6 +486,8 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
           stage=case when state='paid' and stage<3 then 3 else stage end
           where submitted<now()-interval '24 hours' and (guest<>'' or contact is not null or (state='paid' and stage<3))`)
         else await db.query("update coco.orders set guest='',contact=null,consent=null where (guest<>'' or contact is not null) and submitted<now()-interval '24 hours' and (stage>=3 or state='rejected')")
+        if(!testProfile||siteTest)await db.query(`update coco.orders set snapshot=snapshot #- '{kitchen,note}'
+          where stage>=3 and submitted<now()-interval '24 hours' and snapshot->'kitchen'->>'note' is not null`)
         lastSweep=clock()
       }
     }finally{

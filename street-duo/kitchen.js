@@ -23,12 +23,24 @@ let activeLane=allStages,lastSynced=0,queueSequence=0,queueDirty=false,barDirty=
 const fingers=new Set(),frozen=()=>sheet.open||fingers.size>0;
 
 const undoText=()=>t('Angre','Undo','بازگردانی');
+const queueLabel=()=>t('Kø','Queue','صف')
+const queueToolsLabel=()=>t('Administrer kø','Manage queue','مدیریت صف')
+const editTicketLabel=()=>t('Endre','Edit','ویرایش')
+const ticketModules=()=>Promise.all([staffModule('ticket-editor.js'),staffModule('ticket-editor.css')])
+const canHandleQueue=()=>service.orderTools&&['owner','manager'].includes(role)
+async function openTicketTools(k,v,b){
+ const area=viewKey
+ if(!service.orderTools||editingMove||!role||active!=='kitchen')return
+ await ticketModules()
+ if(area!==viewKey||active!=='kitchen'||!role||!b.isConnected)return
+ return cocoTicketEditor(k,v,b)
+}
 const toolsText=()=>t('Flere valg','More options','گزینه‌های بیشتر');
 const soundText=()=>sound?t('Slå av lyd','Mute','قطع صدا'):t('Slå på lyd','Enable sound','فعال کردن صدا');
 icons.pickupSearch='M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15.5 15.5 21 21'
 const findLabel=()=>t('Finn ordre','Find order','یافتن سفارش')
 const pauseText=()=>isPaused()?t('Åpne for ordrer','Resume orders','پذیرش سفارش‌ها'):t('Sett på pause','Pause orders','توقف سفارش‌ها');
-const affected=()=>mode==='both'?fleet().map(v=>v.id):[mode],isPaused=()=>affected().length>0&&affected().every(m=>config.pause.includes(m));
+const affected=()=>mode==='both'?fleet(true).map(v=>v.id):[mode],isPaused=()=>affected().length>0&&affected().every(m=>config.pause.includes(m));
 function kbar(){
  if(site.sandbox)return `<div class="kbar"><div class="flex"><bdi>COCO Taco · TEST</bdi>
   <span class="connection" id="connection" role="status"></span></div>
@@ -42,16 +54,19 @@ function kbar(){
   ${iconBtn('sound',sound?'sound':'mute',soundText(),'kbutton audio-toggle')}
  ${iconBtn('pause',isPaused()?'start':'pause',pauseText(),'kbutton pause-toggle '+(isPaused()?'stopped':''))}
  ${iconBtn('voice','mic',t('Snakk','Speak','صحبت'),'kbutton bright')}
- ${iconBtn('moreKitchen','menu',toolsText(),'kbutton')}
+ ${service.orderTools?button('moreKitchen',ic('menu',18)+'<span>'+queueLabel()+'</span>','kbutton queue-tools','aria-haspopup="dialog" aria-label="'+queueToolsLabel()+'"'):iconBtn('moreKitchen','menu',toolsText(),'kbutton')}
  </div></div>`
 }
 function kitchenTools(){
  const entry=(cmd,icon,label,cls='')=>button(cmd,ic(icon,22)+label,'kentry '+cls);
- modal(`<h3>${orderMode()}</h3><p dir="auto">${esc(truckName(mode))}</p>
+ modal(`<h3>${service.orderTools?queueToolsLabel():orderMode()}</h3><p dir="auto">${esc(truckName(mode))}${service.orderTools?' · '+stageTotal():''}</p>
  <div class="kentries">
  ${entry('findTicket','pickupSearch',findLabel(),'find-in-menu')}
+ ${service.orderTools&&cashWaiting.some(selected)?entry('allCash','clock',cashLabel()+' · '+cashWaiting.filter(selected).length):''}
+ ${canHandleQueue()?entry('removedTickets','undo',t('Nylig fjernet','Recently removed','به‌تازگی حذف‌شده')):''}
+ ${canHandleQueue()&&service.siteTest?entry('clearStation','trash',t('Tøm testkø','Clear test queue','پاک کردن صف آزمایشی'),'clear-test'):''}
  ${visibleMessages().length?entry('pickupLog','clock',pickupTitle()):''}
- ${entry('adjust','settings',titleSet().settings+' · '+(truckBy(mode)?.eta||config.eta)+' '+t('min','min','دقیقه'))}
+ ${entry('adjust','settings',t('Ventetid og utsolgt','Wait time & sold out','زمان انتظار و اتمام موجودی'))}
  ${entry('voiceType','edit',t('Skriv kommando','Type command','نوشتن دستور'))}
  ${entry('full','expand',document.fullscreenElement?t('Avslutt fullskjerm','Leave fullscreen','خروج از تمام صفحه'):t('Fullskjerm','Fullscreen','تمام صفحه'))}
  ${service.demoOrders||service.siteTest?'':entry('walkup','plus',counterTitle())}
@@ -69,6 +84,10 @@ function connection(){
  const flags=[];
  if(offline)flags.push(ic('clock',17)+t('Sist oppdatert','Last sync','آخرین به‌روزرسانی')+' '+(lastSynced?new Date(lastSynced).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'));
  if(isPaused())flags.push(ic('pause',16)+t('Tar ikke imot nye ordrer','New orders paused','سفارش جدید پذیرفته نمی‌شود'));
+ if(mode==='both'&&!isPaused()){
+   const count=affected().filter(id=>config.pause.includes(id)).length
+   if(count)flags.push(ic('pause',16)+t('På pause','Paused','متوقف')+' · '+count)
+ }
  if(!sound)flags.push(ic('mute',17)+t('Lyd av','Sound off','صدا قطع است'));
  const markup=flags.map(s=>'<span>'+s+'</span>').join('');
  if(notices.dataset.content!==markup){notices.dataset.content=markup;notices.innerHTML=markup}
@@ -186,6 +205,7 @@ function cashDialog(id){
     <p>${o.siteTest?cashTestNotice():t('Sjekk nummeret og ta imot pengene før du bekrefter.','Check the number and collect the cash before confirming.','پیش از تأیید، شماره را بررسی و وجه نقد را دریافت کنید.')}</p>
     <div class="err" role="alert"></div>
     ${button('confirmCash',ic('check')+label,'btn dark full','disabled')}
+    ${service.orderTools?button('dismissCash',ic('trash',17)+t('Fjern ubetalt ordre','Remove unpaid order','حذف سفارش پرداخت‌نشده'),'remove-slip','disabled'):''}
    </div>
  </div>`,'sheetbody cash-dialog')
  refreshCashCheck()
@@ -205,6 +225,8 @@ function refreshCashCheck(){
    box.querySelector('.cash-actions p').hidden=!!message&&!service.siteTest
  }
  btn.disabled=!!(editingMove||error)
+ const dismiss=box.querySelector('[data-do=dismissCash]')
+ if(dismiss)dismiss.disabled=btn.disabled
  if(!btn.disabled)return o
 }
 async function confirmCash(btn){
@@ -296,12 +318,16 @@ function openPickupLog(){
 }
 const ticketKey=o=>o.num+'-'+o.status;
 const queueFor=s=>queue.filter(o=>o.status===s&&selected(o)).sort((a,b)=>Date.parse(a.created)-Date.parse(b.created)||(a.pickup??a.num)-(b.pickup??b.num));
-const ticketStamp=o=>JSON.stringify([o.items,o.pickup,o.note,o.created,o.name,o.ready,o.refunded,o.channel,o.vippsSimulated,o.siteTest,truckName(o.truck),truckPaint(o.truck)]);
+const prepLines=o=>!o.packed?.length?lines(o):o.items.map((i,n)=>{
+ const done=o.packed.includes(n)
+ return `<div class="prep-line ${done?'packed':''}">${done?ic('check',17):''}${lines({items:[i]})}</div>`
+}).join('')
+const ticketStamp=o=>JSON.stringify([o.revision,o.items,o.pickup,o.note,o.created,o.name,o.ready,o.refunded,o.channel,o.vippsSimulated,o.siteTest,truckName(o.truck),truckPaint(o.truck)]);
 function ticketHTML(o){
  const s=o.status,code=pickupCode(o)
  const channel=o.demo?demoName():o.vippsSimulated?simulatedWalletLabel():channelName(o.channel)+(o.siteTest?' · TEST':'')
  const action=s===0?t('Start','Start','شروع'):readyLabels()[s]
- return `<article class="ticket" data-stamp="${esc(ticketStamp(o))}" data-ticket="${ticketKey(o)}">
+ return `<article class="ticket" data-stamp="${esc(ticketStamp(o))}" data-revision="${o.revision||0}" data-ticket="${ticketKey(o)}">
  <div class="ticket-top">
    <span class="ticket-stage">${statusName(s)}</span>
    <bdi class="num${code.length>5?' extended':''}" dir="ltr">${code}</bdi>
@@ -313,12 +339,13 @@ function ticketHTML(o){
     ${mode==='both'?`<span class="ticket-truck" style="--vehicle:${currentPaint(o.truck)}"><bdi>${esc(truckName(o.truck))}</bdi></span>`:''}
     ${o.name&&!o.demo?`<bdi>${esc(o.name)}</bdi>`:''}<span class="ticket-channel">${esc(channel)}</span>
    </div>
-   <div class="ticketlines">${lines(o)}</div>
+   <div class="ticketlines">${prepLines(o)}</div>
    ${o.note?`<p class="warn"><strong>!</strong><bdi>${esc(o.note)}</bdi></p>`:''}
+   ${o.kitchenNote?`<div class="prep-note">${ic('edit',15)}<bdi>${esc(o.kitchenNote)}</bdi></div>`:''}
    <div class="ticket-message" role="status" data-sms="${esc(o.pickupSms||String(o.smsIssue))}">${ticketMessage(o)}</div>
  </div>
  <div class="ticket-actions">
-  ${button('options:'+o.num,'•••','moreopt','aria-label="'+t('Valg','Options','گزینه‌ها')+' '+code+'"')}
+  ${button('options:'+o.num,ic(service.orderTools?'edit':'menu',15)+'<span>'+(service.orderTools?editTicketLabel():t('Info','Info','جزئیات'))+'</span>','moreopt','aria-haspopup="dialog" aria-label="'+(service.orderTools?editTicketLabel():t('Valg','Options','گزینه‌ها'))+' '+code+'"')}
   ${button('move:'+o.num+':'+s,action+ic(s===2?'check':'arrow',19),'btn nextstage','aria-label="'+readyLabels()[s]+' '+code+'"')}
  </div></article>`
 }
@@ -531,9 +558,9 @@ function renderUndo(){
  box.innerHTML=`<div class="move-feedback">${m?`<span><bdi dir="ltr">${pickupCode(m)}</bdi> · ${statusName(m.from)}</span>`:''}<div id="pickup-feedback"></div></div>${m?button('undo',ic('undo',18)+undoText(),'reverse-order'):''}`
  refreshPickupSummary()
 }
-function rememberMove(num,from,status,undo=false){
+function rememberMove(num,from,status,undo=false,revision=0){
  clearTimeout(undoTimer);
- lastMove=undo?null:{num,demo:num<0,siteTest:!!service.siteTest,pickup:queue.find(o=>o.num===num)?.pickup,from:status,status:from};
+ lastMove=undo?null:{num,revision,demo:num<0,siteTest:!!service.siteTest,pickup:queue.find(o=>o.num===num)?.pickup,from:status,status:from};
  if(lastMove)undoTimer=setTimeout(()=>{lastMove=null;renderUndo()},10000);
  renderUndo()
 }
@@ -671,16 +698,17 @@ async function kitchen(){
    history.replaceState({staffNext:'kitchen'},'','#manage')
    return route()
  }
+ if(service.orderTools)ticketModules().catch(()=>{})
  mode=role==='kitchen'?service.truck:get('mode','both')
  if(!fleet().some(v=>v.id===mode))mode='both';
  loaded=false;lastSynced=0;activeLane=allStages;recentPickup=[];cashWaiting=[];laneInfo=[];loadingPages=null;kitchenPages=[0,0,0];await syncQueue();wake()
 }
-async function moveTicket(num,from,status,undo=false){
+async function moveTicket(num,from,status,undo=false,revision=undo?lastMove?.revision:0){
  if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
  try{
-  await rpc('move',{num,from,status,device,demo:num<0});
+  await rpc('move',{num,from,status,device,demo:num<0,...(revision?{revision}:{})});
   if(active!=='kitchen')return;
-  rememberMove(num,from,status,undo);
+  rememberMove(num,from,status,undo,revision);
   if(sheet.open)close();
   await syncQueue()
  }catch(e){
@@ -688,17 +716,114 @@ async function moveTicket(num,from,status,undo=false){
   throw problem(e.message==='stale'?stale():errorMsg())
  }finally{editingMove=false}
 }
-async function setPause(){
- const list=affected(),stop=!isPaused();let pause=config.pause.filter(s=>!list.includes(s));if(stop)pause.push(...list);
- await changeCfg({...config,pause});drawKitchen();
- say(stop?paused():t('Åpent','Open','باز است'))
+let changingService=false
+const serviceTrucks=()=>fleet(true).filter(v=>mode==='both'||v.id===mode)
+function setPause(){
+ if(changingService)return
+ const live=serviceTrucks()
+ if(!live.length)return say(t('Ingen aktive vogner','No active trucks','ماشین فعالی نیست'))
+ if(mode!=='both')return applyPause(live.map(v=>v.id),!isPaused())
+ // A mixed shift must never reopen a previously paused truck by accident.
+ const stopped=live.filter(v=>config.pause.includes(v.id))
+ const current=new Set(stopped.map(v=>v.id))
+ modal(`<h3>${t('Ordremottak','Taking orders','پذیرش سفارش')}</h3>
+   <p>${t('Velg hvilke vogner som skal ta imot nye ordrer. Køen fortsetter som før.','Choose which trucks can take new orders. Existing tickets stay in the queue.','ماشین‌های پذیرندهٔ سفارش را انتخاب کنید. سفارش‌های فعلی در صف می‌مانند.')}</p>
+   <form id="station-pause">
+     <div class="service-presets">
+       ${button('allOff',t('Pause alle','Pause all','توقف همه'),'')}
+       ${button('allOn',t('Åpne alle','Resume all','فعال کردن همه'),'')}
+     </div>
+     ${live.map((v,i)=>`<label class="stock-row"><input type="checkbox" value="${i}" ${current.has(v.id)?'':'checked'}>
+       <bdi>${esc(v.name)}</bdi><span></span></label>`).join('')}
+     ${submitButton(txtSave())}
+   </form>`,'sheetbody service-control')
+ const form=$('#station-pause')
+ const checks=[...form.querySelectorAll('input')]
+ const update=()=>{
+   for(const el of checks)el.parentNode.querySelector('span').textContent=el.checked?t('Aktiv','Enabled','فعال'):t('Pauset','Paused','متوقف')
+   form.querySelector('button:not([type=button])').disabled=!checks.some((el,i)=>el.checked===current.has(live[i].id))
+ }
+ form.onchange=update
+ for(const b of form.querySelectorAll('[data-do]'))b.onclick=e=>{
+   e.stopPropagation()
+   for(const el of checks)el.checked=b.dataset.do==='allOn'
+   update()
+ }
+ update()
+ formHandler('#station-pause',async()=>{
+   const next=config.pause.filter(id=>!live.some(v=>v.id===id))
+   checks.forEach((el,i)=>{if(!el.checked)next.push(live[i].id)})
+   await saveServicePause(next)
+ })
+}
+function applyPause(list,stop){
+ const pause=config.pause.filter(s=>!list.includes(s))
+ if(stop)pause.push(...list)
+ return saveServicePause(pause)
+}
+async function saveServicePause(pause){
+ if(changingService)return
+ changingService=true
+ const current=$('#station-pause')
+ try{
+   await changeCfg({...config,pause})
+   if(active!=='kitchen')return
+   if(current?.isConnected)close()
+   drawKitchen()
+   const n=serviceTrucks().filter(v=>pause.includes(v.id)).length
+   say(n?t('Vogner på pause','Trucks paused','ماشین‌های متوقف')+' · '+n:t('Åpent','Open','باز است'))
+ }finally{changingService=false}
 }
 function adjust(){
- modal(`<h3>${titleSet().settings}</h3>
- <form id="adjust">${field(t('Ventetid (min)','Wait (min)','زمان انتظار'), 'eta','number',truckBy(mode)?.eta||config.eta,true,'min="1" max="180"')}
- ${config.menu.filter(p=>selected(p)&&!p.hidden&&!truckBy(p.truck)?.archived).map(p=>`<label class="checkline"><input type="checkbox" name="${p.id}" ${p.sold?'checked':''}>${esc(nameOf(p))} · ${sold()}</label>`).join('')}
- ${submitButton(txtSave())}</form><br>${langSelect()}<p><a class="textlink" href="#display" target="_blank" rel="noopener">${t('Åpne henteskjerm','Open pickup screen','باز کردن نمایشگر')}</a></p>`,'sheetbody');
- formHandler('#adjust',async d=>{await changeCfg({...config,eta:mode==='both'?+d.eta:config.eta,trucks:allTrucks().map(v=>v.id===mode?{...v,eta:+d.eta}:v),menu:config.menu.map(p=>selected(p)&&!p.hidden?{...p,sold:!!d[p.id]}:p)});close();drawKitchen()})
+ const trucks=serviceTrucks()
+ if(!trucks.length)return
+ const wait=t('Ventetid (min)','Wait (min)','زمان انتظار (دقیقه)')
+ const controls=trucks.map((v,k)=>{
+   const items=config.menu.filter(p=>p.truck===v.id&&!p.hidden)
+   return `<section class="station-stock" data-idx="${k}" ${k?'hidden':''}>
+    <label class="service-wait">${wait}<input type="number" name="${k?'eta-'+k:'eta'}" inputmode="numeric" min="1" max="180" required value="${v.eta||config.eta}"></label>
+    <div class="service-presets">${[5,10,15,20,30].map(n=>`<button type="button" value="${n}">${n}</button>`).join('')}</div>
+    <div class="te-stock-line"><span>${items.length?sold():t('Ingen retter på menyen','No dishes on the menu','غذایی در منو نیست')}</span><output ${items.length?'':'hidden'}></output></div>
+    ${!items.length&&role!=='kitchen'?button('setupMenu:'+v.id,ic('plus',18)+t('Gå til menyen','Open menu editor','ویرایش منو'),'btn dark full'):''}
+    ${items.map(p=>`<label class="stock-row"><input type="checkbox" name="${esc(p.id)}" ${p.sold?'checked':''}><bdi>${esc(nameOf(p))}</bdi><span></span></label>`).join('')}
+   </section>`
+ }).join('')
+ modal(`<h3>${t('Ventetid og utsolgt','Wait time & sold out','زمان انتظار و اتمام موجودی')}</h3>
+   <form id="adjust">
+   ${trucks.length>1?select(t('Matvogn','Food truck','ماشین غذا'),'where',trucks.map((v,i)=>[String(i),esc(v.name)]),'0'):`<bdi>${esc(trucks[0].name)}</bdi>`}
+   ${controls}<div class="stock-apply">${submitButton(txtSave())}</div></form>
+   <div class="station-links">${langSelect()}<a class="textlink" href="#display" target="_blank" rel="noopener">${t('Åpne henteskjerm','Open pickup screen','باز کردن نمایشگر')}</a></div>`,'sheetbody service-control')
+ const form=$('#adjust'),panels=[...form.querySelectorAll('.station-stock')]
+ const switcher=form.querySelector('select')
+ const selectPanel=idx=>{panels.forEach((panel,k)=>{panel.hidden=k!==idx})}
+ if(switcher)switcher.onchange=()=>selectPanel(+switcher.value)
+ panels.forEach((panel,k)=>{
+   const eta=panel.querySelector('input[type=number]')
+   eta.oninvalid=()=>{if(switcher)switcher.value=String(k);selectPanel(k)}
+   const presets=[...panel.querySelectorAll('.service-presets button')]
+   for(const b of presets)b.onclick=()=>{eta.value=b.value;update()}
+   const rows=[...panel.querySelectorAll('[type=checkbox]')]
+   const update=()=>{
+     for(const b of presets)b.setAttribute('aria-pressed',String(eta.value===b.value))
+     panel.querySelector('output').textContent=rows.filter(el=>el.checked).length+' / '+rows.length
+     for(const el of rows)el.parentNode.querySelector('span').textContent=el.checked?sold():t('Tilgjengelig','Available','موجود')
+   }
+   panel.oninput=update
+   panel.onchange=update
+   update()
+ })
+ formHandler('#adjust',async()=>{
+   const delays=new Map(),stock=new Map()
+   panels.forEach((panel,i)=>{
+     const eta=+panel.querySelector('[type=number]').value
+     if(eta!==(trucks[i].eta||config.eta))delays.set(trucks[i].id,eta)
+     for(const el of panel.querySelectorAll('[type=checkbox]'))stock.set(el.name,el.checked)
+   })
+   await changeCfg({...config,trucks:allTrucks().map(v=>delays.has(v.id)?{...v,eta:delays.get(v.id)}:v),
+     menu:config.menu.map(p=>stock.has(p.id)?{...p,sold:stock.get(p.id)}:p)})
+   if(!form.isConnected)return
+   close();drawKitchen();say(t('Lagret','Saved','ذخیره شد'))
+ })
 }
 // Public pickup board. Keep the controls mounted while tickets change.
 let wallState,displaySequence=0
@@ -975,7 +1100,7 @@ function proposeCommand(raw,plan){
   const to=/klar|ready|آماده/.test(m[2])?2:/hentet|collected|picked up|تحویل/.test(m[2])?3:1;
   const o=rows[0];
   if(rows.length!==1||o.status+1!==to||voicePending.some(p=>p.ticket?.num===o.num))fail('ticket');
-  voicePending.push({label:pickupCode(o)+(lang==='fa'?' ← ':' → ')+statusName(to)+' · '+truckName(o.truck),ticket:{num:o.num,from:o.status,status:to,truck:o.truck,created:o.created}});
+  voicePending.push({label:pickupCode(o)+(lang==='fa'?' ← ':' → ')+statusName(to)+' · '+truckName(o.truck),ticket:{num:o.num,from:o.status,status:to,truck:o.truck,created:o.created,revision:o.revision||0}});
   return
  }
  if(active==='kitchen'&&lastMove&&/^(?:undo|angre|برگردان|بازگردانی)$/u.test(s)){
@@ -1162,11 +1287,11 @@ async function commitVoiceTickets(plan,jobs){
  try{
   const fresh=await rpc('queue',{device,demo:!!service.demoOrders});
   if(voiceDraft!==plan||active!==plan.area||plan.role!==role||mode!==plan.mode||config!==plan.base||rev!==plan.rev)throw problem(stale());
-  if(!jobs.every(({ticket:m})=>fresh.filter(o=>o.num===m.num&&o.truck===m.truck&&o.status===m.from&&o.created===m.created).length===1))throw problem(voiceErrors().ticket);
+  if(!jobs.every(({ticket:m})=>fresh.filter(o=>o.num===m.num&&o.truck===m.truck&&o.status===m.from&&o.created===m.created&&(o.revision||0)===m.revision).length===1))throw problem(voiceErrors().ticket);
   for(const {ticket:m} of jobs){
-   const {num,from,status}=m;
-   await rpc('move',{num,from,status,device,demo:num<0});done++;
-   if(active==='kitchen')rememberMove(num,from,status)
+   const {num,from,status,revision}=m;
+   await rpc('move',{num,from,status,device,demo:num<0,...(revision?{revision}:{})});done++;
+   if(active==='kitchen')rememberMove(num,from,status,false,revision)
   }
  }catch(e){
   if(voiceDraft===plan){
@@ -1352,11 +1477,16 @@ async function kitchenAction(k,v,x,b){
  case 'quit':return go('manage');
  case 'pause':return setPause();
  case 'adjust':return adjust();
+ case 'setupMenu':
+   if(!role||role==='kitchen'||!serviceTrucks().some(truck=>truck.id===v))return
+   menuTruck=v;section='menu';return go('manage')
 
  case 'sound':sound=!sound;put('sound',sound);initAudio();if(sound)ding();drawKitchen();return;
  case 'undo':if(lastMove)await moveTicket(lastMove.num,lastMove.from,lastMove.status,true);return;
- case 'move':return moveTicket(+v,+x,+x+1);
+ case 'move':return moveTicket(+v,+x,+x+1,false,Number(b.closest('.ticket')?.dataset.revision)||0)
+ case 'clearStation':case 'removedTickets':case 'dismissCash':return openTicketTools(k,v,b)
  case 'options':{
+   if(service.orderTools)return openTicketTools(k,v,b)
    const o=queue.find(z=>z.num===+v)
    if(!o)throw problem(stale())
    const paid=t('Betalt','Paid','پرداخت شده')

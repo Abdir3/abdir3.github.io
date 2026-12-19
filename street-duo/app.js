@@ -129,7 +129,7 @@ function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('clo
 const close=()=>{sheet.close();sheet.innerHTML=''};
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
- const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','staff','counter','confirmCash','refund','registerGooglePayTest'].includes(action)
+ const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','ticketChange','removedTickets','clearStation','dismissCash','staff','counter','confirmCash','refund','registerGooglePayTest'].includes(action)
  if(staff&&!isLocal){
    const generation=staffGeneration
    if(!syncStaffSession())throw Error('session')

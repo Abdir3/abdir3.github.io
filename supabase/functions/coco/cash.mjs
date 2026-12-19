@@ -34,6 +34,17 @@ export function cashDesk({db,store,price,siteTest,enabled,clock,ticket}){
       return {state:'rejected'}
     })
   }
+  async function dismiss(p,actor,truck){
+    ok(p.confirm===true&&uuid(p.id)&&typeof p.truck==='string'&&Number.isSafeInteger(p.pickup)&&Number.isSafeInteger(p.cents))
+    ok(!truck||truck===p.truck,'denied',403)
+    return db.tx(async q=>{
+      const [o]=await q(discard+` and order_id=$1 and truck=$2 and pickup_num=$3 and amount=$4 and ${valid} returning order_id`,
+        [p.id,p.truck,p.pickup,p.cents])
+      ok(o,'stale',409)
+      await q(`insert into ${siteTest?'coco_site_test':'coco'}.audit(actor,action,subject) values($1,'dismiss cash',$2)`,[actor,o.order_id])
+      return true
+    })
+  }
   async function confirm(p,actor,truck){
     ok(uuid(p.id)&&typeof p.truck==='string'&&Number.isSafeInteger(p.pickup)&&Number.isSafeInteger(p.cents))
     ok(!truck||truck===p.truck,'denied',403)
@@ -61,5 +72,5 @@ export function cashDesk({db,store,price,siteTest,enabled,clock,ticket}){
     return ticket(paid)
   }
   const sweep=()=>db.query(`${discard} and not (${valid})`)
-  return {status,waiting,confirm,cancel,sweep}
+  return {status,waiting,confirm,cancel,dismiss,sweep}
 }

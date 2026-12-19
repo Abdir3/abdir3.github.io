@@ -1,0 +1,56 @@
+/* Private staff tools. The amount and original instructions stay visible
+   while editing. Destructive actions have a separate review screen. */
+.kitchen .ticket-editor{
+ --dark:#152320;--paper:#fffaf0;--muted:#525951;--line:#1b30242a;
+ color:var(--dark);background:var(--paper);width:min(545px,calc(100vw - 24px));
+ padding:clamp(16px,4vw,26px);padding-block-end:max(16px,env(safe-area-inset-bottom));
+ max-height:calc(100dvh - 22px - env(safe-area-inset-top));border-radius:24px;scrollbar-width:thin;
+ text-align:start;overflow-wrap:anywhere;overscroll-behavior:contain
+}
+.ticket-editor .te-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.ticket-editor .x{z-index:2;width:44px;height:44px;inset-block-start:12px;inset-inline: auto 12px}
+.ticket-editor header{position:static;z-index:auto;border:0;background:transparent;display:flex;align-items:center;gap:12px;padding-inline-end:40px;min-height:40px}
+.ticket-editor header>bdi,.te-archived>bdi{font-weight:900;color:#ffdf59;background:#172321;border-radius:12px;letter-spacing:-.04em;padding:10px 12px;font-size:clamp(18px,5vw,26px);font-variant-numeric:tabular-nums}
+.ticket-editor header h3,.ticket-editor h4{letter-spacing:-.03em;font-family:inherit;font-size:clamp(20px,5vw,26px);font-weight:850;line-height:1.14;padding:0;margin:0;text-transform:none}
+[dir=rtl] .ticket-editor h3,[dir=rtl] .ticket-editor h4{line-height:1.5;letter-spacing:0}
+.ticket-editor small{font-size:14px;font-weight:650;display:block;color:var(--muted);margin-top:3px}
+.ticket-editor p{font-size:16px;font-weight:540;line-height:1.45;color:#364340;margin:0}
+.ticket-editor h4{margin-top:6px}
+.te-panel .err:empty,.te-options:empty{display:none}
+.te-panel .err{font-weight:720;color:#a42928}
+.te-panel .te-receipt,.te-panel .te-line,.te-panel .te-label{display:flex;align-items:baseline;justify-content:space-between;gap:5px 12px;flex-wrap:wrap}
+.te-receipt{padding-bottom:10px;border-bottom:1px dashed #44504847;font-weight:670;font-size:14px;color:var(--muted)}
+.te-line output{color:#125848;font-size:15px;font-weight:850}
+.te-panel .ticketlines{border:0;padding:0;display:grid;gap:6px;margin:0}
+.te-panel label{margin:0;font-size:16px}
+.te-panel label.te-item,.te-archived{display:flex;align-items:center;gap:12px;min-height:54px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#fff;font-weight:730;cursor:pointer}
+.te-panel label.te-item:has(:checked){background:#dcf8ee;border-color:#72c6b0}
+.te-panel .te-item input[type=checkbox]{flex:none;width:23px;height:23px;margin:0;padding:0;accent-color:#116652;cursor:pointer}
+.te-item .row{font-size:17px;min-width:0;flex:1;line-height:1.33;padding:0;border:none}
+.te-item small{font-size:15px}
+.te-item .omission{color:#932828;font-weight:780;white-space:pre-wrap}
+.te-panel .te-label{font-weight:800;margin-top:3px}
+.te-panel #te-note,.te-panel select{margin:0;background:white;width:100%;max-width:100%;min-height:48px;border:1px solid #68716599;border-radius:12px;padding:10px 12px;resize:vertical;font:inherit;font-size:16px}
+.te-panel select{margin-top:8px}
+.te-panel .te-pair,.te-options{display:flex;gap:8px;flex-wrap:wrap}
+.te-panel .te-btn{display:flex;align-items:center;justify-content:center;gap:7px;flex:1 1 140px;padding:11px 10px;min-height:48px;font-size:16px;font-weight:770;border-radius:13px;line-height:1.23;background:#ebe9df;color:var(--dark);text-align:start;min-width:0}
+.te-panel :is(.te-btn,.te-item) svg{flex:none}
+.te-panel .te-primary{background:var(--dark);color:#fff}
+.te-panel .te-primary svg{color:#54e9c8}
+.te-panel .te-remove{color:#912324;background:#ffe4dd}
+.te-panel .te-warning{background:#9e2327;color:white}
+.te-panel .te-btn:disabled{background:#e4e3da;color:#5b625d;opacity:1}
+.te-panel .te-btn:disabled svg{color:inherit}
+[dir=rtl] .te-panel [data-te=back] svg,[dir=rtl] .te-panel [data-te=before] svg,[dir=rtl] .te-panel [data-te=after] svg,[dir=rtl] .te-panel [data-te=rewind] svg{transform:scaleX(-1)}
+.te-panel .te-save{position:sticky;bottom:-2px;padding:6px 0;background:var(--paper)}
+.te-panel .te-save button{width:100%;min-height:52px}
+.te-panel .te-archived{justify-content:flex-start;flex-wrap:wrap;text-align:start;font-size:16px}
+.te-archived>bdi{font-size:17px}
+.te-archived span:last-child{margin-inline-start:auto;color:#155d4b;font-weight:850}
+.te-archived small{font-size:13px}
+@media(max-width:390px){
+ .kitchen .ticket-editor{width:calc(100vw - 12px);padding-inline:14px}
+ .ticket-editor header{gap:8px}
+ .te-panel .te-btn{font-size:15px;flex-basis:118px}
+ .te-panel .te-options .te-btn{flex-basis:100%}
+}

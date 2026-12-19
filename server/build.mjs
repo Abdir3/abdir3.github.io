@@ -17,7 +17,7 @@ if(!publicUrl)throw Error('PUBLIC_SITE_URL must be the approved HTTPS storefront
 const rootPath=new URL(publicUrl).pathname
 if(smsSupport&&(!/^[\p{L}\p{N} +.@()\-]{2,90}$/u.test(smsSupport)||/(?:sk|rk|whsec|xai|sb.secret)[-_]/i.test(smsSupport)))throw Error('Expected a public support phone number or email')
 const assets=['anton.txt','dmsans.txt','vazirmatn.txt','yellowtail.txt','f2.woff2','f4.woff2','f5.woff2','brush.woff2','crew-latin.woff2','crew-fa.woff2','coco.svg','asado-nb.webp','food.webp','vans.webp','qr.js','leaflet.js','leaflet.css','leaflet-license.txt','places-no.json','places-se.json','places-notice.txt','nord-terrain.webp','nord-arctic.webp','nord-data.json','nord-elevation.png','nord-sources.txt','maplibre.js','maplibre-worker.js','maplibre.css','maplibre-license.txt','collection.webp','crepe.webp','taco.webp','coco-loop.webp']
-const files=['personvern.html','index.html','app.js','store.js','kitchen.js','management.js','qr-print.js','operations.js','shift.js','shift.css','voice.js','markets.js','places.js','markets.css','nordic.js','nordic.css','cartography.js','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
+const files=['personvern.html','index.html','app.js','store.js','kitchen.js','ticket-editor.js','ticket-editor.css','management.js','qr-print.js','operations.js','shift.js','shift.css','voice.js','markets.js','places.js','markets.css','nordic.js','nordic.css','cartography.js','style.css','cinema.css','dish.css','sw.js','garage.js',...assets.map(f=>'assets/'+f)]
 files.push('assets/vipps-orange.svg','assets/kroner.svg','assets/bank-card.svg')
 for(const cut of ['wide','tall']){
   files.push('assets/rhythm-'+cut+'.webp')
