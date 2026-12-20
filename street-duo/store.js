@@ -660,6 +660,24 @@ function dialSet(f,code){
  b.innerHTML='<bdi dir="ltr">'+code+' +'+dialCodes[code]+'</bdi>'+ic('down',15)
  b.setAttribute('aria-label',dialTitle()+', '+countryName(code)+' +'+dialCodes[code])
 }
+// Switching from the country search keyboard to the telephone keypad
+// can resize just the visual viewport after the browser has focused
+// the field. Only repair clipping on focus or resize, never during scroll.
+let contactFrame=0
+function fitContactField(){
+ const input=document.activeElement
+ if(!input?.matches('#guest input[name=phone],#guest input[name=name]'))return
+ cancelAnimationFrame(contactFrame)
+ contactFrame=requestAnimationFrame(()=>{
+   contactFrame=0
+   if(document.activeElement!==input||sheet.open||!input.isConnected)return
+   const viewport=window.visualViewport,top=viewport?.offsetTop||0,height=viewport?.height||innerHeight
+   const r=input.getBoundingClientRect()
+   if(!r.height||height<=r.height||r.top>=top+10&&r.bottom<=top+height-10)return
+   window.scrollBy({top:Math.round(r.top-top+(r.height-height)/2),behavior:'instant'})
+ })
+}
+;(window.visualViewport||window).addEventListener('resize',fitContactField)
 function dialPicker(f){
  const current=f.querySelector('.dial-button').dataset.country
  const title=t('Søk etter land eller kode','Search country or code','جستجوی کشور یا کد')
@@ -707,7 +725,9 @@ function dialPicker(f){
    dialSet(f,code)
    clearGuestError(f,f.elements.phone)
    close()
-   f.elements.phone.focus()
+   f.elements.phone.focus({preventScroll:true})
+   f.elements.phone.scrollIntoView({block:'center',behavior:'instant'})
+   fitContactField()
  }
  search.oninput=render
  search.onkeydown=e=>{if(e.key==='Enter'&&list.children.length===1)list.querySelector('button')?.click()}
@@ -1247,6 +1267,7 @@ async function checkoutView(update=''){
  </form>`
  const f=$('#guest')
  f.oninput=e=>clearGuestError(f,e.target)
+ f.onfocusin=fitContactField
  clearGuestError(f)
  if(!previousForm)configurePhone(f,guestDraft?.id===id?guestDraft.country:null)
  f.removeAttribute('aria-busy')

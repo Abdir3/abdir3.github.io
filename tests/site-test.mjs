@@ -91,6 +91,21 @@ for(const engine of [chromium,webkit]){
    assert.equal(await prefix.getAttribute('data-country'),'SE')
    assert.equal(await p.locator('#guest [aria-invalid=true],#contact-error').count(),0,'Changing the prefix clears the prior phone error')
    await phone.fill('070 123 45 67')
+   // The keyboard changes from search to telephone. Android may keep
+   // the field's old position while its usable screen gets shorter.
+   const normal=p.viewportSize()
+   await p.setViewportSize({width:normal.width,height:325})
+   await phone.evaluate(el=>{
+     el.focus({preventScroll:true})
+     scrollTo({top:0,behavior:'instant'})
+     visualViewport.dispatchEvent(new Event('resize'))
+   })
+   await p.waitForFunction(()=>{
+     const el=document.querySelector('#guest-mobile'),rect=el.getBoundingClientRect(),v=visualViewport
+     return document.activeElement===el&&rect.top>=v.offsetTop-1&&rect.bottom<=v.offsetTop+v.height+1
+   })
+   assert.equal(await phone.inputValue(),'070 123 45 67')
+   await p.setViewportSize(normal)
    await act(p,'more:0')
    await p.waitForSelector('#guest .paybtn:enabled')
    assert.equal(await phone.inputValue(),'070 123 45 67')
