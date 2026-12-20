@@ -1,5 +1,5 @@
 // Static GETs only. Never persist API requests, OAuth returns or payment data.
-const cacheName='coco-public-20261220-queues-12'
+const cacheName='coco-public-20261220-queues-13'
 const root=new URL('./',self.location)
 self.addEventListener('install',event=>event.waitUntil((async()=>{
  const cache=await caches.open(cacheName)

@@ -134,7 +134,7 @@ const close=()=>{sheet.close();sheet.innerHTML=''};
 const canDismissSheet=()=>sheet.querySelector('form')?.canDismiss?.()!==false
 sheet.addEventListener('cancel',e=>{if(!canDismissSheet())e.preventDefault()})
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
-async function rpc(action,p={}){
+async function rpc(action,p={},signal){
  const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','ticketChange','removedTickets','clearStation','restoreStation','dismissCash','staff','counter','confirmCash','refund','registerGooglePayTest'].includes(action)
  if(staff&&!isLocal){
    const generation=staffGeneration
@@ -146,7 +146,9 @@ async function rpc(action,p={}){
    }
  }
  const current=session,started=staffGeneration
- const res=await fetch(site.sandbox&&action==='client'?site.authApi:site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:AbortSignal.timeout(['marketSearch','letterDraft'].includes(action)?52000:action==='letterSend'?22000:15000)})
+ const res=await fetch(site.sandbox&&action==='client'?site.authApi:site.api,{method:'POST',headers:{'Content-Type':'application/json',...(staff&&session?{Authorization:'Bearer '+session.access_token}:{})},body:JSON.stringify({action,p}),signal:signal??AbortSignal.timeout(['marketSearch','letterDraft'].includes(action)?52000:action==='letterSend'?22000:15000)})
+ // A gateway can return plain text instead of JSON even for a menu read.
+ if(action==='catalog'&&!staff&&[502,503,504].includes(res.status))throw Object.assign(Error('network'),{status:res.status})
  const body=await res.json()
  if(staff&&(!syncStaffSession()||started!==staffGeneration))throw Error('session')
  // An older request cannot sign out a freshly renewed session. Never
@@ -254,7 +256,16 @@ function readMenu(params){
  const key=JSON.stringify(params),now=performance.now()
  if(publicRead?.key===key&&now-publicRead.at<1500)return publicRead.request
  const entry={key,at:now}
- entry.request=rpc('catalog',params).finally(()=>{if(publicRead===entry)publicRead=null})
+ // Share the recovery with a fast tap from the film into a QR menu.
+ // Only retry a fast transport failure on the first public read. This
+ // never replays a quote, order, payment, staff action or rate limit.
+ const cold=()=>publicRead===entry&&active==='shop'&&!rev&&!role&&navigator.onLine&&performance.now()-now<1500
+ entry.request=rpc('catalog',params).catch(async error=>{
+   if(!cold()||!(error instanceof TypeError||[502,503,504].includes(error.status)))throw error
+   await new Promise(resolve=>setTimeout(resolve,200+Math.random()*120))
+   if(!cold())throw error
+   return rpc('catalog',params,AbortSignal.timeout(4000))
+ }).finally(()=>{if(publicRead===entry)publicRead=null})
  publicRead=entry
  return entry.request
 }

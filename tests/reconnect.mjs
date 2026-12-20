@@ -13,6 +13,7 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
  for(const item of config.menu){item.verified=true;item.category=item===taco?'Kylling':'Andre'}
  config.trucks.find(v=>v.id==='taco').location='Bjørvika · ved hovedinngangen'
  let documentMode='normal',unreachable=false
+ let initialFaults=[]
  let version=1,mode='normal',held=[]
  const flush=next=>{mode=next;for(const done of held)done();held=[]}
  const server=createServer(async(req,res)=>{
@@ -26,6 +27,11 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
     for await(const part of req)chunks.push(part)
     const {action}=JSON.parse(Buffer.concat(chunks))
     events.push(action)
+    if(action==='catalog'&&initialFaults.length){
+      const status=initialFaults.shift()
+      if(status==='disconnect')return req.socket.destroy()
+      res.writeHead(status);res.end(status===503?'Temporarily unavailable':'{"message":"network"}');return
+    }
     if(mode==='slow')await new Promise(r=>held.push(r))
     if(mode==='lost'){res.writeHead(503);res.end('{"message":"network"}');return}
     res.setHeader('content-type','application/json')
@@ -62,6 +68,27 @@ for(const [engine,opts] of [[chromium,{channel:'chrome'}],[webkit,{}]]){
     await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations===1).map(a=>a.finished.catch(()=>{}))))
     await page.screenshot({animations:'disabled',path:dir+'/'+engine.name()+'-'+id+'.png'})
   }
+  // First visit by QR, before any offline menu exists. A quick temporary
+  // outage should be invisible. A repeated failure must leave a real retry
+  // button. Never issue a second request on a denial or a rate limit.
+  for(const [faults,expected] of [[['disconnect'],'menu'],[[503],'menu'],[[502,504],'retry'],[[403],'retry'],[[429],'retry']]){
+   const cold=await browser.newPage({locale:'nb-NO',viewport:{width:360,height:740},serviceWorkers:'block'})
+   cold.on('pageerror',e=>errors.push(e.message))
+   const at=events.length
+   initialFaults=[...faults]
+   await cold.goto(url+'#menu-taco',{waitUntil:'domcontentloaded'})
+   const state=await cold.waitForFunction(()=>document.querySelector('.buyline:enabled')?'menu':
+     document.querySelector('.receipt [data-do="retry"]')?'retry':null,null,{timeout:4200})
+   assert.equal(await state.jsonValue(),expected,engine.name()+' initial menu response '+faults.join(','))
+   if(expected==='retry')await cold.waitForTimeout(450)
+   assert.deepEqual(events.slice(at),Array(faults.length+(expected==='menu'?1:0)).fill('catalog'))
+   if(expected==='retry')await cold.click('.receipt [data-do="retry"]')
+   await cold.waitForSelector('[data-do="dish:pollo"]:enabled',{timeout:3600})
+   assert.equal(new URL(cold.url()).hash,'#menu-taco')
+   assert.deepEqual(initialFaults,[])
+   await cold.close()
+  }
+  console.log('PASS',engine.name(),'first-time QR recovers one drop or 503, stops on repeated errors, 403 and 429')
   await page.goto(url+'#menu-taco')
   await first.waitFor()
   await page.evaluate(()=>document.fonts.ready)
