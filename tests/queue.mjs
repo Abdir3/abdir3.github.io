@@ -10,10 +10,11 @@ const base='https://queue.invalid/street-duo/'
 await mkdir('.coco/office',{recursive:true})
 for(const engine of [chromium,webkit]){
  const b=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})})
- const name=engine.name(),token=randomUUID()
+ const name=engine.name(),token=randomUUID(),otherToken=randomUUID()
  const profile=devices[engine===chromium?'Pixel 7':'iPhone 13']
- const p=await b.newPage({...profile,locale:'nb-NO',serviceWorkers:'block',
+ const ctx=await b.newContext({...profile,locale:'nb-NO',serviceWorkers:'block',
    viewport:engine===chromium?{width:360,height:740}:{width:320,height:568}})
+ const p=await ctx.newPage()
  const problems=[]
  p.setDefaultTimeout(8000)
  p.on('pageerror',e=>problems.push(e.message))
@@ -21,6 +22,7 @@ for(const engine of [chromium,webkit]){
    items:[{title:'Pollo Asado',qty:2,price:144,extras:[{name:'Guacamole'}],omit:['Løk']}],
    amount:288,smsOptIn:true,created:new Date().toISOString(),eta:15,
    queue:[[98,1],[1,2],[2,0],[3,0],[4,0],[5,0]]}
+ const other={...o,num:1000000011,truck:'crepe',truckName:'COCO Crêpe',queue:[[3,0]]}
  let offline=false
  const shot=async id=>{
    await p.evaluate(()=>document.fonts.ready)
@@ -31,12 +33,13 @@ for(const engine of [chromium,webkit]){
    await p.screenshot({fullPage:true,animations:'disabled',scale:'css',path:'.coco/office/'+name+'-line-'+id+'.png'})
  }
  try{
-   await p.route('**/*',async r=>{
+   await ctx.route('**/*',async r=>{
      const req=r.request(),url=new URL(req.url())
      if(url.origin!==new URL(base).origin)return r.abort()
      if(url.pathname==='/api'){
        const {action,p}=req.postDataJSON()
        if(action==='catalog')return r.fulfill({json:{config:initial,rev:1,siteTest:true,online:true,sms:true}})
+       if(action==='track'&&p.token===otherToken&&p.withQueue===true)return r.fulfill({json:other})
        if(action==='track'&&p.token===token&&p.withQueue===true){
          if(offline)return r.abort()
          if(o.queue?.length>48){
@@ -241,6 +244,60 @@ for(const engine of [chromium,webkit]){
    assert.equal(await p.evaluate(()=>receiptInterval()),1500)
    assert.equal(await p.locator('#show-pickup,.pickup-note,.sms-tip,.pickup-eta').count(),0)
    await shot('collected')
+   // A group can keep different trucks' tickets open on the same phone.
+   // Both trucks issued 003. Neither an older poll nor a kitchen correction
+   // should switch the primary receipt or lose the reinstated number.
+   o.status=2;o.pickup=3;o.queue=[[3,2]]
+   await refresh()
+   await p.waitForSelector('#show-pickup')
+   const second=await ctx.newPage()
+   second.on('pageerror',e=>problems.push(e.message))
+   await second.goto(base+'#receipt-'+otherToken)
+   await second.waitForSelector('.other-ticket')
+   const saved=()=>second.evaluate(()=>JSON.parse(localStorage.getItem('coco.receipt')))
+   const checkBoth=async()=>{
+     const data=await saved()
+     assert.equal(data.token,otherToken,'Keep the latest purchase primary')
+     assert.equal(data.others?.[0]?.token,token,'The kitchen put the older order back')
+     assert.equal(data.others.length,1)
+     await second.waitForSelector('.other-ticket',{timeout:5100})
+     assert.match(await second.innerText('.other-ticket'),/D003[\s\S]*COCO Taco/)
+   }
+   await checkBoth()
+   o.status=3;delete o.queue
+   await refresh()
+   await p.waitForSelector('.orderpaper[data-status="3"]')
+   await second.waitForSelector('.other-ticket',{state:'detached',timeout:5100})
+   o.status=2;o.queue=[[3,2]]
+   await refresh()
+   await p.waitForSelector('#show-pickup')
+   await checkBoth()
+   o.status=4;o.removed=true;delete o.queue
+   await refresh()
+   await p.waitForSelector('.orderpaper[data-status="4"]')
+   await checkBoth()
+   assert.ok(Number.isFinite((await saved()).others[0].point.removedAt))
+   o.status=1;o.queue=[[3,1]];delete o.removed
+   await refresh()
+   await p.waitForSelector('.orderpaper[data-status="1"]')
+   assert.equal((await saved()).others[0].point.removedAt,undefined)
+   await p.close()
+   offline=true
+   const reopened=await ctx.newPage()
+   reopened.on('pageerror',e=>problems.push(e.message))
+   await reopened.goto(base+'#receipt-'+token)
+   await reopened.waitForSelector('#pickup-gap',{timeout:7000})
+   assert.match(await reopened.innerText('#pickup-gap .tickethead'),/D003[\s\S]*COCO Taco/)
+   assert.equal((await saved()).token,otherToken)
+   await reopened.close()
+   offline=false
+   await second.reload()
+   await checkBoth()
+   await second.click('.other-ticket')
+   await second.waitForSelector('.orderpaper[data-status="1"]')
+   assert.equal((await saved()).token,token)
+   assert.match(await second.innerText('.other-ticket'),/D003[\s\S]*COCO Crêpe/)
+   console.log('PASS',name,'two tabs with the same pickup code, undo, removal and recovery without losing the newer receipt')
    assert.deepEqual(problems,[])
    console.log('PASS',name,'queue, live progress, parallel prep, ready, undo, receipt link, reload, offline, 301 and 40,000 tickets, failed SMS, privacy, RTL')
  }finally{await b.close()}

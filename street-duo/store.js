@@ -1056,6 +1056,23 @@ function saveTicket(ticket){
  }
  return put('receipt',next)
 }
+// Another tab owns the newest purchase. A corrected handover or a
+// removal in this tab must update only its own pickup reference.
+function refreshOtherTicket(saved,ticket,restored){
+ if(site.sandbox||!saved?.token)return
+ const [entry]=recentTickets(ticket)
+ if(!entry)return
+ const others=recentTickets(saved).filter(r=>r.token!==saved.token).slice(0,7)
+ const i=others.findIndex(r=>r.token===entry.token)
+ if(i<0){
+   if(!restored||others.length===7)return
+   others.push(entry)
+ }else{
+   if(JSON.stringify(others[i])===JSON.stringify(entry))return
+   others[i]=entry
+ }
+ put('receipt',{...saved,others})
+}
 function forgetTicket(token){
  const saved=get('receipt',null)
  if(!saved)return
@@ -2003,9 +2020,7 @@ function presentPickup(o){
 function showSavedPickup(){
  dismissPass()
  if(active!=='order'||!receipt?.token||$('#expired-ticket')||$('#pickup-gap'))return
- const saved=get('receipt',null)
- const recent=saved?.token===receipt.token&&Number.isInteger(saved.num)&&saved.point&&
-   Date.parse(saved.point.paid)>Date.now()-4*3600e3
+ const saved=recentTickets(get('receipt',null)).find(r=>r.token===receipt.token)
  const message=t('Ingen kontakt med kjøkkenet. Vi prøver igjen.','Can’t reach the kitchen. Reconnecting.','ارتباط با آشپزخانه قطع است. دوباره تلاش می‌کنیم.')
  const card=$('.orderpaper')
  if(card){
@@ -2017,9 +2032,9 @@ function showSavedPickup(){
    return
  }
  app.innerHTML=nav()+`<section class="orderpaper" id="pickup-gap" data-key="cached">
-  ${recent?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
+  ${saved?`<div class="tickethead"><h2>${t('Lagret hentenummer','Saved pickup number','شماره تحویل ذخیره‌شده')}</h2>
    <strong dir="ltr">${pickupCode(saved)}</strong><b>${esc(saved.point.truck)}</b>${saved.point.truck===saved.point.location?'':`<p>${ic('pin',18)} ${esc(saved.point.location)}</p>`}</div>`:''}
-  <p class="pickup-help" role="status">${message} ${receipt.siteTest||receipt.demo?'':t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
+  <p class="pickup-help" role="status">${message} ${receipt.siteTest||receipt.demo||saved?.siteTest||saved?.demo?'':t('Sjekk henteskjermen eller spør ved vognen. Ikke betal på nytt.','Check the pickup screen or ask at the truck. Please don’t pay again.','نمایشگر تحویل را ببینید یا از مسئول ماشین بپرسید. دوباره پرداخت نکنید.')}</p>
   <div class="other-tickets"></div>
   ${button('refreshTicket',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
  </section>`
@@ -2091,6 +2106,7 @@ async function readTicket(){
  if(pending?.token===token)saveConfirmed(pending,receipt)
  else if(!saved||saved.token===token||linked)saveTicket(receipt)
  else if(o.status===3&&!o.removed)forgetTicket(token)
+ else refreshOtherTicket(saved,receipt,$('.orderpaper')?.dataset.status==='3')
  const ready=o.status===2
  const wasReady=!!$('.orderpaper.done')
  const justReady=ready&&!wasReady&&!!$('.orderpaper .customer-line')
