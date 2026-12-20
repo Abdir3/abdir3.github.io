@@ -1,6 +1,7 @@
 // Loaded only in Order Mode. Every mutation sends the immutable internal ID,
 // the stage and the revision that were on the ticket when the cook opened it.
 function cocoTicketEditor(key,value,buttonEl){
+ const editedCard=key==='options'?buttonEl.closest('.ticket'):null
  const rootName='sheetbody ticket-editor'
  const back=t('Tilbake','Back','برگشت')
  const kitchenNote=t('Beskjed til kjøkkenet','Kitchen note','یادداشت برای آشپزخانه')
@@ -39,13 +40,17 @@ function cocoTicketEditor(key,value,buttonEl){
    for(const b of controls)b.disabled=true
    box.setAttribute('aria-busy','true')
    queueWriting(true)
+   let savedPrep=false
    try{
      await rpc(method,body)
      if(active!=='kitchen'||!role)return
      if(method==='clearStation'||method==='restoreStation'||body.num&&body.num===lastMove?.num){
        clearTimeout(undoTimer);lastMove=null;renderUndo()
      }
-     if(live(box))close()
+     if(live(box)){
+       savedPrep=body.operation==='prep'
+       close()
+     }
      say(msg)
    }catch(err){
      if(!live(box))return
@@ -56,7 +61,8 @@ function cocoTicketEditor(key,value,buttonEl){
    }finally{
      queueTag=''
      if(active==='kitchen'&&role)await syncQueue().catch(()=>{queueStatus='offline';connection()})
-     queueWriting(false)
+     try{if(savedPrep)keepEditedTicket(editedCard)}
+     finally{queueWriting(false)}
    }
  }
  const confirm=(head,title,info,label,run,cancel,extra='',warning=true)=>{

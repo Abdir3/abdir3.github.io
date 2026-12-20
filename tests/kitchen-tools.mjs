@@ -288,6 +288,35 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
      await p.waitForSelector('#te-note')
      await shot('edit-'+lang+'-'+width)
      await tap('close')
+     if(width===740){
+       // Edit the last visible row of a deep page after rotating the phone.
+       // A locator click can scroll an offscreen target back into view and
+       // conceal a real missed tap. Verify the actual finger coordinates.
+       await tap('findTicket')
+       await p.fill('#find-code','654')
+       await p.press('#find-code','Enter')
+       const target=p.locator('.ticket.located')
+       await target.locator('.moreopt').click()
+       await p.fill('#te-note','Pack separately')
+       await p.check('.te-item input')
+       await press('save')
+       await target.locator('.prep-note').waitFor()
+       const next=target.locator('.nextstage')
+       const point=()=>next.evaluate(b=>{
+         const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+         return {x,y,available:!b.disabled&&b.contains(document.elementFromPoint(x,y))}
+       })
+       const first=await point()
+       assert.ok(first.available,'Start must be reachable after saving')
+       await p.waitForTimeout(350)
+       assert.deepEqual(await point(),first,'Start moved after the editor closed')
+       await p.touchscreen.tap(first.x,first.y)
+       await target.waitFor({state:'detached'})
+       await tap('undo')
+       await p.waitForSelector('.ticket .prep-note')
+       await tap('jump:-1')
+       await p.waitForSelector('.lanes.rush.all-stages')
+     }
      await tap('moreKitchen')
      await tap('clearStation')
      await press('0')

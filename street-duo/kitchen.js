@@ -489,11 +489,28 @@ async function revealTicket(match,pickup){
  const row=queue.find(o=>o.num===num&&o.truck===truck&&o.status===stage&&(o.pickup??o.num)===pickup)
  const card=row&&board.querySelector('[data-ticket="'+ticketKey(row)+'"]')
  if(!card)return say(t('Køen ble endret. Søk igjen.','The queue changed. Search again.','صف تغییر کرد. دوباره جستجو کنید.'))
- for(const item of board.querySelectorAll('.located'))item.classList.remove('located')
- card.classList.add('located')
- card.tabIndex=-1
+ highlightTicket(board,card)
  card.focus({preventScroll:true})
  card.scrollIntoView({block:card.clientHeight>board.clientHeight?'start':'center',behavior:'instant'})
+}
+function highlightTicket(board,card){
+ const previous=board.querySelector('.located')
+ if(previous!==card)previous?.classList.remove('located')
+ card.classList.add('located')
+ card.tabIndex=-1
+}
+function keepEditedTicket(card){
+ if(!card?.isConnected||frozen()||!card.clientHeight)return
+ const board=card.closest('.lanes')
+ if(!board)return
+ highlightTicket(board,card)
+ // A keyboard or closing dialog may have scrolled the lane behind the
+ // editor. Reveal only what is clipped, without moving the whole page.
+ const box=board.getBoundingClientRect()
+ const target=card.clientHeight<=box.height?card:card.querySelector('.nextstage')
+ const row=target.getBoundingClientRect()
+ if(row.bottom>box.bottom)board.scrollTop+=Math.ceil(row.bottom-box.bottom)
+ else if(row.top<box.top)board.scrollTop-=Math.ceil(box.top-row.top)
 }
 function laneNav(s){
  const info=laneFilter===mode&&laneInfo[s]
@@ -666,11 +683,11 @@ function patchTickets(){
    const template=document.createElement('template');template.innerHTML=ticketHTML(o);
    const el=template.content.firstElementChild;el.dataset.stamp=stamp;
    if(old){
-    if(old.classList.contains('located')){
-     el.classList.add('located')
-     el.tabIndex=-1
-    }
-    old.replaceWith(el)
+    // WebKit can scroll back to the focused article after a dialog closes.
+    // Preserve the target and search outline as its contents change.
+    old.dataset.stamp=stamp
+    old.dataset.revision=el.dataset.revision
+    old.replaceChildren(...el.children)
    }else{
     el.classList.add('incoming');stack.insertBefore(el,stack.children[i]||null)
    }

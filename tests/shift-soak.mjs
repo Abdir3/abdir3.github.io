@@ -286,7 +286,17 @@ async function exercise(name){
      assert.equal(await card.locator('.prep-line.packed').count(),1)
      if(rush)assert.ok(await card.evaluate(el=>el.classList.contains('located')),'Keep the found ticket highlighted until it moves')
      const next=kitchen.locator(move(step))
-     if(steady&&(n+step)%2)await next.tap()
+     if(steady&&!step){
+       // Use the visible target, without the test runner scrolling it back
+       // into view after an edit. Exercise both touch and mouse presses.
+       const {x,y,ready}=await next.evaluate(b=>{
+         const r=b.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2
+         return {x,y,ready:!b.disabled&&b.contains(document.elementFromPoint(x,y))}
+       })
+       assert.ok(ready,'The edited ticket moved out of reach')
+       if(n%2)await kitchen.touchscreen.tap(x,y)
+       else await kitchen.mouse.click(x,y)
+     }else if(steady&&(n+step)%2)await next.tap()
      else await next.click()
      await kitchen.waitForSelector(move(step),{state:'detached'})
      if(rush){
