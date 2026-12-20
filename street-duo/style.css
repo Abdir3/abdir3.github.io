@@ -702,7 +702,9 @@ html[lang=fa] .kitchen .ticket .num{font-family:Anton,Impact,sans-serif;letter-s
 .kitchen .ticket-clock{display:flex;gap:4px;align-items:center;max-width:100%;font:800 clamp(14px,3.2cqi,21px)/1.18 'DM Sans',sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.015em;padding:3px 5px;border-radius:7px}
 .kitchen .ticket-clock:has(.soon){background:#fff0bc;color:#703000}
 .kitchen .ticket-clock:has(.late){background:#a52217;color:white}
-.kitchen .ticket-clock .timer{background:none;color:inherit}
+/* A changing digit must not reflow every later ticket in a long shift. */
+.kitchen .ticket-clock .timer{background:none;color:inherit;white-space:nowrap;flex:none}
+.kitchen .ticket-clock svg{min-width:0;flex-shrink:1}
 .kitchen .ticket.urgent .ticket-stage{color:#841a13}
 .kitchen .ticket-top strong{font-size:clamp(12px,2.6cqi,16px);font-weight:850;line-height:1.2}
 .kitchen .ticket-top strong:empty{display:none}

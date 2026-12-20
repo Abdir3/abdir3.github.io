@@ -211,7 +211,7 @@ async function exercise(name){
    // independently numbered Crêpe orders, also when run during daylight.
    const day="(now() at time zone 'Europe/Oslo')::date"+(rollover?' - 1':'')
    await f.db.query(`insert into coco.orders(token,truck,channel,amount,state,num,paid,updated,snapshot,guest,locale,pickup_day,pickup_num,stage,ready)
-    select gen_random_uuid(),'taco','terminal',12900,'paid',nextval('coco.pickup'),now()-interval '20 min'+i*interval '1 ms',now(),
+    select gen_random_uuid(),'taco','terminal',12900,'paid',nextval('coco.pickup'),now()-interval '${steady?194:20} min'+i*interval '1 ms',now(),
     '{"truckName":"COCO Taco","eta":15,"items":[{"qty":1,"title":"Pollo Asado","extras":[],"omit":[]}]}',
     'Local','nb',${day},i,
     case when i<=510 then 0 when i<=554 then 1 else 2 end,case when i>554 then now() end from generate_series(1,$1) i`,[baseline])
@@ -376,7 +376,7 @@ async function exercise(name){
    }
    const start=Date.now(),end=start+minutes*60000
    // A busier kitchen need not increase the rate of market reports.
-   const interval=steady?90000:minutes>=20?15*60*1000:Math.max(30000,minutes*30000)
+   const interval=steady?45000:minutes>=20?15*60*1000:Math.max(30000,minutes*30000)
    const reportEvery=steady?10:1
    console.log(name,'ready, local pages only')
    for(let i=1;;i++){

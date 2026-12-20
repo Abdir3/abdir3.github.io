@@ -23,6 +23,21 @@ const check=async(p,label)=>{
      const h=el.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
      if(h>1.4*parseFloat(style.fontSize)||el.scrollWidth>el.clientWidth+1)failures.push(['wrapped ID',el.textContent])
    }
+   // A changing digit must never add a line and move another ticket.
+   for(const timer of document.querySelectorAll('.ticket-clock .timer')){
+     if(!timer.offsetWidth)continue
+     const clock=timer.closest('.ticket-clock'),ticket=timer.closest('.ticket')
+     const original=timer.textContent
+     let h
+     for(const elapsed of ['09:59','194:08','888:58','1439:59']){
+       timer.textContent=elapsed
+       h??=ticket.clientHeight
+       if(timer.clientHeight>1.45*parseFloat(getComputedStyle(timer).fontSize)||
+          clock.scrollWidth>clock.clientWidth+1||ticket.clientHeight!==h)
+         failures.push(['unstable clock',elapsed,clock.clientWidth,clock.scrollWidth])
+     }
+     timer.textContent=original
+   }
    return failures.slice(0,4)
  })
  assert.deepEqual(issues,[],label+' overflow '+JSON.stringify(issues))
