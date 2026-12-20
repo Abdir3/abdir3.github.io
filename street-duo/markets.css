@@ -442,3 +442,21 @@
  .call-kind{font-size:11px;padding:5px 2px}
  .call-kinds{gap:3px}
 }
+
+.linked-feed{display:grid;grid-template-columns:minmax(0,1fr) auto;row-gap:9px}
+.linked-feed .import-grok{min-width:0;max-width:150px;justify-self:end}
+.linked-feed .import-grok svg{margin-inline-end:0}
+.feed-start{grid-column:1/-1;display:flex;width:100%;gap:6px;min-width:0}
+.feed-start button{min-width:0;flex:1;display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;border-radius:12px;padding:7px;background:#ffffffdb;color:#083c37;font-size:14px;line-height:1.14;font-weight:770;overflow-wrap:anywhere}
+.feed-start button svg{flex:none}
+.feed-start .feed-ideas[aria-pressed=true]{background:#083c37;color:white}
+.feed-start .needed{background:#ffdd52;color:#1a1c19}
+.suggestion-hint{font-size:14px;font-weight:650;line-height:1.45;color:#0b5f52;margin:0 0 8px}
+@media(max-width:425px){
+ .linked-feed{row-gap:7px}
+ .feed-start button{font-size:13px;gap:4px;padding:6px 3px}
+}
+@media(max-width:355px){
+ .feed-start button{font-size:12px}
+ .linked-feed .import-grok{max-width:112px;padding-inline:8px;font-size:12px}
+}

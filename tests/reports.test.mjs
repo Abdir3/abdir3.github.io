@@ -361,13 +361,16 @@ test('Large market indexes preserve relevant Grok drafts and identify shared app
  const list=Array.from({length:70},(_,i)=>({...row,name:'Stadsfestival '+i,location:'Stad '+i,
    source:'https://tour.example.invalid/event/'+i,apply:i<3?shared:shared+'/'+i,
    applyMethod:'form',vendorFit:'food_truck',vendorEvidence:'Foodtrucks får delta.',
-   terms:'Föranmälan krävs',draftIntro:intro}))
+   terms:'Föranmälan krävs',draftIntro:i===69?'':intro}))
  const payload=report(list)
  assert.equal((await (await f.respond(post(payload))).json()).accepted,70)
  const read=()=>f.op('desk',{section:'markets',marketIndex:true})
  const map=await read()
  const first=map.leads.find(v=>v.data.title===list[0].name)
  assert.equal(first.brief,true)
+ assert.equal(first.hasIntro,true)
+ assert.equal(map.leads.find(v=>v.data.title===list[69].name).hasIntro,undefined)
+ assert.equal(map.leads.filter(v=>v.hasIntro).length,69)
  assert.equal(first.data.draftIntro,undefined)
  assert.equal(first.data.apply,undefined)
  const lead=await f.op('marketLead',{id:first.id})

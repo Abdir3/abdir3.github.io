@@ -161,7 +161,7 @@ export function markets({db,env,store,request=fetch}){
    // inbox. Only the server needs the form addresses for grouping.
    const matchingSource=saved.length?`and not (data ? 'draftIntro' and data->>'source' in
        (select r.data->>'source' from coco.records r where r.kind='market' and r.data->>'source' is not null))`:''
-   const columns=index?`count(*) over()>64 as brief,
+   const columns=index?`count(*) over()>64 as brief, data ? 'draftIntro' as has_intro,
      case when count(*) over()>64 ${matchingSource} then data - array['requirements','terms','fee','evidence','mapSource','dateSource','feeSource','draftIntro','vendorEvidence']
       else data end as data`:'data'
    const rows=await db.query(`select id,locator,${columns} from coco.market_leads
@@ -181,7 +181,7 @@ export function markets({db,env,store,request=fetch}){
        for(const field of ['dateSource','feeSource'])if(!data[field]&&known[field])data[field]=known[field]
        if(!data.research&&data.lat==null&&known.lat!=null&&known.location===data.location&&known.date===data.date)Object.assign(data,{lat:known.lat,lng:known.lng,mapSource:known.mapSource})
      }
-     all.set(key,{id:row.id,kind:'market',suggested:true,data,...(row.brief?{brief:true}:{})})
+     all.set(key,{id:row.id,kind:'market',suggested:true,data,...(row.brief?{brief:true,...(row.has_intro?{hasIntro:true}:{})}:{})})
    }
    const result=[],forms=new Map()
    for(const [key,v] of all){
