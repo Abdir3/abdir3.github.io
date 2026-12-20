@@ -254,6 +254,10 @@ const nordic=(()=>{
    </div>`,'sheetbody market-sheet')
    sheet.querySelector('.cluster-list').venues=missing
  }
+ // A town center and a venue can share coordinates. A precision change
+ // still invalidates both the tap target and the street-level camera.
+ const samePin=(a,b)=>a.id===b.id&&!!a.approximate===!!b.approximate&&
+   a.data.lat===b.data.lat&&a.data.lng===b.data.lng
  function dock(s){
    const grok=$('.sky-reports')
    if(grok){
@@ -264,8 +268,7 @@ const nordic=(()=>{
    const nextRows=mapRows(list).sort(sortByDate)
    // The camera paints on its next frame. A previous town's buttons must
    // stop accepting taps as soon as the operator changes the results.
-   if(s.groups.length&&(s.rows.length!==nextRows.length||s.rows.some((r,i)=>
-     r.id!==nextRows[i].id||r.data.lat!==nextRows[i].data.lat||r.data.lng!==nextRows[i].data.lng))){
+   if(s.groups.length&&(s.rows.length!==nextRows.length||s.rows.some((r,i)=>!samePin(r,nextRows[i])))){
      s.groups=[]
      for(const [id,node] of s.nodes)if(id.startsWith('pin')){node.remove();s.nodes.delete(id)}
    }
@@ -805,14 +808,14 @@ const nordic=(()=>{
  function update(){
    if(!isOpen()||!session.extents)return
    const s=session,track=$('.sky-track')?.scrollLeft
-   const prev=s.id&&s.rows.find(r=>r.id===s.id)?.data
+   const prev=s.id&&s.rows.find(r=>r.id===s.id)
    dock(s)
    if(track&&$('.sky-track'))$('.sky-track').scrollLeft=track
    if(!prev||!marketMap)return
    // Keep a correction in view, including after a long offline period.
    // Other updates (fees, deadlines) must respect the operator's camera.
-   const next=s.id&&s.rows.find(r=>r.id===s.id)?.data
-   if(next&&prev.lat===next.lat&&prev.lng===next.lng)return
+   const next=s.id&&s.rows.find(r=>r.id===s.id)
+   if(next&&samePin(prev,next))return
    if(!next)stop(s)
    s.lift=null
    camera(s,false)

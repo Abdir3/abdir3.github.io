@@ -64,7 +64,7 @@ async function exercise(name){
        errors.push('refresh reuse at '+seconds())
        return route.fulfill({headers,status:400,json:{message:'expired'}})
      }
-     auth=makeSession(++counters.refresh,minutes>=20?3600:95)
+     auth=makeSession(++counters.refresh,reconnect||minutes>=20?3600:95)
      console.log(name,seconds(),'s renewal',counters.refresh)
      return route.fulfill({headers,json:auth})
    }
@@ -114,8 +114,10 @@ async function exercise(name){
  // One map and one unsaved form, sharing a staff login. Reports still
  // arrive at the server while both screens are disconnected.
  async function checkReconnect(ctx,mapPage,draft){
-   const send=n=>publish(n,n===6?{clearPoint:true}:{
-     lat:n===1?60.390:60.348,lng:n===1?5.325:5.386,mapSource:'https://market.example.invalid/venue'
+   const send=n=>publish(n,n===8?{clearPoint:true,region:''}:n===7?{clearPoint:true}:{
+     // Report 6 has the same coordinates as the center of Bergen. Even
+     // here retracting a street address must leave the detailed zoom.
+     lat:n===1?60.390:n===6?60.393:60.348,lng:n===1?5.325:n===6?5.324:5.386,mapSource:'https://market.example.invalid/venue'
    })
    const waitFor=(page,id)=>page.waitForFunction(id=>desk.reports?.[0].id===id,id,{timeout:56000})
    const first=await send(1)
@@ -165,8 +167,8 @@ async function exercise(name){
    await draft.click('[data-do="close"]')
    await waitFor(draft,latest.id)
 
-   // A new price leaves manual zoom alone. A retraction removes the
-   // selected pin and exits street view without discarding the finding.
+   // Keep the manual zoom on a new price. An address correction and
+   // a withdrawal each need their own camera, even at the same point.
    // Short screens leave zooming to pinch gestures. Give the explicit
    // controls room for this step, retaining the same narrow width.
    if(!await mapPage.locator('[data-do="mapZoom:out"]').isVisible()){
@@ -182,9 +184,17 @@ async function exercise(name){
    await waitFor(mapPage,(await send(5)).id)
    assert.ok(Math.abs(await zoom()-manual)<.01)
    await waitFor(mapPage,(await send(6)).id)
+   await pinInView()
+   assert.ok(await zoom()>11)
+   await waitFor(mapPage,(await send(7)).id)
+   await mapPage.waitForSelector('.atlas-pin.chosen.area-pin')
+   assert.match(await mapPage.locator('.sky-focus').innerText(),/Area only/)
+   assert.ok(await zoom()<=8.1,'a town alone must always leave the venue zoom')
+   assert.equal(await mapPage.evaluate(id=>desk.leads.find(v=>v.id===id)?.data.lat,id),null)
+   await waitFor(mapPage,(await send(8)).id)
    await mapPage.waitForFunction(()=>!document.querySelector('.sky-focus')&&marketMap.getZoom()<8)
    assert.equal((await f.db.query('select count(*)::int n from coco.market_leads'))[0].n,1)
-   assert.equal((await f.db.query('select count(*)::int n from coco.market_reports'))[0].n,6)
+   assert.equal((await f.db.query('select count(*)::int n from coco.market_reports'))[0].n,8)
    assert.equal(f.intents.size,0)
    assert.equal(counters.refresh,1,'both tabs should share a single session renewal')
    assert.deepEqual(errors,[])
