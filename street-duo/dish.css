@@ -2,9 +2,10 @@
    Focus changes must settle before the next press. An animated scroll
    can move another option between pointerdown and pointerup in WebKit. */
 :root:has(>body.storefront:not([data-view="home"])){scroll-behavior:auto}
-.dishcopy :is(.option,.portion-choice) input{
- scroll-margin-block:12px calc(112px + env(safe-area-inset-bottom));
-}
+/* Android WebView can ignore the target's bottom margin for an input
+   that is in the viewport but hidden underneath the sticky action bar. */
+:root:has(>body[data-view^="dish-"]){scroll-padding-bottom:calc(112px + env(safe-area-inset-bottom))}
+.dishcopy :is(input,textarea){scroll-margin-top:12px}
 body[data-view^="dish-"]{background:#fffdf8}
 #buildmeal{
  --gutter:clamp(20px,4.6vw,84px);
@@ -56,7 +57,7 @@ body[data-view^="dish-"]{background:#fffdf8}
 .dishbuttons .portion-fixed{background:#fff1ad;padding:12px;border-radius:14px;min-width:5.4em;text-align:center;white-space:nowrap}
 .dishcopy label.option{
  padding:13px 0;gap:14px;margin:0;border:0;border-bottom:1px solid #19171521;
- cursor:pointer;min-height:56px;font-size:1.06rem;font-weight:650;scroll-margin-block-end:110px;
+ cursor:pointer;min-height:56px;font-size:1.06rem;font-weight:650;
 }
 .dishcopy .option b{white-space:nowrap;font-size:.98rem}
 .dishcopy .option small{margin-top:3px;font-size:.84rem;font-weight:500}
@@ -70,7 +71,7 @@ body[data-view^="dish-"]{background:#fffdf8}
 }
 .dishcopy label.dishnote{margin:0;gap:12px}
 .dishnote small{font-size:14px;font-weight:550;letter-spacing:0;line-height:1.3;color:#514c43}
-.dishnote textarea{padding:14px;line-height:1.4;border-radius:15px;letter-spacing:0;scroll-margin-block-end:112px}
+.dishnote textarea{padding:14px;line-height:1.4;border-radius:15px;letter-spacing:0}
 .dishbar{
  position:sticky;bottom:0;
  padding:18px var(--gutter) calc(18px + env(safe-area-inset-bottom));

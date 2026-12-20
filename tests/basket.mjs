@@ -713,6 +713,12 @@ async function separate({p,mock,backend,shot}){
  await act(p,'dish:pita')
  await p.waitForSelector('#buildmeal')
  await p.evaluate(()=>document.fonts.ready)
+ // Older WebViews can ignore margin on a partly visible checkbox. Reserve
+ // the bar on the scrolling element itself as well as checking hit targets.
+ assert.ok(await p.evaluate(()=>{
+   const reserved=parseFloat(getComputedStyle(document.scrollingElement).scrollPaddingBottom)
+   return innerHeight-reserved<=document.querySelector('.dishbar').getBoundingClientRect().top
+ }),'document focus area ends above the action bar')
  for(const n of [0,2,3,4,5,4,3,2,0,5]){
    const input=p.locator('#buildmeal label.option input').nth(n)
    const point=await input.evaluate(el=>{
