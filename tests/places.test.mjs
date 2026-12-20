@@ -55,7 +55,7 @@ test('Area markers match a single locality or municipality even outside the map 
   for(const [name,index,lat,lng] of map.municipalities[cc]){
    assert.ok(councils.some(([n,i,a,b])=>n===name&&i===index&&Math.abs(a-lat)<.00051&&Math.abs(b-lng)<.00051))
   }
-  for(const [name,index,lat,lng] of map.areas[cc]){
+  for(const [name,index,lat,lng,parent] of map.areas[cc]){
    const k=key(name,map.regions[cc][index])
    assert.ok(!used.has(k),k)
    used.add(k)
@@ -64,6 +64,7 @@ test('Area markers match a single locality or municipality even outside the map 
    const towns=rows.filter(r=>!r[4])
    assert.ok(towns.length<=1,k)
    const place=towns[0]||rows[0]
+   if(parent!=null)assert.equal(map.municipalities[cc][parent]?.[0],directory.towns[place[1]],k)
    assert.ok(Math.abs(place[2]-lat)<.00051&&Math.abs(place[3]-lng)<.00051,k)
   }
   for(const name of cc==='NO'?['Bærum','Trondheim','Mosjøen']:['Gotland','Kivik','Jokkmokk','Östersund']){

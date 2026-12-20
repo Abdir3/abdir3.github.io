@@ -172,6 +172,7 @@ def add_area_index(data):
         dataset = json.loads((ASSETS / ('places-'+cc.lower()+'.json')).read_text(encoding='utf8'))
         grouped = defaultdict(list)
         councils = []
+        by_code = {}
         for rank, row in enumerate(dataset['places']):
             name, code, lat, lon, *rest = row
             kind = rest[0] if rest else ''
@@ -181,6 +182,7 @@ def add_area_index(data):
             key = (data['regions'][cc].index(region), normalize('NFC', name).lower())
             grouped[key].append((kind, code, name, lat, lon, rank))
             if kind == 'm':
+                by_code[code] = len(councils)
                 councils.append([name, key[0], round(lat, 3), round(lon, 3)])
         points = []
         for (idx, _), rows in grouped.items():
@@ -190,7 +192,9 @@ def add_area_index(data):
             kind, code, name, lat, lon, rank = (towns or rows)[0]
             if rank >= dataset['urban'] + 400 and not any(r[0] == 'm' for r in rows):
                 continue
-            points.append([name, idx, round(lat, 3), round(lon, 3)])
+            # Keep the municipality for labels such as “village fairground, council”.
+            # An index is much smaller than repeating the name for every village.
+            points.append([name, idx, round(lat, 3), round(lon, 3), by_code.get(code)])
         data['areas'][cc] = points
         data['municipalities'][cc] = councils
 

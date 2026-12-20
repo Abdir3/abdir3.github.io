@@ -51,6 +51,26 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  await p.waitForFunction(()=>['.sky-labels','.sky-surface'].every(sel=>getComputedStyle(document.querySelector(sel)).opacity==='1'))
  assert.ok(await p.evaluate(()=>document.querySelector('.sky-heading h2').getBoundingClientRect().height<30))
  assert.equal(target.data.lat,null)
+ // Keep this a phone-side projection. An area is never written back as
+ // a venue, and the locality must match its actual county and council.
+ const areaCases=await p.evaluate(()=>{
+   const row=desk.leads.find(v=>v.data.title==='Alternativt torg')
+   const initial=row.data
+   const check=(country,region,location)=>{
+     row.data={...initial,opportunityType:'event',country,region,location}
+     nordic.update()
+     const item=[...document.querySelectorAll('.sky-ticket')].find(el=>el.textContent.includes(initial.title))
+     return [item?.textContent.includes('Kun område')||false,row.data.lat]
+   }
+   try{return [
+     check('SE','Skåne','Marknadsplatsen i centrala Sjöbo'),
+     check('SE','Halland','Marknadsplatsen i centrala Sjöbo'),
+     check('NO','Agder','Dølemo marknadsplass, Åmli'),
+     check('NO','Agder','Dølemo marknadsplass, Ukjent bygd'),
+     check('NO','Vestland','Dølemo marknadsplass, Åmli')
+   ]}finally{row.data=initial;nordic.update()}
+ })
+ assert.deepEqual(areaCases,[[true,null],[false,null],[true,null],[false,null],[false,null]])
  await tap('mapCounts')
  const tally=await p.locator('.map-counts b').allInnerTexts()
  assert.equal(tally.length,3)

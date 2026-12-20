@@ -128,9 +128,9 @@ const nordic=(()=>{
           poly.bounds=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)]
         }
         regions[k]=new Set(data.regions[k].map(r=>r.toLowerCase().replace(/ län$/,'')))
-        for(const [name,idx,lat,lng] of data.areas?.[k]||[]){
-          const region=data.regions[k][idx]
-          if(region&&name&&Number.isFinite(lat)&&Number.isFinite(lng))areas.push({k,name,region,lat,lng})
+        for(const [name,idx,lat,lng,parent] of data.areas?.[k]||[]){
+          const region=data.regions[k][idx],municipality=data.municipalities?.[k]?.[parent]?.[0]
+          if(region&&name&&Number.isFinite(lat)&&Number.isFinite(lng))areas.push({k,name,region,lat,lng,municipality})
         }
         for(const [name,idx,lat,lng] of data.municipalities?.[k]||[]){
           const region=data.regions[k][idx]
@@ -214,8 +214,18 @@ const nordic=(()=>{
      if(!region)return []
      // Only match a complete town name. A trailing town in "Venue, Town"
      // can locate an area but gives no support for a precise venue marker.
-     const name=d.location.split(',').at(-1).trim().replace(/ (?:centrum|sentrum)$/iu,'')
-     let place=earth.areaIndex?.get(key(d.country,region,name))
+     const parts=d.location.split(',').map(v=>v.trim())
+     const suffix=parts.at(-1).replace(/ (?:centrum|sentrum)$/iu,'')
+     const name=d.country==='SE'?suffix.replace(/^(?:marknadsplats(?:en)?|torget|festivalområdet) i centrala /iu,''):suffix
+     const lookup=v=>earth.areaIndex?.get(key(d.country,region,v))
+     let place=lookup(name)
+     // A fairground may be named after the village, followed by the
+     // municipality. A second name alone is insufficient to infer a place.
+     if(d.country==='NO'&&parts.length===2){
+       const village=parts[0].match(/^(.+) (?:marknadsplass|markedsplass)(?:en)?$/iu)?.[1]
+       const area=village&&lookup(village)
+       if(area?.municipality&&key('NO',region,area.municipality)===key('NO',region,name))place=area
+     }
      // Some localities repeat inside a county. Only a municipal permit
      // explicitly naming a single council can use its broad area instead.
      if(!place&&d.opportunityType==='permit'){
