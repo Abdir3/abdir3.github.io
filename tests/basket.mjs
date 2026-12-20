@@ -707,6 +707,29 @@ async function separate({p,mock,backend,shot}){
  assert.deepEqual(await cartOf(p),[])
  await p.click('.new-order')
  await p.click('a[href="#menu-gyros"]')
+ // A focused ingredient has to be immediately tappable, including the
+ // choices that start behind the sticky bar on a short screen. Exercise
+ // the actual hit target, with no retry or pause for animated scrolling.
+ await act(p,'dish:pita')
+ await p.waitForSelector('#buildmeal')
+ await p.evaluate(()=>document.fonts.ready)
+ for(const n of [0,2,3,4,5,4,3,2,0,5]){
+   const input=p.locator('#buildmeal label.option input').nth(n)
+   const point=await input.evaluate(el=>{
+     el.focus({preventScroll:true})
+     el.scrollIntoView({block:'nearest'})
+     const {left,top,width,height,bottom}=el.getBoundingClientRect()
+     const x=left+width/2,y=top+height/2
+     return {x,y,checked:el.checked,visible:top>=0&&bottom<=document.querySelector('.dishbar').getBoundingClientRect().top&&
+       document.elementFromPoint(x,y)===el}
+   })
+   assert.ok(point.visible,'choice '+n+' remains above the order button')
+   await p.touchscreen.tap(point.x,point.y)
+   assert.equal(await input.isChecked(),!point.checked,'one tap toggles choice '+n)
+ }
+ await act(p,'dishback')
+ await p.waitForSelector('.buyline')
+ assert.deepEqual(await cartOf(p),[])
  await add(p,'pita',{qty:2,omit:[0,2],extras:[0,1,2],note:'Feta ved siden av <3'})
  await add(p,'salat',{omit:[0]})
  await totalOf(p,447)
@@ -812,6 +835,7 @@ async function doubleTouch({p,mock,backend},delayed=false){
 
 for(const engine of [chromium,webkit]){
  console.log('Customer checkout on',engine.name())
+ if(process.argv.includes('--choices-only')){await device(engine,separate);continue}
  if(process.argv.includes('--recovery-only')){
    await device(engine,interruptedStart)
    await device(engine,recovery)

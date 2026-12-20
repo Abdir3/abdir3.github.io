@@ -1,4 +1,10 @@
-/* A dish is its own page. The document is the only scroll container. */
+/* A dish is its own page. The document is the only scroll container.
+   Focus changes must settle before the next press. An animated scroll
+   can move another option between pointerdown and pointerup in WebKit. */
+:root:has(>body.storefront:not([data-view="home"])){scroll-behavior:auto}
+.dishcopy :is(.option,.portion-choice) input{
+ scroll-margin-block:12px calc(112px + env(safe-area-inset-bottom));
+}
 body[data-view^="dish-"]{background:#fffdf8}
 #buildmeal{
  --gutter:clamp(20px,4.6vw,84px);
@@ -111,7 +117,8 @@ body[data-view^="dish-"]{background:#fffdf8}
 }
 @media(prefers-reduced-motion:no-preference){
  .dishhero .dish.artplate:before{animation:plateIn .44s cubic-bezier(.16,.84,.25,1)}
- .dishcopy{animation:showDish .28s ease-out}
+ .dishcopy{animation:showChoices .22s ease-out}
+ @keyframes showChoices{from{opacity:.68}}
  @keyframes plateIn{from{transform:translate(-50%,-50%) scale(.89) rotate(-7deg)}}
  @keyframes showDish{from{transform:translateY(9px);opacity:.68}}
 }
