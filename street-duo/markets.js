@@ -865,7 +865,7 @@ function marketDetails(id){
     ${orgLink('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(destination),t('Søk i Google Maps','Search Google Maps','جست‌وجو در نقشهٔ گوگل'))}
    </div>`:''
  const dst=d.apply||d.source,canApply=!!dst&&acceptsMarket(d)
- const applyLabel=d.apply?.startsWith('mailto:')?t('E-postapp','Mail app','ایمیل'):d.apply?w.myself:w.source
+ const applyLabel=d.apply?.startsWith('mailto:')?t('E-postapp','Mail app','ایمیل'):d.applyMethod==='email'?emailSourceLabel():d.apply?w.myself:w.source
  const links=[[d.feeSource,w.fee],[d.dateSource,w.dates],[d.mapSource,t('Kartpunkt','Venue source','منبع موقعیت')]].map(([link,s])=>orgLink(link,s)).join('')
  applicationSheet(`<div class="market-view"><small class="stage-label">${statusOf(d)}${d.region?' · '+esc(d.region):''}</small>
   <h3 dir="auto">${esc(d.title)}</h3><p><bdi>${esc(d.location)}</bdi><br>${when(d)}</p>
@@ -1082,9 +1082,25 @@ function letterFacts(c){
  const w=marketWords()
  return `<dl class="terms-view">${['fee','requirements','terms'].map(k=>`<div><dt>${w[k]}</dt><dd dir="auto">${esc(c[k]||w.unknown)}</dd></div>`).join('')}</dl>${orgLink(c.source,w.source)}`
 }
+// A signed lead may describe email as the application channel, but the
+// feed intentionally drops addresses. Keep the organizer in control of it.
+const emailSourceLabel=()=>t('Finn e-postadresse','Find email address','یافتن نشانی ایمیل')
+function letterActions(c,method){
+ const mail=!!c.recipient,byEmail=mail||method==='email'
+ const subject=byEmail?button('copyAnswer:subject',ic('copy',16)+t('Kopier emne','Copy subject','کپی موضوع'),'soft-action'):''
+ const body=button('copyAnswer:body',ic('copy',16)+t('Kopier tekst','Copy text','کپی متن'),'soft-action')
+ const label=mail?t('E-postapp','Mail app','برنامهٔ ایمیل'):byEmail?emailSourceLabel():
+   !c.apply?t('Slik søker du','How to apply','روش درخواست'):c.apply===c.source?t('Finn skjema','Find form','یافتن فرم'):marketWords().form
+ const link=orgLink(mail?'mailto:'+c.recipient:c.apply||c.source,label,'soft-action')
+ const hint=byEmail&&!mail?`<small>${t('Sjekk adressen hos arrangøren. Lim inn emnet og teksten i e-posten din.',
+   'Check the address on the organizer’s page. Paste the subject and text into your email.',
+   'نشانی را در سایت برگزارکننده بررسی کنید. موضوع و متن را در ایمیل خود جای‌گذاری کنید.')}</small>`:''
+ return `<div class="letter-copy-actions${byEmail?' letter-email':''}">${subject}${body}${link}${hint}</div>`
+}
 function presentLetter(row,confirmed=false){
  const c=row.contents,w=marketWords(),draft=row.state==='draft',mail=!!c.recipient
  const currentMarket=findMarket(row.market)
+ const method=currentMarket?.data?.applyMethod
  const readOnly=draft&&!canRecordSubmission(currentMarket)
  const usable=!readOnly&&role==='owner'&&desk.providers?.email&&mail&&draft&&c.from===desk.providers.from&&currentMarket&&acceptsMarket(currentMarket.data)&&!missingProfile(c.fields)
  const data=companyLabel()
@@ -1112,10 +1128,9 @@ function presentLetter(row,confirmed=false){
  <form id="letter-editor">
   ${field(t('Emne','Subject','موضوع'),'subject','text',c.subject,true,'maxlength="240" dir="auto"')}
   ${longField(t('Søknadstekst','Application','متن درخواست'),'body',c.body,6500,true)}
-  <div class="letter-copy-actions">${button('copyAnswer:body',ic('copy',16)+w.copy,'soft-action')}
-  ${mail?orgLink('mailto:'+c.recipient,t('E-postapp','Mail app','ایمیل'),'soft-action'):orgLink(c.apply||c.source,!c.apply?w.source:c.apply===c.source?t('Finn skjema','Find form','یافتن فرم'):w.form,'soft-action')}</div>
+  ${letterActions(c,method)}
   ${c.botReport?'':desktopDraft(c.source,c.language)}
-  ${mail?'':`<details class="detail-fields" open><summary>${t('Svar til skjema','Form answers','پاسخ فرم')}</summary>
+  ${mail||method==='email'||!c.apply&&method!=='form'?'':`<details class="detail-fields" open><summary>${t('Svar til skjema','Form answers','پاسخ فرم')}</summary>
     ${Object.entries(c.fields).filter(([k,v])=>data[k]&&v).map(([k,v])=>button('copyAnswer:'+k,`<span><small>${data[k]}</small><bdi>${esc(v)}</bdi></span>${ic('copy',18)}`,'copy-line')).join('')}</details>`}
   ${letterFacts(c)}
   ${mail&&!usable&&!missingProfile(c.fields)?`<p class="source-note">${t('Bare eier kan sende fra en tilkoblet firmaadresse. Du kan kopiere utkastet.','Only the owner can send from a connected business address. You can copy the draft.','فقط مالک می‌تواند از ایمیل شرکت ارسال کند. می‌توانید متن را کپی کنید.')}</p>`:''}
@@ -1164,26 +1179,47 @@ function desktopDraft(source,language){
   ${button('copyGrok:draft',ic('copy',17)+t('Kopier forespørsel','Copy request','کپی درخواست'),'soft-action')}
  </details>`
 }
-function copyGrok(which){
- if(which==='area')return copyMarketText(grokPlaces())
- return copyMarketText(which==='draft'?$('#desktop-prompt')?.textContent:'Oppdater COCO')
+function copyGrok(which,x,b){
+ const val=which==='area'?grokPlaces():which==='draft'?$('#desktop-prompt')?.textContent:'Oppdater COCO'
+ return copyMarketText(val,b)
 }
-async function copyAnswer(k){
+function copyAnswer(k,x,b){
  if(!letterView)return
- const val=k==='body'?$('#letter-editor textarea')?.value:letterView.contents.fields[k]
- return copyMarketText(val)
+ const val=k==='body'||k==='subject'?$('#letter-editor')?.elements[k]?.value:letterView.contents.fields[k]
+ return copyMarketText(val,b)
 }
-async function copyMarketText(val){
- if(typeof val!=='string'||!val)return
+function markCopied(b){
+ const label=document.createElement('span')
+ label.className='copy-ok'
+ label.setAttribute('role','status')
+ b.append(label)
+ label.textContent=t('Kopiert','Copied','کپی شد')
+ setTimeout(()=>label.remove(),1600)
+}
+async function copyMarketText(val,trigger){
+ if(!trigger?.isConnected||typeof val!=='string'||!val)return
+ sheet.querySelector('.copy-ok')?.remove()
  try{await navigator.clipboard.writeText(val)}
  catch{
-   const field=document.createElement('textarea');field.value=val;sheet.append(field);field.select()
+   if(!trigger.isConnected||!sheet.open)return
+   const temp=sheet.querySelector('.copy-fallback')||document.createElement('textarea')
+   temp.className='copy-fallback'
+   temp.setAttribute('aria-label',t('Kopier manuelt','Copy manually','کپی دستی'))
+   temp.readOnly=true;temp.value=val
+   sheet.append(temp);temp.select()
    let copied=false
    try{copied=document.execCommand('copy')}catch{}
-   if(!copied){field.focus();field.select();return}
-   field.remove()
+   if(!copied){
+     const field=trigger.closest('form')?.elements[trigger.dataset.do.split(':')[1]]
+     const manual=field?.value===val?field:temp
+     if(manual!==temp)temp.remove()
+     manual.focus();manual.select();manual.scrollIntoView({block:'center'})
+     return
+   }
  }
- say(t('Kopiert','Copied','کپی شد'))
+ if(!trigger.isConnected)return
+ sheet.querySelector('.copy-fallback')?.remove()
+ markCopied(trigger)
 }
 async function deliverLetter(id,x,b){
  const r=letterView

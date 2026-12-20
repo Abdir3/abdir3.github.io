@@ -289,5 +289,58 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  assert.equal(counts.letterDraft,1)
  assert.equal(counts.letterSend,undefined)
  assert.equal(counts.marketSearch,undefined)
- console.log('PASS',model,'signed evidence, all 36 counties, source filters, saved Swedish draft, no sends or paid requests')
+ // Email-only calls keep a public source. The bot cannot choose a recipient.
+ await tap('close')
+ const emailPage='https://public.example.invalid/apply'
+ const message=JSON.stringify({id:randomUUID(),summary:'E-post til arrangøren',createdAt:new Date().toISOString(),items:[{
+   ...info,title:'E-postmarkedet',source:emailPage,apply:'mailto:unconfirmed@example.invalid',applyMethod:'email'
+ }]})
+ const ts=String(Math.floor(Date.now()/1000))
+ const sig=sign(null,Buffer.from('COCO-MARKETS-1\n'+ts+'\n'+message),privateKey)
+ const response=await fetch(local+'api/market-reports',{method:'POST',headers:{'Content-Type':'application/json',
+   'X-Coco-Time':ts,'X-Coco-Signature':sig.toString('base64')},body:message})
+ assert.equal(response.status,200)
+ assert.equal((await response.json()).drafts,1)
+ const emailLead=(await op('desk',{section:'markets',marketIndex:true})).leads.find(r=>r.data.title==='E-postmarkedet')
+ await p.reload()
+ await p.waitForSelector('.workspace')
+ if(engine==='chromium')await p.selectOption('[data-lang]','nb')
+ const dir=engine==='webkit'?'rtl':'ltr'
+ await p.waitForSelector('html[dir='+dir+'] .shift-tab[data-do="section:markets"]')
+ await tap('section:markets')
+ await tap('atlasMode:list')
+ await tap('place:'+emailLead.id)
+ assert.equal(await p.getAttribute('.apply-actions a','href'),emailPage)
+ await tap('prepare:'+emailLead.id)
+ await tap('makeLetter:'+emailLead.id+':bot')
+ await p.waitForSelector('#letter-editor')
+ assert.equal(await p.getAttribute('.letter-email a','href'),emailPage)
+ assert.equal(await p.locator('dialog[open] a[href^="mailto:"],#letter-editor .detail-fields,[data-do^="deliverLetter:"]').count(),0)
+ await p.locator('.letter-email').evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+ await check('email')
+ await p.evaluate(()=>{
+   window.copied=[]
+   Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async s=>window.copied.push(s)}})
+ })
+ for(const [field,value] of [['subject','En egen tittel'],['body','Ny söknadstext']]){
+   await p.fill('#letter-editor [name='+field+']',value)
+   await tap('copyAnswer:'+field)
+   await p.waitForSelector('[data-do="copyAnswer:'+field+'"] .copy-ok')
+   assert.equal(await p.locator('.copy-ok').count(),1)
+ }
+ assert.deepEqual(await p.evaluate(()=>window.copied),['En egen tittel','Ny söknadstext'])
+ // No false success or duplicate textareas when the device blocks copying.
+ await p.evaluate(()=>{
+   navigator.clipboard.writeText=async()=>{throw Error('disabled in test')}
+   document.execCommand=()=>false
+ })
+ await tap('copyAnswer:body')
+ await p.waitForFunction(()=>document.activeElement?.name==='body')
+ assert.equal(await p.locator('.copy-ok,.copy-fallback').count(),0)
+ assert.equal(await p.evaluate(()=>document.activeElement.selectionEnd),'Ny söknadstext'.length)
+ assert.equal(counts.letterDraft,2)
+ assert.equal(counts.letterReview,1,'Copying is separate from saving')
+ assert.equal(counts.letterSend,undefined)
+ assert.equal(counts.marketSearch,undefined)
+ console.log('PASS',model,'signed evidence, all 36 counties, source filters, Swedish form, email handoff, no sends or paid requests')
 },{reportKey})

@@ -77,6 +77,15 @@
 .copy-line{min-height:50px;width:100%;text-align:start;padding:13px 0;justify-content:space-between;white-space:normal;font-size:14px;color:inherit}
 .copy-line span{min-width:0;max-width:90%;overflow-wrap:anywhere}
 .copy-line+.copy-line{border-top:1px solid var(--line)}
+.letter-copy-actions .soft-action{flex:1 1 auto;white-space:normal;text-align:center;line-height:1.25}
+.letter-copy-actions svg{flex:none}
+.letter-email{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.letter-email a,.letter-email small{grid-column:1/-1}
+.letter-email a{background:#dcf8ee;border-color:#95d7be;color:#173b33}
+.letter-email small{line-height:1.45;color:#565348;font-weight:570}
+.manage :is([data-do^="copyAnswer:"],[data-do^="copyGrok:"]){position:relative}
+.manage button .copy-ok{position:absolute;inset:0;display:grid;place-items:center;max-width:none;border-radius:inherit;background:#173b33;color:white;font-weight:740}
+.market-sheet .copy-fallback{width:100%;min-height:120px;font-size:16px}
 .copy-line svg{flex:none}.copy-line bdi{white-space:pre-wrap}
 .lead{padding:10px 0;border-top:1px solid var(--line)}.lead p{margin:6px 0}
 @media(max-width:1060px){.atlas-main{grid-template-columns:minmax(0,1fr) minmax(270px,.92fr)}.atlas-list{padding:13px}.market-line{gap:9px}.market-line b{font-size:15px}}
