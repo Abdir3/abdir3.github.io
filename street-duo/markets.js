@@ -75,23 +75,34 @@ const vendorLabels=()=>({
 })
 const callTypes=()=>[['event',t('Arrangement','Event','رویداد')],['permit',t('Kommunal tillatelse','Municipal permit','مجوز شهرداری')]]
 const marketClock=new Intl.DateTimeFormat('sv-SE',{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZone:'Europe/Oslo'})
-const callExpired=d=>d.deadline&&(d.deadline<today()||d.deadline===today()&&d.deadlineTime&&marketClock.format(new Date())>=d.deadlineTime)
+// One Oslo timestamp per render keeps the list and all counters consistent
+// at the closing minute, even when thousands of calls are on file.
+function callTime(now=new Date()){
+ const day=dayInOslo.format(now)
+ return {day,time:marketClock.format(now),midnight:Date.parse(day)}
+}
+const callExpired=(d,at=callTime())=>d.deadline&&(d.deadline<at.day||d.deadline===at.day&&d.deadlineTime&&at.time>=d.deadlineTime)
 const callDate=d=>d.deadline?dated(d.deadline)+(d.deadlineTime?' · <bdi>'+esc(d.deadlineTime)+'</bdi>':''):'—'
 const vendorLabel=d=>vendorLabels()[d.vendorFit]||vendorLabels().unknown
-const actionableMarket=d=>['plan','apply'].includes(d.status)&&!d.archived&&(!d.end||d.end>=today())
-const acceptsMarket=d=>actionableMarket(d)&&!['excluded','invite_only'].includes(d.vendorFit)&&!['closed','not_open'].includes(d.applicationState)&&(!callExpired(d))
-const isOpening=d=>acceptsMarket(d)&&d.applicationState==='open'
-const checkAgain=d=>actionableMarket(d)&&(d.vendorFit==='unknown'&&isOpening(d)||!validDay(d.checked)||d.checked>today()||
- -timeLeft(d.checked)>=(d.deadline&&timeLeft(d.deadline)>=0&&timeLeft(d.deadline)<=14?2:d.applicationState==='open'?7:14))
+const actionableMarket=(d,at)=>['plan','apply'].includes(d.status)&&!d.archived&&(!d.end||d.end>=at.day)
+const acceptsMarket=(d,at=callTime())=>actionableMarket(d,at)&&!['excluded','invite_only'].includes(d.vendorFit)&&!['closed','not_open'].includes(d.applicationState)&&!callExpired(d,at)
+const isOpening=(d,at)=>d.applicationState==='open'&&acceptsMarket(d,at)
+function checkAgain(d,at=callTime()){
+ if(!actionableMarket(d,at))return false
+ if(d.vendorFit==='unknown'&&isOpening(d,at)||!validDay(d.checked)||d.checked>at.day)return true
+ const closingSoon=d.deadline>=at.day&&Date.parse(d.deadline)-at.midnight<=14*86400000
+ const days=closingSoon?2:d.applicationState==='open'?7:14
+ return at.midnight-Date.parse(d.checked)>=days*86400000
+}
 // A signed opening is a suggestion. Only staff start an application.
-const hasSuggestion=(d,row)=>isOpening(d)&&d.status!=='apply'&&!!(row.brief?row.hasIntro:botIntro(row))
+const hasSuggestion=(d,row,at)=>d.status!=='apply'&&!!(row.brief?row.hasIntro:botIntro(row))&&isOpening(d,at)
 const introLabel=()=>t('Tekstforslag fra Grok','Grok suggestions','پیشنهادهای Grok')
-const tenderOptions=()=>[
- ['open',t('Åpne søknader','Open calls','پذیرش باز'),isOpening],
- ['trucks',t('Matvogner','Truck eligible','مناسب ماشین غذا'),d=>isOpening(d)&&d.vendorFit==='food_truck'],
- ['check',t('Sjekk igjen','Recheck due','نیاز به بازبینی'),checkAgain],
+const tenderOptions=(at=callTime())=>[
+ ['open',t('Åpne søknader','Open calls','پذیرش باز'),d=>isOpening(d,at)],
+ ['trucks',t('Matvogner','Truck eligible','مناسب ماشین غذا'),d=>d.vendorFit==='food_truck'&&isOpening(d,at)],
+ ['check',t('Sjekk igjen','Recheck due','نیاز به بازبینی'),d=>checkAgain(d,at)],
  ['working',t('Påbegynte søknader','Applications started','درخواست‌های شروع‌شده'),d=>d.status==='apply'],
- ['ideas',introLabel(),hasSuggestion]
+ ['ideas',introLabel(),(d,row)=>hasSuggestion(d,row,at)]
 ]
 const researchRegion=(country,name)=>{
  const key=(name||'').toLowerCase().split(' (')[0].replace(/ (?:fylke|län)$/u,'').trim()
@@ -100,7 +111,7 @@ const researchRegion=(country,name)=>{
 // Openings can include stall or catering calls where a vehicle still has
 // to be approved. Do not count a permit as a bookable event.
 const callGroup=d=>d.vendorFit!=='food_truck'?'ask':d.opportunityType==='permit'?'permit':'event'
-function groupsFor(rows){
+function groupsFor(rows,at){
  const f=atlasFilters
  if(f.call!=='open'&&f.call!=='trucks')return ''
  const groups=[
@@ -109,7 +120,7 @@ function groupsFor(rows){
    ['ask',t('Spør først','Ask first','اول بپرسید')]
  ]
  const counts={event:0,permit:0,ask:0}
- for(const {data:d} of rows)if(isOpening(d)&&(f.call!=='trucks'||d.vendorFit==='food_truck'))counts[callGroup(d)]++
+ for(const {data:d} of rows)if(isOpening(d,at)&&(f.call!=='trucks'||d.vendorFit==='food_truck'))counts[callGroup(d)]++
  const keys=groups.filter(([key])=>counts[key]||f.choice===key)
  if(!keys.length||keys.length===1&&!f.choice&&f.call==='trucks')return ''
  const label=t('Søknader for matvogner','Food truck applications','درخواست‌های ماشین غذا')
@@ -124,14 +135,13 @@ function chooseKind(key){
  renderDesk()
  $('.call-kinds [data-do="callKind:'+key+'"]')?.focus({preventScroll:true})
 }
-function opportunityBar(){
- const rows=cleanMarkets(true)
+function opportunityBar(rows,at){
  const short={open:t('Åpne','Open','باز'),trucks:t('Vogner','Trucks','ماشین'),check:t('Sjekk','Recheck','بررسی'),working:t('Startet','Started','شروع شده')}
  if(!rows.length)return ''
- return `<div class="call-filters" role="group" aria-label="${marketWords().filter}">${tenderOptions().filter(([k])=>k!=='ideas').map(([k,label,test])=>{
+ return `<div class="call-filters" role="group" aria-label="${marketWords().filter}">${tenderOptions(at).filter(([k])=>k!=='ideas').map(([k,label,test])=>{
    const count=rows.filter(r=>test(r.data)).length
    return button('calls:'+k,`<b>${shiftNumber(count)}</b><span>${label}</span><span class="call-short" aria-hidden="true">${short[k]}</span>`,
-     'call-filter','aria-label="'+esc(label+' · '+count)+'" aria-pressed="'+(atlasFilters.call===k)+'"')}).join('')}</div>${groupsFor(rows)}`
+     'call-filter','aria-label="'+esc(label+' · '+count)+'" aria-pressed="'+(atlasFilters.call===k)+'"')}).join('')}</div>${groupsFor(rows,at)}`
 }
 function chooseCall(key){
  if(!tenderOptions().some(([k])=>k===key))return
@@ -212,20 +222,30 @@ function evidencePanel(r){
    ${d.applyMethod==='email'&&!d.apply?`<small>${t('E-post står hos arrangøren. Legg den til under Rediger.','Find the email on the organizer page and add it under Edit.','ایمیل را از صفحهٔ برگزارکننده بگیرید و در ویرایش وارد کنید.')}</small>`:''}
  </section>`
 }
-function cleanMarkets(ignoreCall=false){
+// Share the same geographic and date scope across all counts in a
+// single render. Changing a call filter should leave its siblings useful.
+function marketsInScope(){
  const f=atlasFilters
- const filterCall=!ignoreCall&&f.call?tenderOptions().find(v=>v[0]===f.call)?.[2]:null
- const day=today()
- return opportunities().filter(r=>!f.week||weekChange(r)).filter(row=>{
-  const d=row.data
-  return (!filterCall||filterCall(d,row)&&(!f.choice||f.choice===callGroup(d)))&&
-  (!f.type||f.type===(d.opportunityType||'event'))&&(!f.county||researchRegion(d.country,d.region)===f.county)&&nearArea(d)&&(!atlasCountry||nordic.countryOf(d)===atlasCountry)&&
-  (!f.unmapped||!point(d))&&(!f.region||d.region===f.region)&&(!f.status||d.status===f.status)&&
-  (!f.after||(d.end||d.date)>=f.after)&&(!f.before||(d.date&&d.date<=f.before))
- }).sort(({data:a},{data:b})=>{
-   const priority=d=>validDay(d.deadline)&&d.deadline>=day&&['plan','apply'].includes(d.status)?d.deadline:'9999'
-   return (localArea?areaDistance(a)-areaDistance(b):0)||priority(a).localeCompare(priority(b))||String(a.date||'9999').localeCompare(String(b.date||'9999'))
+ return opportunities().filter(row=>{
+   const d=row.data
+   return (!f.week||weekChange(row))&&
+     (!f.type||f.type===(d.opportunityType||'event'))&&(!f.county||researchRegion(d.country,d.region)===f.county)&&
+     nearArea(d)&&(!atlasCountry||nordic.countryOf(d)===atlasCountry)&&(!f.unmapped||!point(d))&&
+     (!f.region||d.region===f.region)&&(!f.status||d.status===f.status)&&
+     (!f.after||(d.end||d.date)>=f.after)&&(!f.before||(d.date&&d.date<=f.before))
  })
+}
+function cleanMarkets(rows=marketsInScope(),at=callTime()){
+ const f=atlasFilters,day=at.day
+ const call=f.call&&tenderOptions(at).find(v=>v[0]===f.call)?.[2]
+ const list=call?rows.filter(r=>call(r.data,r)&&(!f.choice||f.choice===callGroup(r.data))):rows
+ // A sort may compare the same row many times. Parse each deadline and
+ // measure its distance once, for the rows we actually intend to show.
+ return list.map(row=>{
+   const d=row.data
+   const due=d.deadline>=day&&validDay(d.deadline)&&['plan','apply'].includes(d.status)?d.deadline:'9999'
+   return {row,due,date:d.date||'9999',km:localArea?areaDistance(d):0}
+ }).sort((a,b)=>a.km-b.km||a.due.localeCompare(b.due)||a.date.localeCompare(b.date)).map(v=>v.row)
 }
 const deadlineTag=d=>verifiedDate(d)?t('Bekreftet','Verified','تأیید شده'):marketWords().unknown
 const dateCheck=()=>t('Kildesjekk','Source checked','بررسی منبع')
@@ -283,11 +303,11 @@ function reportWhen(instant){
  const time=new Intl.DateTimeFormat(locale(),{timeZone:'Europe/Oslo',hour:'2-digit',minute:'2-digit'}).format(date)
  return t('I dag','Today','امروز')+' '+time
 }
-const reportStrip=()=>{
+const reportStrip=(rows,at)=>{
  const w=reportWords(),last=desk.reports?.[0],stats=last?.receipt
  const change=stats?.added?'added':stats?.updated?'updated':''
  const current=atlasFilters.call==='ideas'
- const count=cleanMarkets(true).filter(r=>hasSuggestion(r.data,r)).length
+ const count=rows.filter(r=>hasSuggestion(r.data,r,at)).length
  const label=t('tekstforslag',count===1?'suggestion':'suggestions','پیشنهاد')
  return `<div class="research-bar linked-feed"><div>
   <b>${reportMode()}</b>
@@ -610,9 +630,9 @@ function moreMarkets(_,x,b){
  before?.nextElementSibling?.focus({preventScroll:true})
 }
 function atlas(limit=marketChunk){
- const w=marketWords(),list=cleanMarkets()
+ const w=marketWords(),at=callTime(),scope=marketsInScope(),list=cleanMarkets(scope,at),linked=hasReports()
  const filtered=!!atlasCountry||Object.values(atlasFilters).some(Boolean)
- const checked=opportunities().map(r=>r.data).filter(d=>verifiedDate(d)&&validDay(d.checked)&&d.checked<=today()).map(d=>d.checked).sort().at(-1)
+ const checked=linked?'':opportunities().map(r=>r.data).filter(d=>verifiedDate(d)&&validDay(d.checked)&&d.checked<=today()).map(d=>d.checked).sort().at(-1)
  const tab=(key,name,icon)=>button('atlasMode:'+key,ic(icon,16)+name,'atlas-mode','aria-pressed="'+(atlasMode===key)+'"')
  const proximity=localArea?t('Med kartpunkt · i luftlinje','Mapped venues · straight line','مکان‌های روی نقشه · فاصله مستقیم'):''
  const nothing=localArea?t('Ingen registrerte markeder i dette området.','No mapped markets here yet.','هنوز بازاری در این محدوده ثبت نشده است.'):t('Ingen markeder med disse valgene.','No markets match these filters.','بازاری با این شرایط یافت نشد.')
@@ -628,12 +648,12 @@ function atlas(limit=marketChunk){
   </div>
   <div class="atlas-main as-list">
   <div class="results-stack">
-  ${hasReports()?reportStrip():`<div class="research-bar">
+  ${linked?reportStrip(scope,at):`<div class="research-bar">
    <div><b>${t('Manuell oppdatering','Manual update','به‌روزرسانی دستی')}</b>
    <small>${t('Siste fristsjekk','Last deadline check','آخرین بررسی مهلت')} · ${checked?dated(checked):'—'}</small></div>
    ${button('grok',ic('fileIn',18)+t('Hent fra Grok','Import from Grok','دریافت از Grok'),'import-grok')}
   </div>`}
-  ${opportunityBar()}
+  ${opportunityBar(scope,at)}
   ${atlasFilters.county?`<p class="feed-tag">${esc(atlasFilters.county)}</p>`:''}
   <section class="atlas-list"><div class="atlas-count"><h3>${shiftNumber(list.length)} ${count}</h3>${filtered||localArea?button('clearFilter',t('Vis alle','Show all','نمایش همه'),'textlink'):''}</div>
    ${atlasFilters.call==='ideas'&&list.length?`<p class="suggestion-hint">${t('Velg et treff og trykk «Grok-utkast» for å starte.', 'Choose a listing, then tap “Grok draft” to start.', 'یک مورد را انتخاب کنید و روی «پیش‌نویس Grok» بزنید.')}</p>`:''}

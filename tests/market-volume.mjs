@@ -93,6 +93,16 @@ for(const browser of ['chromium','webkit']){
    assert.ok(inbox.leads.some(r=>r.brief&&!r.data.terms&&!r.data.apply&&!r.data.source))
    assert.ok(rail>0&&rail<=60)
    assert.ok(rendered>0&&rendered<=60)
+   // Limit the visible list to verified truck access without losing
+   // the total of this week's calls or the original order on return.
+   const openCount=p.locator('[data-do="calls:open"]')
+   const top=await p.locator('.market-line').first().getAttribute('data-do')
+   assert.equal(await openCount.getAttribute('aria-label'),'Open calls · '+rows)
+   await tap('calls:trucks')
+   assert.equal(await p.locator('.market-line').count(),0)
+   assert.equal(await openCount.getAttribute('aria-label'),'Open calls · '+rows)
+   await tap('calls:trucks')
+   assert.equal(await p.locator('.market-line').first().getAttribute('data-do'),top)
    await tap('moreMarkets')
    assert.ok(await p.locator('.market-line').count()>rendered)
    const earliest=inbox.leads.find(r=>r.data.title===markets(0).title)

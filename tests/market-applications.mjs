@@ -71,6 +71,19 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  await tap('mapExit')
  await tap('atlasMode:list')
  await p.waitForSelector('.call-filters')
+ const clocks=await p.evaluate(()=>{
+  const at=(day,utc)=>callTime(new Date(day+'T'+utc+'Z'))
+  const status=(day,utc)=>{
+    const row={status:'plan',vendorFit:'food_truck',deadline:day,deadlineTime:'16:00',applicationState:'open'}
+    const now=at(day,utc),test=tenderOptions(now).find(([k])=>k==='open')[2]
+    return [test(row),!callExpired(row,now)]
+  }
+  const checked=(deadline,checked)=>checkAgain({status:'plan',vendorFit:'food_truck',deadline,checked,applicationState:'open'},at('2027-01-08','10:00:00'))
+  return [status('2027-01-22','14:59:59'),status('2027-01-22','15:00:00'),
+    status('2027-06-01','13:59:59'),status('2027-06-01','14:00:00'),
+    checked('2027-01-22','2027-01-06'),checked('2027-01-23','2027-01-06'),checked('2027-01-23','2027-01-01')]
+ })
+ assert.deepEqual(clocks,[[true,true],[false,false],[true,true],[false,false],true,false,true])
  assert.match(await p.innerText('.feed-ideas'),/1 tekstforslag/)
  assert.match(await p.innerText('.linked-feed small'),/I dag/)
  await tap('profile')
