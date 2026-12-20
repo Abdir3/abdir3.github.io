@@ -75,12 +75,37 @@ function kitchenTools(){
  ${role==='kitchen'?entry('logout','close',t('Logg ut','Sign out','خروج از حساب')):entry('quit','close',t('Avslutt ordremodus','Exit Order Mode','خروج از حالت سفارش'))}
  </div>`,'sheetbody service-tools')
 }
+// The previous ticket remains on screen until the authoritative read arrives.
+// Keep its position, but never offer a second tap the write guard will ignore.
+function lockQueueControls(){
+ const actions='.ticket-actions button,.lane-pages button,.cashWaiting button,.reverse-order,.find-ticket,[data-do="moreKitchen"],[data-do="jump:-1"]'
+ for(const el of app.querySelectorAll(actions)){
+   if(el.disabled)continue
+   el.disabled=true
+   el.dataset.saving=''
+ }
+}
+function queueWriting(value){
+ editingMove=value
+ if(value)queueSequence++
+ if(active!=='kitchen')return
+ if(value)lockQueueControls()
+ else{
+   for(const el of app.querySelectorAll('[data-saving]')){
+     el.disabled=false
+     delete el.dataset.saving
+   }
+   // Give the cook the full undo window after a slow network round trip.
+   if(lastMove&&!undoTimer)undoTimer=setTimeout(()=>{lastMove=null;renderUndo()},10000)
+ }
+ connection()
+}
 function connection(){
  refreshCashCheck()
  sheet.querySelector('.te-prep .te-panel')?.checkList?.()
  const el=$('#connection');if(!el)return;
  const offline=queueStatus==='offline';
- const text=offline?t('Frakoblet','Offline','آفلاین'):isPaused()?paused():t('Tilkoblet','Connected','متصل');
+ const text=offline?t('Frakoblet','Offline','آفلاین'):editingMove?t('Lagrer…','Saving…','در حال ذخیره…'):isPaused()?paused():t('Tilkoblet','Connected','متصل');
  if(el.textContent!==text)el.textContent=text;
  el.className='connection '+(offline||isPaused()?'bad':'');
  const notices=$('#service-notices');if(!notices)return;
@@ -237,7 +262,7 @@ async function confirmCash(btn){
  if(active!=='kitchen'||!role||!sheet.open||!box?.isConnected||editingMove)return
  const o=refreshCashCheck()
  if(!o)return
- editingMove=true;queueSequence++
+ queueWriting(true)
  btn.disabled=true;btn.setAttribute('aria-busy','true')
  try{
    await rpc('confirmCash',{id:o.id,truck:o.truck,pickup:o.pickup,cents:Math.round(o.amount*100)})
@@ -253,7 +278,7 @@ async function confirmCash(btn){
    else box.dataset.warning=t('Sjekk køen før du prøver igjen. Ikke ta betalt to ganger.','Check the queue before retrying. Do not collect twice.','پیش از تلاش دوباره صف را بررسی کنید. دوباره پول نگیرید.')
  }finally{
    if(active==='kitchen'&&role)await syncQueue().catch(()=>{queueStatus='offline';connection()})
-   editingMove=false
+   queueWriting(false)
    btn.removeAttribute('aria-busy')
    refreshCashCheck()
  }
@@ -562,12 +587,12 @@ function renderUndo(){
  const station=m?.truck&&mode==='both'?`<bdi class="move-vehicle" style="--vehicle:${currentPaint(m.truck)}">${esc(truckName(m.truck))}</bdi>`:''
  box.innerHTML=`<div class="move-feedback">${m?`<span><bdi dir="ltr">${pickupCode(m)}</bdi>${station} · ${statusName(m.from)}</span>`:''}<div id="pickup-feedback"></div></div>${m?button('undo',ic('undo',18)+undoText(),'reverse-order'):''}`
  refreshPickupSummary()
+ if(editingMove)lockQueueControls()
 }
 function rememberMove(num,from,status,undo=false,revision=0){
- clearTimeout(undoTimer);
+ clearTimeout(undoTimer);undoTimer=null
  const ticket=queue.find(o=>o.num===num)
  lastMove=undo?null:{num,revision,demo:num<0,siteTest:!!service.siteTest,truck:ticket?.truck,pickup:ticket?.pickup,from:status,status:from};
- if(lastMove)undoTimer=setTimeout(()=>{lastMove=null;renderUndo()},10000);
  renderUndo()
 }
 function drawKitchen(){
@@ -640,13 +665,20 @@ function patchTickets(){
    }
    const template=document.createElement('template');template.innerHTML=ticketHTML(o);
    const el=template.content.firstElementChild;el.dataset.stamp=stamp;
-   if(old)old.replaceWith(el);else{
+   if(old){
+    if(old.classList.contains('located')){
+     el.classList.add('located')
+     el.tabIndex=-1
+    }
+    old.replaceWith(el)
+   }else{
     el.classList.add('incoming');stack.insertBefore(el,stack.children[i]||null)
    }
   }
  }
  arrangeService()
  refreshPickupSummary()
+ if(editingMove)lockQueueControls()
  timers()
 }
 function flushQueue(){
@@ -722,7 +754,7 @@ async function kitchen(){
  loaded=false;lastSynced=0;activeLane=allStages;recentPickup=[];cashWaiting=[];laneInfo=[];loadingPages=null;kitchenPages=[0,0,0];await syncQueue();wake()
 }
 async function moveTicket(num,from,status,undo=false,revision=undo?lastMove?.revision:0){
- if(editingMove||voiceBusy&&lastMove?.num!==num)return;editingMove=true;queueSequence++;
+ if(editingMove||voiceBusy&&lastMove?.num!==num)return;queueWriting(true);
  try{
   await rpc('move',{num,from,status,device,demo:num<0,...(revision?{revision}:{})});
   if(active!=='kitchen')return;
@@ -732,7 +764,7 @@ async function moveTicket(num,from,status,undo=false,revision=undo?lastMove?.rev
  }catch(e){
   await syncQueue().catch(()=>{queueStatus='offline';connection()});
   throw problem(e.message==='stale'?stale():errorMsg())
- }finally{editingMove=false}
+ }finally{queueWriting(false)}
 }
 let changingService=false
 const serviceTrucks=()=>fleet(true).filter(v=>mode==='both'||v.id===mode)
@@ -1300,7 +1332,7 @@ function parseVoice(){
 }
 async function commitVoiceTickets(plan,jobs){
  if(editingMove)throw problem(stale());
- editingMove=true;queueSequence++;
+ queueWriting(true);
  let done=0;
  try{
   const fresh=await rpc('queue',{device,demo:!!service.demoOrders});
@@ -1322,9 +1354,10 @@ async function commitVoiceTickets(plan,jobs){
   }
   throw e
  }finally{
-  editingMove=false;
-  if(active==='kitchen')await syncQueue().catch(()=>{queueStatus='offline';connection()});
-  else if(active==='manage')try{queue=await rpc('queue',{device,demo:!!service.demoOrders});renderDesk()}catch{}
+  try{
+   if(active==='kitchen')await syncQueue().catch(()=>{queueStatus='offline';connection()});
+   else if(active==='manage')try{queue=await rpc('queue',{device,demo:!!service.demoOrders});renderDesk()}catch{}
+  }finally{queueWriting(false)}
  }
 }
 async function confirmVoice(){

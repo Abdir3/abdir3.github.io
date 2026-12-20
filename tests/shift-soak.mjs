@@ -10,12 +10,13 @@ import {providers} from './provider-fixture.mjs'
 const reconnect=process.argv.includes('--reconnect')
 const drops=process.argv.includes('--drops')
 const rollover=drops||process.argv.includes('--rollover')
-const rush=rollover||process.argv.includes('--rush')
+const steady=process.argv.includes('--steady')
+const rush=steady||rollover||process.argv.includes('--rush')
 const baseline=rush?654:0
 assert.ok(!(reconnect&&rush))
-const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush','--rollover','--drops'].includes(v))
+const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush','--rollover','--drops','--steady'].includes(v))
 const minutes=Number(args[0]??1)
-assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush|--rollover|--drops]')
+assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush|--rollover|--drops|--steady]')
 const home='https://coco.invalid/street-duo/'
 const origin=new URL(home).origin
 const supabase='https://local-shift.invalid'
@@ -84,6 +85,8 @@ async function exercise(name){
    if(!res.ok)errors.push('fixture '+action+' returned '+res.status)
    const json=await res.json()
    if(action==='queue'&&json.unchanged)counters.unchanged++
+   // Exercise the interval between saving a change and refreshing the page.
+   if(steady&&action==='queue'&&!json.unchanged)await delay([0,80,380,700][counters.queue%4])
    return route.fulfill({headers,status:res.status,json})
  }
  async function publish(n,location={}){
@@ -281,7 +284,10 @@ async function exercise(name){
      await card.locator('.prep-note bdi').waitFor()
      assert.equal(await card.locator('.prep-note bdi').innerText(),note)
      assert.equal(await card.locator('.prep-line.packed').count(),1)
-     await kitchen.locator(move(step)).click()
+     if(rush)assert.ok(await card.evaluate(el=>el.classList.contains('located')),'Keep the found ticket highlighted until it moves')
+     const next=kitchen.locator(move(step))
+     if(steady&&(n+step)%2)await next.tap()
+     else await next.click()
      await kitchen.waitForSelector(move(step),{state:'detached'})
      if(rush){
        const label=await kitchen.evaluate(id=>truckName(id),ticket.truck)
@@ -359,12 +365,15 @@ async function exercise(name){
      }
    }
    const start=Date.now(),end=start+minutes*60000
-   const interval=minutes>=20?15*60*1000:Math.max(30000,minutes*30000)
+   // A busier kitchen need not increase the rate of market reports.
+   const interval=steady?90000:minutes>=20?15*60*1000:Math.max(30000,minutes*30000)
+   const reportEvery=steady?10:1
    console.log(name,'ready, local pages only')
    for(let i=1;;i++){
      await check()
      const restore=drops?await interrupt(i):null
-     await Promise.all([report(markets,i),serve(kitchen,overview,i),restore?.()])
+     const research=(i-1)%reportEvery===0?report(markets,counters.reports+1):null
+     await Promise.all([research,serve(kitchen,overview,i),restore?.()])
      await check()
      console.log(name,seconds(),'s',JSON.stringify(counters))
      const due=start+i*interval
@@ -377,7 +386,7 @@ async function exercise(name){
    assert.ok(counters.refresh>=Math.max(1,Math.floor(minutes/60)))
    if(rush)assert.ok(counters.unchanged>0,'Unchanged rush polls should skip ticket downloads')
    if(drops)assert.equal(counters.reconnected,counters.orders)
-   assert.equal(counters.orders,counters.reports)
+   assert.equal(Math.ceil(counters.orders/reportEvery),counters.reports)
    assert.equal(counters.orders,counters.ticketChange)
    assert.equal(f.intents.size,counters.orders)
    assert.equal((await f.db.query('select count(*)::int n from coco.market_leads'))[0].n,1)

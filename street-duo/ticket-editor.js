@@ -38,7 +38,7 @@ function cocoTicketEditor(key,value,buttonEl){
    const controls=[...box.querySelectorAll('button,textarea,select,input')].filter(node=>!node.disabled)
    for(const b of controls)b.disabled=true
    box.setAttribute('aria-busy','true')
-   editingMove=true;queueSequence++
+   queueWriting(true)
    try{
      await rpc(method,body)
      if(active!=='kitchen'||!role)return
@@ -56,7 +56,7 @@ function cocoTicketEditor(key,value,buttonEl){
    }finally{
      queueTag=''
      if(active==='kitchen'&&role)await syncQueue().catch(()=>{queueStatus='offline';connection()})
-     editingMove=false
+     queueWriting(false)
    }
  }
  const confirm=(head,title,info,label,run,cancel,extra='',warning=true)=>{

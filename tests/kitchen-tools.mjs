@@ -31,6 +31,12 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
    const o=await rpc('confirmCash',{id:slip.id,truck:'taco',pickup:slip.pickup,cents:28800})
    await create()
    const errors=[],traffic=[]
+   let heldRead
+   const holdRead=()=>{
+     const {promise,resolve}=Promise.withResolvers()
+     heldRead=promise
+     return ()=>{heldRead=null;resolve()}
+   }
    browser=await engines[name].launch({headless:true,...(name==='chromium'?{channel:'chrome'}:{})})
    const ctx=await browser.newContext({viewport:{width:360,height:740},isMobile:true,hasTouch:true,reducedMotion:'reduce',serviceWorkers:'block'})
    ctx.setDefaultTimeout(9500)
@@ -53,6 +59,7 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
      const res=await api(action,p,auth==='Bearer local'?'boss':null)
      traffic.push([action,res.status])
      const json=await res.json()
+     if(action==='queue'&&heldRead)await heldRead
      if(res.status>=400&&res.status!==409)console.log('response',action,res.status,json.message)
      return route.fulfill({headers,status:res.status,json})
    })
@@ -102,13 +109,30 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
    const move=i=>tap('move:'+o.num+':'+i)
    await p.waitForSelector('.ticket')
    await shot('start')
+   if(!await p.isVisible('.kbar .find-ticket'))await tap('moreKitchen')
+   await tap('findTicket')
+   await p.fill('#find-code',String(slip.pickup))
+   await p.press('#find-code','Enter')
+   await p.waitForSelector('.ticket.located')
    await edit()
    await p.waitForSelector('#te-note')
    await p.fill('#te-note','Pakk separat <2> & 1')
    await p.check('.te-item input')
    await shot('edit')
-   await press('save')
+   // While the server has accepted the note but the fresh ticket is still
+   // in transit, the stale ticket must not invite a tap that does nothing.
+   const resumeEdit=holdRead()
+   try{
+     await press('save')
+     await dialogClose()
+     assert.ok(await p.isDisabled('.ticket .nextstage'),'Start still active during note refresh')
+     assert.ok(await p.isDisabled('.ticket .moreopt'))
+     assert.equal(await p.innerText('#connection'),'Lagrer…')
+   }finally{resumeEdit()}
    await p.waitForSelector('.ticket .prep-note')
+   assert.equal(await p.locator('.ticket.located .prep-note').count(),1,'Keep the search highlight after editing')
+   assert.ok(await p.isEnabled('.ticket .nextstage'))
+   await tap('jump:-1')
    assert.equal(await p.innerText('.prep-note bdi'),'Pakk separat <2> & 1')
    assert.equal(await p.locator('.prep-line.packed').count(),1)
    await tap('moreKitchen')
@@ -116,8 +140,16 @@ for(const name of process.argv.length>2?process.argv.slice(2):Object.keys(engine
    assert.equal(await p.locator('.te-group').count(),0)
    assert.match(await p.innerText('.te-summary'),/2 klargjort/)
    await tap('close')
-   await move(0)
+   const resumeMove=holdRead()
+   try{
+     await move(0)
+     await p.waitForSelector('#order-undo .reverse-order')
+     assert.ok(await p.isDisabled('#order-undo .reverse-order'))
+     assert.ok(await p.isDisabled('.ticket .nextstage'))
+     assert.equal(traffic.filter(t=>t[0]==='move').length,1)
+   }finally{resumeMove()}
    await p.waitForSelector('[data-ticket="'+o.num+'-1"]')
+   assert.ok(await p.isEnabled('#order-undo .reverse-order'))
    await edit()
    await press('rewind')
    await press('confirm')
