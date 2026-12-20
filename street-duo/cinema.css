@@ -1,6 +1,11 @@
 @font-face{font-family:Anton;src:url(assets/f2.woff2);font-display:swap}
-@font-face{font-family:"DM Sans";src:url(assets/f4.woff2);font-weight:100 1000;font-display:swap}
-@font-face{font-family:Vazirmatn;src:url(assets/f5.woff2);font-weight:100 900;font-display:swap}
+/* Keep amounts, kitchen instructions and primary controls distinct on
+   engines that render variable type at only its default weight. Use the
+   same small bold faces already shipped for the management dashboard. */
+@font-face{font-family:"DM Sans";src:url(assets/f4.woff2);font-weight:100 699;font-display:swap}
+@font-face{font-family:"DM Sans";src:url(assets/crew-latin.woff2);font-weight:700 1000;font-display:swap}
+@font-face{font-family:Vazirmatn;src:url(assets/f5.woff2);font-weight:100 699;font-display:swap}
+@font-face{font-family:Vazirmatn;src:url(assets/crew-fa.woff2);font-weight:700 900;font-display:swap}
 @font-face{font-family:Brush;src:url(assets/brush.woff2);font-display:swap}
 :root{--bold:"DM Sans",Arial,sans-serif;--ink:#181713;--berry:#f32d73;--gold:#ffdb37;--mint:#51e0c9}
 .storefront{background:#fffbf1;color:var(--ink);min-height:100svh}
