@@ -171,6 +171,23 @@ body[data-view=checkout]{background:#fffaf0}
 .other-ticket svg{margin-inline-start:auto;flex:none}
 [dir=rtl] .other-ticket svg{transform:scaleX(-1)}
 .orderview .new-order{display:flex;min-height:46px;align-items:center;justify-content:center;gap:6px;margin-top:12px;font-weight:750}
+.submitted-items.ticket-details{border-top:none}
+.submitted-items summary svg{margin-inline-start:auto;flex:none}
+.pending-check>div{display:flex;gap:12px;align-items:center;border-radius:16px;padding:14px 16px;background:#c5f7ec;color:#183835}
+.pending-check>div:has(.offline-menu){background:#fee19a;color:#3f2d0d}
+.pending-check svg{flex:none}
+#awaiting-payment{font-size:15px;line-height:1.42;font-weight:700;margin:0;padding:0;text-align:start;overflow-wrap:anywhere}
+.pending-check button.addmore{margin:6px auto 0;display:flex;align-items:center;justify-content:center;padding:9px 14px}
+.pending-check button:disabled{opacity:.6}
+@media(max-height:700px){
+ .reviewpage:has(.submitted-items){margin-top:8px;min-height:0}
+ .reviewpage:has(.submitted-items) h1{font-size:32px;margin-bottom:10px}
+ .reviewpage:has(.submitted-items) .cartsummary{margin-bottom:10px}
+ .reviewpage:has(.submitted-items) .sumline{padding-block:10px 0}
+ .reviewpage:has(.submitted-items) .reviewtruck{padding-block:10px}
+ .pending-check>div{padding:11px 13px;gap:9px}
+ #awaiting-payment{font-size:14px}
+}
 .submitted-line{padding:14px 0;line-height:1.4}
 .submitted-line+.submitted-line{border-top:1px solid #0002}
 .submitted-line .row{align-items:baseline;flex-wrap:wrap}

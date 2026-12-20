@@ -8,13 +8,14 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {providers} from './provider-fixture.mjs'
 
 const reconnect=process.argv.includes('--reconnect')
-const rollover=process.argv.includes('--rollover')
+const drops=process.argv.includes('--drops')
+const rollover=drops||process.argv.includes('--rollover')
 const rush=rollover||process.argv.includes('--rush')
 const baseline=rush?654:0
 assert.ok(!(reconnect&&rush))
-const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush','--rollover'].includes(v))
+const args=process.argv.slice(2).filter(v=>!['--reconnect','--rush','--rollover','--drops'].includes(v))
 const minutes=Number(args[0]??1)
-assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush|--rollover]')
+assert.ok(minutes>=0.5&&minutes<=600,'Usage: node tests/shift-soak.mjs [minutes from 0.5 to 600] [chromium|webkit] [--reconnect|--rush|--rollover|--drops]')
 const home='https://coco.invalid/street-duo/'
 const origin=new URL(home).origin
 const supabase='https://local-shift.invalid'
@@ -339,12 +340,31 @@ async function exercise(name){
        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false)
      }
    }
+   const interrupt=async n=>{
+     // Both the kitchen and management screens lose connectivity while the
+     // server receives a guest order and the next signed market report.
+     disconnected=true
+     await ctx.setOffline(true)
+     await kitchen.waitForFunction(()=>!navigator.onLine&&queueStatus==='offline'&&cashBlocked())
+     const stamp=await kitchen.evaluate(()=>lastSynced)
+     return async()=>{
+       // The first outage crosses the initial session renewal boundary.
+       await delay(n===1?8000:1500+n%4*700)
+       assert.ok(await kitchen.evaluate(last=>lastSynced===last&&cashBlocked()&&
+         document.querySelector('#connection')?.classList.contains('bad'),stamp))
+       disconnected=false
+       await ctx.setOffline(false)
+       await kitchen.waitForFunction(last=>navigator.onLine&&queueStatus==='ok'&&!cashBlocked()&&lastSynced>last,stamp)
+       counters.reconnected=(counters.reconnected||0)+1
+     }
+   }
    const start=Date.now(),end=start+minutes*60000
    const interval=minutes>=20?15*60*1000:Math.max(30000,minutes*30000)
    console.log(name,'ready, local pages only')
    for(let i=1;;i++){
      await check()
-     await Promise.all([report(markets,i),serve(kitchen,overview,i)])
+     const restore=drops?await interrupt(i):null
+     await Promise.all([report(markets,i),serve(kitchen,overview,i),restore?.()])
      await check()
      console.log(name,seconds(),'s',JSON.stringify(counters))
      const due=start+i*interval
@@ -356,6 +376,7 @@ async function exercise(name){
    await check()
    assert.ok(counters.refresh>=Math.max(1,Math.floor(minutes/60)))
    if(rush)assert.ok(counters.unchanged>0,'Unchanged rush polls should skip ticket downloads')
+   if(drops)assert.equal(counters.reconnected,counters.orders)
    assert.equal(counters.orders,counters.reports)
    assert.equal(counters.orders,counters.ticketChange)
    assert.equal(f.intents.size,counters.orders)

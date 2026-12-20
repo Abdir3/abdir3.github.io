@@ -662,12 +662,24 @@ document.addEventListener('pointerup',releaseTicket,true);
 document.addEventListener('pointercancel',releaseTicket,true);
 window.addEventListener('blur',()=>{fingers.clear();flushQueue()});
 sheet.addEventListener('close',flushQueue);
+// A later staff action may supersede a queue read. Passive timers wait for
+// the current read, and a response sent before disconnection cannot reopen
+// the till or mark an old view as connected.
+let readingQueue=0
 async function syncQueue(pages=kitchenPages){
- const seq=++queueSequence;
- const station=mode
+ const seq=++queueSequence,station=mode,view=viewKey
+ if(!navigator.onLine){queueStatus='offline';connection();return false}
+ const current=()=>active==='kitchen'&&view===viewKey&&seq===queueSequence&&mode===station&&role&&navigator.onLine
  const knownTag=loaded&&station===laneFilter&&pages===kitchenPages&&!editingMove&&!voiceBusy?queueTag:''
- const result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages,...(site.sandbox?{}:{queueTag:knownTag})});
- if(active!=='kitchen'||seq!==queueSequence||mode!==station||!role)return;
+ let result
+ readingQueue=seq
+ try{
+   result=await rpc('queue',{device,station,demo:!!service.demoOrders,withPickupSms:!service.demoOrders,withCash:!service.demoOrders&&!site.sandbox,pages,...(site.sandbox?{}:{queueTag:knownTag})})
+ }catch(e){
+   if(!current())return false
+   throw e
+ }finally{if(readingQueue===seq)readingQueue=0}
+ if(!current())return false
  if(result.unchanged){
    // Restore the connection indicator and cash confirmation guard even
    // when the previous screen is still current.
@@ -1518,10 +1530,15 @@ async function kitchenAction(k,v,x,b){
 }
 let lastReceiptCheck=0
 async function poll(){
- if(polling||document.hidden||editingMove||voiceBusy||(active==='kitchen'&&loadingPages))return;
- polling=true;
+ if(polling||document.hidden||editingMove||voiceBusy)return
+ if(active==='kitchen'&&(loadingPages||readingQueue&&readingQueue===queueSequence))return
+ const view=viewKey
+ polling=true
  try{
- if(active==='kitchen')await syncQueue();else if(active==='display')await display();else if(active==='order')await track();
+ if(active==='kitchen'){
+   if(!await syncQueue())return
+ }else if(active==='display')await display();else if(active==='order')await track()
+ if(view!==viewKey)return
  if(active==='display'&&Date.now()-lastFetch>20000){
    lastFetch=Date.now()
    if(await catalog())paintWall()
@@ -1540,16 +1557,7 @@ async function poll(){
    if(navigator.onLine&&Date.now()-lastFetch>5000){lastFetch=Date.now();return await route(true)}
    return
  }
- if(active==='checkout'&&pending?.payment==='vipps'&&!submitting){
-   await pollWallet()
- }else if(active==='checkout'&&pending?.payment==='cash'&&!submitting){
-   await pollCash()
- }else if(active==='checkout'&&pending&&!pending.demo&&$('#awaiting-payment')&&!submitting){
-   const token=pending.token
-   const result=await rpc('track',{token})
-   if(pending?.token===token&&$('#awaiting-payment')&&(result.num||result.state==='rejected'))
-     await renderPayment({state:result.num?'paid':'rejected'},token)
- }
+ if(active==='checkout'&&pending&&!pending.demo&&!submitting)await pollPayment()
  if(active==='shop'&&receipt&&Date.now()-lastReceiptCheck>12000){
    lastReceiptCheck=Date.now()
    const token=receipt.token
@@ -1581,19 +1589,34 @@ async function poll(){
    if(changed&&active==='shop')refreshPublic()
    if(changed&&active==='kitchen'){if(!role)return go('manage');drawKitchen()}
  }
- online=!service.cached&&!$('#pickup-gap');queueStatus='ok';connection()
- }catch{online=false;queueStatus='offline';connection();if(active==='shop'&&rev)viewSavedMenu();if(active==='display')wallStatus(true);if(active==='order')showSavedPickup()}finally{polling=false}
+ if(view===viewKey){online=navigator.onLine&&!service.cached&&!$('#pickup-gap');connection()}
+ }catch{
+   if(view!==viewKey)return
+   online=false
+   if(active==='kitchen'){queueStatus='offline';connection()}
+   if(active==='shop'&&rev)viewSavedMenu()
+   if(active==='display')wallStatus(true)
+   if(active==='order')showSavedPickup()
+ }finally{polling=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){poll();wake()}});
 window.addEventListener('offline',()=>{
- if(active==='kitchen'){queueStatus='offline';connection()}
+ if(active==='kitchen'){queueSequence++;queueStatus='offline';connection()}
  if(active==='checkout'&&pending?.payment==='cash')cashOffline()
+ if(active==='checkout'&&pending)pendingMessage($('#awaiting-payment'),true)
  if(active==='checkout'&&!pending&&!submitting&&cart.length)savedReview()
  if(active==='shop'&&rev)viewSavedMenu()
  if(active==='order')showSavedPickup()
 })
 window.addEventListener('online',()=>{
  lastFetch=0
+ if(active==='checkout'&&pending){
+   const check=$('#awaiting-payment')
+   if(check?.classList.contains('offline-menu')){
+     check.readAfter=0
+     pendingMessage(check)
+   }
+ }
  if(active==='checkout'&&!submitting&&((!pending&&$('.offline-menu'))||pending?.demo||$('#unverified-payment')))return route(true)
  poll()
 });

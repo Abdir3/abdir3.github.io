@@ -518,6 +518,99 @@ async function recovery({p,backend,mock,shot}){
  console.log('PASS storage failures, offline edits, network interruption, restored payment, cancel and retry, receipt recovery')
 }
 
+async function interruptedStart({p,backend,mock,shot}){
+ await p.setViewportSize({width:320,height:568})
+ await p.goto(base+'#menu-taco')
+ await add(p,'pollo',{note:'Lime ved siden av'})
+ await add(p,'birria',{note:'Saus ved siden av'})
+ const bag=await cartOf(p)
+ await contact(p)
+ const person=await guestValues(p)
+ const chooseCard=async()=>{
+   await p.click('#guest .paybtn')
+   await p.check('#guest input[value=stripe]')
+   await p.click('#confirm-method')
+   await p.waitForSelector('#awaiting-payment')
+ }
+ const count=kind=>mock.actions.filter(a=>a===kind).length
+ // First the request never reaches the service. Never repeat checkout
+ // for the visitor. Return the same basket once the server has no record.
+ mock.before=async({action,r})=>{
+   if(action==='checkout'){await r.abort('failed');return true}
+ }
+ await chooseCard()
+ await p.waitForSelector('#guest .paybtn:enabled')
+ assert.deepEqual(await cartOf(p),bag)
+ assert.deepEqual(await guestValues(p),person)
+ assert.match(await p.innerText('.basket-return'),/ingen bestilling/)
+ assert.equal(count('checkout'),1)
+ assert.equal(count('resume'),1)
+ assert.equal(backend.intents.size,0)
+ // Now the reply is lost after acceptance. The visitor stays on this
+ // screen and goes offline. No further taps or reloads are needed.
+ let resuming
+ mock.before=async({action,r})=>{
+   if(action==='resume'){
+     if(count('resume')===2){await r.abort('failed');return true}
+     await resuming.wait
+   }
+ }
+ mock.after=async({action,r})=>{
+   if(action==='checkout'){
+     await p.evaluate(()=>{
+       Object.defineProperty(navigator,'onLine',{configurable:true,value:false})
+       dispatchEvent(new Event('offline'))
+     })
+     await r.abort('failed')
+     return true
+   }
+ }
+ await chooseCard()
+ await p.waitForSelector('#awaiting-payment.offline-menu')
+ const summary=p.locator('.submitted-items summary')
+ assert.equal(await summary.count(),1)
+ assert.equal(await p.locator('.submitted-line:visible').count(),0)
+ const status=p.locator('#awaiting-payment')
+ assert.ok(await status.evaluate(e=>e.getBoundingClientRect().top>=0&&e.getBoundingClientRect().bottom<=innerHeight))
+ assert.equal(await p.locator('.basket-return,#toast.show').count(),0)
+ const cancel=p.locator('.pending-check [data-do=abandon]')
+ assert.ok(await cancel.evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight))
+ assert.equal(await p.locator('.pending-check button:disabled').count(),2)
+ await shot('checking')
+ await summary.tap()
+ assert.equal(await p.locator('.submitted-line:visible').count(),2)
+ assert.match(await p.innerText('.submitted-items'),/Lime ved siden av/)
+ await summary.tap()
+ assert.deepEqual(await cartOf(p),bag)
+ assert.equal(count('resume'),1)
+ assert.equal(count('track'),0)
+ assert.equal(count('checkout'),2)
+ assert.equal(backend.intents.size,1)
+ resuming=hold()
+ await p.evaluate(()=>{delete navigator.onLine;dispatchEvent(new Event('online'))})
+ await p.waitForFunction(()=>document.querySelector('#awaiting-payment')?.backoff===5000)
+ assert.equal(count('resume'),2)
+ assert.equal(count('checkout'),2)
+ await p.waitForSelector('#awaiting-payment[aria-busy=true]',{timeout:12000})
+ await p.evaluate(()=>{
+   for(const name of ['resume','abandon','resume'])document.querySelector('#paymentbody [data-do="'+name+'"]').click()
+ })
+ resuming.resolve()
+ await p.waitForSelector('#stripeform .paybtn:enabled')
+ assert.equal(count('checkout'),2)
+ assert.equal(count('resume'),3)
+ assert.equal(count('cancel'),0)
+ assert.equal(count('confirmTest'),0)
+ assert.equal(backend.intents.size,1)
+ assert.equal(mock.issued,0)
+ assert.deepEqual(await backend.op('queue'),[])
+ assert.equal(backend.messages.length,0)
+ await act(p,'abandon')
+ await p.waitForSelector('#guest .paybtn:enabled')
+ assert.equal(backend.latest().status,'canceled')
+ console.log('PASS lost before and after acceptance, offline, automatic status recovery and compact multi-item order')
+}
+
 async function limits({p,backend,mock,shot}){
  await p.setViewportSize({width:320,height:568})
  await p.goto(base+'#menu-taco')
@@ -719,10 +812,16 @@ async function doubleTouch({p,mock,backend},delayed=false){
 
 for(const engine of [chromium,webkit]){
  console.log('Customer checkout on',engine.name())
+ if(process.argv.includes('--recovery-only')){
+   await device(engine,interruptedStart)
+   await device(engine,recovery)
+   continue
+ }
  await device(engine,groupOrder)
  if(process.argv.includes('--group-only'))continue
  await device(engine,mixed)
  await device(engine,assorted,true)
+ await device(engine,interruptedStart)
  await device(engine,recovery)
  await device(engine,limits,true)
  await device(engine,separate)

@@ -771,6 +771,7 @@ function paymentIcon(method){
  return `<img class="method-icon ${method}" src="assets/${art}.svg" width="68" height="48" alt="" draggable="false">`
 }
 function methodScreen(f,v,amount,preferred){
+ $('.basket-return')?.remove()
  const choices=availableMethods()
  const selected=choices.includes(preferred)?preferred:choices.length===1?choices[0]:null
  const option=(value,hint)=>{
@@ -984,7 +985,7 @@ function submittedLines(d){
    const rows=JSON.parse(d.bag)
    if(!Array.isArray(rows)||!rows.length||rows.some(i=>i.truck!==d.truck)||
      rows.reduce((sum,i)=>sum+i.unit*i.qty*100,0)!==d.cents)return ''
-   return `<div class="submitted-items">${rows.map(i=>{
+   const lines=rows.map(i=>{
      const [,,truck,omit,extras]=JSON.parse(i.version)
      if(truck!==i.truck)throw Error('changed')
      const choices=[...i.omit.map(k=>exclude()+' '+optionName(omit[k])),
@@ -992,7 +993,11 @@ function submittedLines(d){
      return `<div class="submitted-line"><div class="row"><b>${esc(i.qty)} × <bdi>${esc(i.title)}</bdi></b>
        <strong>${money(i.unit*i.qty)}</strong></div>
        ${choices.length?'<small>'+choices.map(esc).join(' · ')+'</small>':''}</div>`
-   }).join('')}</div>`
+   }).join('')
+   // Long group orders stay readable without pushing payment off screen.
+   const fold=d.payment!=='cash'&&(rows.length>1||rows.some(i=>(i.title?.length||0)+(i.note?.length||0)>65||i.omit.length+i.extras.length>3))
+   return fold?`<details class="ticket-details submitted-items"><summary>${orderCopy()} ${ic('down',17)}</summary>${lines}</details>`:
+     `<div class="submitted-items">${lines}</div>`
  }catch{return ''}
 }
 function lockReview(){
@@ -1159,6 +1164,7 @@ async function checkoutView(update=''){
  }
  const review=$('.reviewpage'),canPatch=update&&!pending&&review?.querySelector('.review-items')
  if(canPatch){
+   $('.basket-return')?.remove()
    if(update!=='count'||!patchCounts(review)){
      review.querySelector('.review-items').innerHTML=cartRows(true)
      review.querySelector('.sumline b:last-child').textContent=money(total())
@@ -1256,6 +1262,7 @@ async function checkoutView(update=''){
   if(get('pending',null)||JSON.stringify(savedBasket())!==bag||bag!==JSON.stringify(cart)){
     cart=savedBasket();return route()
   }
+  let waitingForSetup=false
   try{
     const name=f.elements.name.value.trim()
     if(!/\p{L}/u.test(name))return guestFieldError(f,'name',paymentError(Error('name')))
@@ -1285,7 +1292,9 @@ async function checkoutView(update=''){
     removedLine=null
     submitting=true;lockGuest(f,true)
     $('.cartsummary')?.setAttribute('inert','')
+    waitingForSetup=true
     const r=await rpc('checkout',data)
+    waitingForSetup=false
     if(active!=='checkout'||pending?.token!==data.token)return
     guestDraft=null;paymentDraft=null
     resetMethodView()
@@ -1300,7 +1309,7 @@ async function checkoutView(update=''){
   }catch(e){
     if(['changed','closed','name','phone','consent','vat','unavailable','invalid','selection','used','sms_unavailable','sms_limit','limit','mode','size','vippsOff'].includes(e.message))setPending(null)
     if(!box.isConnected)return
-    if(pending){resetMethodView();pendingUI()}
+    if(pending){resetMethodView();pendingUI(waitingForSetup)}
     else{
       $('.cartsummary')?.removeAttribute('inert')
       if(['changed','closed','unavailable','vat','vippsOff'].includes(e.message)||
@@ -1643,24 +1652,95 @@ async function pollCash(){
    cashOffline()
  }
 }
-function pendingUI(){
+// Keep a cancellation or missing-order notice inside the affected basket.
+// A floating message can cover the next payment action on a fast retry.
+async function backToReview(message){
+ paymentDraft=null
+ const rendering=route(),run=viewKey
+ await rendering
+ if(run===viewKey&&active==='checkout'&&!pending)
+   $('.reviewpage .reviewtruck')?.insertAdjacentHTML('afterend',`<p class="basket-return dish-change" role="status">${esc(message)}</p>`)
+}
+// A checkout request might never have reached COCO, or its reply might
+// have been lost after the server had already created a payment. Reopen
+// only that token. Never replay checkout or a payment confirmation.
+function pendingMessage(node,offline=false){
+ if(!node)return
+ node.classList.toggle('offline-menu',offline)
+ const label=offline?
+   t('Vi mangler forbindelse. Vi sjekker igjen når du er på nett. Ikke betal på nytt.',
+     'Connection lost. We’ll check again when you’re online. Don’t pay again.',
+     'ارتباط قطع شد. پس از اتصال دوباره بررسی می‌کنیم. دوباره پرداخت نکنید.'):checkText()
+ if(node.textContent!==label)node.textContent=label
+ // An offline cancellation cannot be acknowledged. Keep the buttons
+ // disabled until the connection returns or a status check completes.
+ for(const b of node.closest('.pending-check').querySelectorAll('button'))b.disabled=node.checking||!navigator.onLine
+}
+async function pollPayment(){
+ const wait=$('#awaiting-payment')
+ if(wait){
+   if(!navigator.onLine)return pendingMessage(wait,true)
+   // Give the original request a moment to finish. An interval firing
+   // beside a submit, redirect or reload should not immediately read again.
+   if(wait.checking||Date.now()<wait.readAfter)return
+   if(wait.recoverSetup)return settle()
+ }
+ if(pending.payment==='vipps')return pollWallet()
+ if(pending.payment==='cash')return pollCash()
+ if(!wait)return
+ const token=pending.token
+ try{
+   const result=await rpc('track',{token})
+   if(!wait.isConnected||pending?.token!==token||submitting)return
+   if(result.num||result.state==='rejected')await renderPayment({state:result.num?'paid':'rejected'},token)
+   else pendingMessage(wait)
+ }catch(e){
+   if(!wait.isConnected||pending?.token!==token)return
+   pendingMessage(wait,true)
+   throw e
+ }
+}
+function pendingUI(recoverSetup=false,checking=false){
  clearExpress()
  lockReview()
  const box=$('#paymentbody')
+ if(!box)return
  if(pending?.payment==='cash'&&pending.pickup)return cashView(box,'checking')
- if(box)box.innerHTML=`<p role="status" id="awaiting-payment">${checkText()}</p>${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}`
+ box.innerHTML=`<div class="pending-check">
+  <div>${ic('clock',21)}<p role="status" id="awaiting-payment"></p></div>
+  ${button('resume',t('Sjekk status','Check status','بررسی وضعیت'),'paybtn wide')}
+  ${button('abandon',t('Avbryt betaling','Cancel payment','لغو پرداخت'),'addmore')}
+ </div>`
+ const wait=$('#awaiting-payment')
+ wait.readAfter=Date.now()+1000
+ wait.recoverSetup=recoverSetup===true
+ wait.checking=checking===true
+ pendingMessage(wait,!navigator.onLine)
+ if(wait.checking)wait.setAttribute('aria-busy','true')
 }
 async function settle(){
- if(!pending||pending.demo||active!=='checkout')return
+ if(!pending||pending.demo||active!=='checkout'||$('#awaiting-payment')?.checking)return
+ const previous=$('#awaiting-payment')?.backoff||0
  stripeField?.destroy();stripeField=null
- pendingUI()
- const token=pending.token
- try{await renderPayment(await rpc('resume',{token}),token)}
- catch(e){
-   if(token!==pending?.token||active!=='checkout')return
+ pendingUI(false,true)
+ const token=pending.token,wait=$('#awaiting-payment')
+ try{
+   const response=await rpc('resume',{token})
+   if(wait&&!wait.isConnected)return
+   await renderPayment(response,token)
+ }catch(e){
+   if(token!==pending?.token||active!=='checkout'||wait&&!wait.isConnected)return
    if(pending.payment==='cash'&&pending.pickup)return cashOffline()
-   if(e.message==='invalid'){setPending(null);return route()}
-   pendingUI()
+   if(e.message==='invalid'&&setPending(null)){
+     return backToReview(t('Vi fant ingen bestilling. Sjekk kurven og prøv igjen.','No order found. Check your basket and try again.','سفارشی پیدا نشد. سبد را بررسی و دوباره تلاش کنید.'))
+   }
+   pendingUI(true)
+   const next=$('#awaiting-payment')
+   if(next){
+     next.backoff=Math.min(30000,previous?previous*2:5000)
+     next.readAfter=Date.now()+next.backoff
+     pendingMessage(next,true)
+   }
  }
 }
 async function renderPayment(r,token){
@@ -1679,8 +1759,7 @@ async function renderPayment(r,token){
    if(saved.length&&JSON.stringify(saved)===pending.bag&&!commitBasket(saved))return pendingUI()
    const cash=pending.payment==='cash'
    setPending(null)
-   say(cash?t('Kontantordren er avbrutt eller utløpt. Kurven er lagret.','Cash order cancelled or expired. Your basket is saved.','سفارش نقدی لغو شده یا منقضی شده است. سبد شما ذخیره شد.'):t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'))
-   return route()
+   return backToReview(cash?t('Kontantordren er avbrutt eller utløpt. Kurven er lagret.','Cash order cancelled or expired. Your basket is saved.','سفارش نقدی لغو شده یا منقضی شده است. سبد شما ذخیره شد.'):t('Betalingen ble avbrutt. Kurven er lagret.','Payment cancelled. Your basket is saved.','پرداخت لغو شد. سبد شما ذخیره شد.'))
  }
  lockReview()
  if(pending.payment==='cash'){
@@ -2134,12 +2213,19 @@ const storeActions={
  },
  less:v=>changeCount(v,-1),more:v=>changeCount(v,1),pay:()=>{close();go('checkout')},
  confirmDemo:confirmDemoOrder,checkDemo:checkDemoOrder,
- resume:settle,abandon:async()=>{
-   if(!pending||submitting)return
+ resume:()=>{if(!submitting&&navigator.onLine)return settle()},abandon:async()=>{
+   if(!pending||submitting||!navigator.onLine||$('#awaiting-payment')?.checking)return
    const token=pending.token
    submitting=true;pendingUI()
    try{await renderPayment(await rpc('cancel',{token}),token)}
-   catch(e){if(pending?.token===token&&active==='checkout')say(paymentError(e))}
+   catch(e){
+     if(pending?.token!==token||active!=='checkout')return
+     if(e.message==='invalid'&&!pending.pickup)return settle()
+     if(pending.payment==='cash'&&pending.pickup)return cashOffline()
+     const wait=$('#awaiting-payment')
+     if(wait)pendingMessage(wait,true)
+     else say(paymentError(e))
+   }
    finally{submitting=false}
  },
  watch:watchTicket,

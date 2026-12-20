@@ -18,9 +18,9 @@ for(const engine of [chromium,webkit]){
  const b=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})})
  const s=await privateFixture({site:true})
  const {f,shop,contact}=s
- let drop=false,slowOverview=false,smallReplies=0,queueBytes=0
+ let drop=false,loseSimulated=false,slowOverview=false,smallReplies=0,queueBytes=0
  const issues=[],calls=[]
- const page=async (staff=false)=>{
+ const page=async (staff=false,service=shop)=>{
    const ctx=await b.newContext({...profile,locale:'nb-NO',serviceWorkers:'block',
       viewport:engine===webkit?{width:320,height:568}:{width:360,height:740}})
    ctx.setDefaultTimeout(9000)
@@ -35,13 +35,17 @@ for(const engine of [chromium,webkit]){
        const {action,p}=req.postDataJSON()
        calls.push(action)
        const role=req.headers().authorization==='Bearer boss'?'boss':null
-       const result=await s.api(action,p,role)
+       const result=await s.api(action,p,role,service)
        const json=await result.json()
        if(action==='queue'&&json.unchanged)smallReplies++
        if(action==='queue'&&json.tickets?.length===72)queueBytes=Buffer.byteLength(JSON.stringify(json))
        if(action==='queue'&&slowOverview&&p.pages?.every(v=>!v)){
          slowOverview=false
          await new Promise(done=>setTimeout(done,1650))
+       }
+       if(action==='checkout'&&loseSimulated&&p.payment==='vipps-sim'&&json.state==='paid'){
+         loseSimulated=false
+         return r.abort('failed')
        }
        if(action==='confirmTest'&&drop){drop=false;return r.abort()}
        return r.fulfill({status:result.status,json})
@@ -185,6 +189,58 @@ for(const engine of [chromium,webkit]){
    assert.equal((await s.rpc('queue')).length,0)
    assert.deepEqual((await s.rpc('desk')).sales,[])
    console.log('PASS',name,'D order · required mobile, extras, country selector, automatic prefix, SMS opt-in, retry, dropped response, signed payment, kitchen, two SMS fixtures, receipt link, display')
+   // Match the public D storefront. Drop a simulated Vipps reply after
+   // acceptance, keep the browser open and process the sole kitchen ticket.
+   const rehearsal=await s.build({COCO_TEST_VIPPS_SIMULATION:'on'})
+   const v=await page(false,rehearsal)
+   const before=calls.length,attempts=f.intents.size
+   await v.goto(base+'#menu-taco')
+   await act(v,'dish:pollo')
+   await v.check('#buildmeal [name=omit][value="0"]')
+   await v.check('#buildmeal [name=extras][value="0"]')
+   await act(v,'quantity:1')
+   await v.click('#buildmeal .paybtn')
+   await v.fill('#guest [name=name]','Gjest')
+   await v.fill('#guest [name=phone]',contact)
+   await v.click('#guest .web-only')
+   await v.waitForSelector('.payment-step:visible')
+   await v.check('#guest input[value=vipps]')
+   assert.match(await v.innerText('#confirm-method'),/Vipps/)
+   assert.equal(await v.locator('.method-choice input:enabled').count(),3)
+   await report(v,name+'-three-methods')
+   loseSimulated=true
+   await v.click('#confirm-method')
+   await v.waitForSelector('#awaiting-payment')
+   await v.waitForSelector('.tickethead strong')
+   assert.equal(loseSimulated,false)
+   assert.equal(await v.innerText('.tickethead strong'),'D002')
+   assert.equal(await v.evaluate(()=>JSON.parse(localStorage.getItem('coco.pending'))),null)
+   assert.equal(calls.slice(before).filter(a=>a==='checkout').length,1)
+   assert.equal(calls.slice(before).filter(a=>a==='resume').length,1)
+   assert.ok(!calls.slice(before).includes('confirmTest'))
+   assert.equal(f.intents.size,attempts)
+   const tickets=await s.rpc('queue')
+   assert.equal(tickets.length,1)
+   const [sim]=tickets
+   assert.equal(sim.truck,'taco')
+   assert.equal(sim.amount,288)
+   assert.ok(sim.vippsSimulated&&sim.siteTest)
+   await act(k,'jump:0')
+   await k.waitForSelector('.ticket-top .num:has-text("D002")')
+   for(const stage of [0,1,2]){
+     if(stage)await act(k,'jump:'+stage)
+     await act(k,'move:'+sim.num+':'+stage)
+     await k.waitForSelector('[data-do="move:'+sim.num+':'+stage+'"]',{state:'detached'})
+     if(stage===1)await v.waitForSelector('.orderpaper.done')
+   }
+   await v.waitForSelector('.tickethead:has-text("Hentet")')
+   await rehearsal.work()
+   assert.equal((await s.rpc('queue')).length,0)
+   assert.deepEqual((await s.rpc('desk')).sales,[])
+   assert.equal(f.messages.length,2)
+   assert.deepEqual(issues,[])
+   await v.context().close()
+   console.log('PASS',name,'three payment methods, lost simulated Vipps reply, one recovered kitchen ticket to collection, no SMS or sales')
    const q=await page()
    await q.goto(base+'#menu-crepe')
    await act(q,'dish:berry')
@@ -234,12 +290,29 @@ for(const engine of [chromium,webkit]){
    assert.match(await k.locator('.lane0 .ticket .num').first().innerText(),/D10001/)
    await report(k,name+'-rush-kitchen')
    const beforePoll=smallReplies
-   await k.evaluate(async()=>{
+   const directRead=await k.evaluate(async()=>{
      queueStatus='offline';lastSynced=0;connection()
-     await syncQueue()
+     // A timer arriving in the same tick cannot supersede a foreground read.
+     const current=syncQueue()
+     await poll()
+     return current
    })
+   assert.equal(directRead,true,'A background timer interrupted the foreground kitchen read')
    assert.ok(smallReplies>beforePoll&&queueBytes>1000,'An unchanged authorized page must not repeat the tickets')
    assert.equal(await k.evaluate(()=>queueStatus==='ok'&&lastSynced>0),true)
+   // Simulate losing the network with an already-issued request in flight.
+   // Its reply must not turn the connection green again or unlock the till.
+   const disconnected=await k.evaluate(async()=>{
+     const read=syncQueue()
+     Object.defineProperty(navigator,'onLine',{value:false,configurable:true})
+     dispatchEvent(new Event('offline'))
+     await read
+     await poll()
+     return [queueStatus,cashBlocked(),document.querySelector('#connection').classList.contains('bad')]
+   })
+   assert.deepEqual(disconnected,['offline',true,true])
+   await k.evaluate(()=>{delete navigator.onLine;dispatchEvent(new Event('online'))})
+   await k.waitForFunction(()=>queueStatus==='ok'&&!cashBlocked())
    assert.equal(await k.locator('.ticket').count(),72)
    console.log(name,'busy queue JSON',queueBytes,'bytes, unchanged reply',Buffer.byteLength(JSON.stringify({unchanged:true})),'bytes')
 
