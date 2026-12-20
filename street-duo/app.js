@@ -129,6 +129,10 @@ const langSelect=()=>`<label class="language">${ic('globe',20)}<span>${t('NO','E
 const say=(m,delay=3700)=>{let el=$('#toast');el.textContent=m;el.className='show';clearTimeout(notifier);notifier=setTimeout(()=>el.className='',delay)};
 function modal(content,cls=''){sheet.className=cls; sheet.innerHTML=iconBtn('close','close',t('Lukk','Close','بستن'),'circle x')+content;if(!sheet.open)sheet.showModal();sheet.scrollTop=0}
 const close=()=>{sheet.close();sheet.innerHTML=''};
+// Check for unsaved form edits on a user dismissal only. Successful saves,
+// sign-out and a loss of staff access must always be able to close directly.
+const canDismissSheet=()=>sheet.querySelector('form')?.canDismiss?.()!==false
+sheet.addEventListener('cancel',e=>{if(!canDismissSheet())e.preventDefault()})
 const errorMsg=()=>t('Kunne ikke lagre. Kontroller forbindelsen og prøv igjen.','Could not save. Check your connection and try again.','ذخیره انجام نشد. اتصال را بررسی و دوباره تلاش کنید.');
 async function rpc(action,p={}){
  const staff=site.sandbox?!['client','track','noSMS'].includes(action):action==='catalog'?['manage','kitchen'].includes(active):['marketFeed','marketLead','marketReport','olderReports','requestResearch','cancelResearch','importPreview','importMarkets','marketSave','marketSearch','profileSave','letterDraft','letterReview','letterSend','letters','membership','desk','ledgerPage','shift','history','undoConfig','config','availability','save','queue','move','ticketChange','removedTickets','clearStation','restoreStation','dismissCash','staff','counter','confirmCash','refund','registerGooglePayTest'].includes(action)
@@ -540,7 +544,7 @@ async function route(stay=false){
 }
 async function action(cmd,b){const [k,v,x]=cmd.split(':')
  switch(k){
-  case 'close':return close()
+  case 'close':if(canDismissSheet())close();return
   case 'retry':return route()
   case 'booking':return booking()
   case 'browse':return truckPicker(v)
@@ -564,5 +568,5 @@ document.addEventListener('keydown',e=>{
  }
 });
 document.addEventListener('change',e=>{if(e.target.matches('[data-lang]'))replaceLang(e.target.value)});
-sheet.addEventListener('click',e=>{if(e.target===sheet){let r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close()}});
+sheet.addEventListener('click',e=>{if(e.target===sheet){let r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom){if(canDismissSheet())close()}}});
 window.addEventListener('hashchange',()=>route());

@@ -91,6 +91,46 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  await tap('mapExit')
  await tap('atlasMode:list')
  await p.waitForSelector('.call-filters')
+ // The date check ignores the active country filter. Only an actual booking
+ // is a commitment. A permit, an archived call and a cutoff on the same
+ // day do not occupy the truck. Contact and booking details stay private.
+ const overlaps=await p.evaluate(()=>{
+   const original={records:desk.records,leads:desk.leads,filters:atlasFilters}
+   const selection=desk.leads.find(r=>r.data.title==='Matvagn på torget')
+   const d={...selection.data,opportunityType:'event'}
+   const event=(id,patch)=>({id,kind:'market',data:{...d,title:id,...patch}})
+   try{
+     atlasFilters={country:'SE'}
+     desk.records=[
+       {id:'b',kind:'booking',data:{event:'PRIVATE-NAME',email:'PRIVATE',status:'confirmed',date:d.date,truck:'taco'}},
+       {id:'c',kind:'booking',data:{event:'PRIVATE',status:'new',date:d.date}},
+       event('Utgått',{archived:true,status:'confirmed'}),
+       event('Svar venter',{status:'sent'}),
+       event('Annen søknad',{status:'apply'})
+     ]
+     desk.leads=[event('Marknad',{country:'NO',date:d.end,end:'2030-07-15'}),
+       event('Tillatelse',{opportunityType:'permit'}),
+       event('Bare frist',{date:'2030-07-14',end:'2030-07-20',deadline:d.date}),
+       event('Forrige',{date:'2030-07-08',end:'2030-07-11'}),
+       event('Stengt',{applicationState:'closed'}),event('Ukjent',{vendorFit:'unknown'}),event('Avslått',{status:'declined'})]
+     const view=document.createElement('div')
+     view.innerHTML=calendarCheck({...selection,data:d})
+     const list=[...view.querySelectorAll('li')].map(el=>el.textContent.trim())
+     return {list,booked:!!view.querySelector('.booked'),private:view.innerHTML.includes('PRIVATE'),
+       permit:calendarCheck(selection),unknown:calendarCheck(event('Ukjent dato',{date:null}))}
+   }finally{
+     desk.records=original.records
+     desk.leads=original.leads
+     atlasFilters=original.filters
+   }
+ })
+ assert.ok(overlaps.booked&&!overlaps.private)
+ assert.equal(overlaps.list.length,4)
+ assert.match(overlaps.list[0],/Privat booking[\s\S]*COCO Taco/)
+ assert.match(overlaps.list[1],/Svar venter/)
+ assert.match(overlaps.list[2],/Annen søknad/)
+ assert.match(overlaps.list[3],/Marknad/)
+ assert.equal(overlaps.permit+overlaps.unknown,'')
  const clocks=await p.evaluate(()=>{
   const at=(day,utc)=>callTime(new Date(day+'T'+utc+'Z'))
   const status=(day,utc)=>{
@@ -175,6 +215,26 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  assert.equal(await p.locator('[data-do^="deliverLetter:"]').count(),0)
  await check('unsent')
  await p.fill('#letter-editor textarea','Ändrat utkast')
+ const editor=p.locator('dialog[open]')
+ await editor.evaluate(el=>el.scrollTop=el.scrollHeight)
+ assert.ok(await editor.evaluate(dialog=>{
+   const top=dialog.querySelector('.application-head .x'),save=dialog.querySelector('.draft-save button:not([type=button])')
+   return [top,save].every(el=>{
+     const r=el.getBoundingClientRect()
+     return r.width>=44&&r.height>=44&&r.top>=-.5&&r.bottom<=innerHeight+1&&
+       el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))
+   })
+ }),'Save and close are reachable at the end of a long application')
+ await tap('close')
+ await p.waitForSelector('.draft-discard')
+ assert.equal(await p.inputValue('#letter-editor textarea'),'Ändrat utkast')
+ assert.equal(counts.letterReview,undefined)
+ await check('discard')
+ await p.click('.continue-edit')
+ assert.equal(await p.locator('.draft-discard:visible').count(),0)
+ await p.keyboard.press('Escape')
+ await p.waitForSelector('.draft-discard')
+ assert.equal(await p.inputValue('#letter-editor textarea'),'Ändrat utkast')
  await p.click('#letter-editor button:not([type=button])')
  await p.waitForSelector('#letter-editor',{state:'hidden'})
  const drafts=await op('letters',{market:target.id})
@@ -189,7 +249,15 @@ for(const engine of ['chromium','webkit'])await office(engine,48848,async({p,tap
  await tap('letters:'+target.id)
  await tap('readLetter:0')
  assert.equal(await p.inputValue('#letter-editor textarea'),'Ändrat utkast')
- await tap('close')
+ await p.fill('#letter-editor [name=subject]','Ny tittel')
+ await p.mouse.click(6,4)
+ await p.waitForSelector('.draft-discard')
+ await p.click('.discard-edit')
+ await p.waitForSelector('#letter-editor',{state:'hidden'})
+ const after=await op('letters',{market:target.id})
+ assert.equal(after[0].contents.subject,drafts[0].contents.subject)
+ assert.equal(after[0].contents.body,'Ändrat utkast')
+ assert.equal(counts.letterReview,1)
  await tap('place:'+target.id)
  await tap('externalSubmission:'+target.id)
  const before=counts.marketSave

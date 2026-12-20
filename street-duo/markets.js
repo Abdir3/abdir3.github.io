@@ -760,6 +760,46 @@ function externalSubmission(id){
    if(marketRoom())say(t('Søknad registrert','Application recorded','درخواست ثبت شد')+' ✓')
  })
 }
+// Compare actual event dates across both countries, even if the list is
+// filtered. An application deadline or a municipal permit is not a shift.
+// No schedule, application or availability changes are made in this view.
+function calendarCheck(row){
+ const d=row?.data
+ if(!d||d.archived||d.opportunityType==='permit'||!validDay(d.date)||['declined','done'].includes(d.status))return ''
+ const at=callTime(),end=d.end||d.date
+ if(end<at.day||end<d.date||!validDay(end))return ''
+ const rank={confirmed:0,sent:1,apply:2,plan:3}
+ const events=[]
+ for(const other of [...opportunities(),...records('booking')]){
+   const x=other.data,booking=other.kind==='booking'
+   if(other.id===row.id||x.archived||x.opportunityType==='permit'||!Object.hasOwn(rank,x.status))continue
+   if(booking&&x.status!=='confirmed')continue
+   const last=x.end||x.date
+   if(!x.date||x.date>end||last<d.date||last<at.day||last<x.date||!validDay(x.date)||!validDay(last))continue
+   if(x.status==='plan'&&(!isOpening(x,at)||x.vendorFit!=='food_truck'))continue
+   if(x.status==='apply'&&!acceptsMarket(x,at))continue
+   events.push(other)
+ }
+ if(!events.length)return ''
+ events.sort(({data:a},{data:b})=>rank[a.status]-rank[b.status]||a.date.localeCompare(b.date))
+ const booked=events[0].data.status==='confirmed',short=events.slice(0,5)
+ const heading=booked?t('Sjekk vognplanen','Check truck schedule','برنامهٔ ماشین‌ها را بررسی کنید'):
+   t('Samme datoer','Overlapping dates','هم‌زمانی رویدادها')
+ const line=({kind,data:x})=>{
+   const confirmed=x.status==='confirmed'
+   const title=kind==='booking'?t('Privat booking','Private booking','رزرو خصوصی'):x.title
+   const label=confirmed?t('Bekreftet','Confirmed','تأیید شده'):x.status==='plan'?t('Åpen for søknader','Open call','پذیرش باز'):statusOf(x)
+   const truck=x.truck&&(confirmed||x.truck!=='both')?truckName(x.truck):''
+   return `<li><bdi>${esc(title)}</bdi>
+     <small><bdi>${when(x)}</bdi> · ${label}${truck?' · <bdi>'+esc(truck)+'</bdi>':''}</small></li>`
+ }
+ return `<details class="calendar-check${booked?' booked':''}">
+   <summary>${ic('calendar',18)}<span>${heading}</span><b>${shiftNumber(events.length)}</b>${ic('down',16)}</summary>
+   <ul>${short.map(line).join('')}</ul>
+   ${events.length>short.length?'<small>'+t('Viser de fem første.','Showing the first five.','پنج مورد اول نمایش داده شده است.')+'</small>':''}
+   <p>${t('Sjekk vogner, bemanning og reisetid før dere søker.','Check trucks, staffing and travel time before applying.','پیش از درخواست، ماشین‌ها، نیروی کار و زمان رفت‌وآمد را بررسی کنید.')}</p>
+ </details>`
+}
 function sharedFormNote(row){
  const data=row?.sharedForm
  if(!Number.isSafeInteger(data?.count)||data.count<2)return ''
@@ -773,6 +813,39 @@ function sharedFormNote(row){
      'Check whether one form can cover several events.',
      'بررسی کنید که آیا می‌شود چند رویداد را در یک فرم انتخاب کرد.')
  return `<div class="shared-form${data.started?' in-progress':''}"><b>${title}</b>${hint}</div>`
+}
+// Keep one close control and the current application state in reach
+// throughout a long event sheet, without covering links as staff scroll.
+function applicationSheet(content){
+ modal(content,'sheetbody market-sheet')
+ const badge=sheet.querySelector(':scope > .stage-label,:scope > h3,.market-view > .stage-label')
+ const exit=sheet.querySelector(':scope > .x')
+ if(!badge||!exit)return
+ const bar=document.createElement('div')
+ bar.className='application-head'
+ const focused=document.activeElement===exit
+ badge.before(bar)
+ bar.append(badge,exit)
+ if(focused)exit.focus({preventScroll:true})
+}
+function keepDraft(form){
+ const original=[form.elements.subject.value,form.elements.body.value]
+ const status=form.querySelector('.draft-discard')
+ const editing=status.querySelector('.continue-edit')
+ const save=form.querySelector('button:not([type=button])')
+ form.canDismiss=()=>{
+   if(save.disabled)return false
+   if(original[0]===form.elements.subject.value&&original[1]===form.elements.body.value)return true
+   status.hidden=false
+   editing.focus({preventScroll:true})
+   return false
+ }
+ status.querySelector('.discard-edit').onclick=()=>{if(!save.disabled)close()}
+ editing.onclick=()=>{
+   status.hidden=true
+   form.elements.body.focus()
+ }
+ form.oninput=()=>{status.hidden=true}
 }
 function marketDetails(id){
  const row=findMarket(id);if(!row)return
@@ -794,10 +867,11 @@ function marketDetails(id){
  const dst=d.apply||d.source,canApply=!!dst&&acceptsMarket(d)
  const applyLabel=d.apply?.startsWith('mailto:')?t('E-postapp','Mail app','ایمیل'):d.apply?w.myself:w.source
  const links=[[d.feeSource,w.fee],[d.dateSource,w.dates],[d.mapSource,t('Kartpunkt','Venue source','منبع موقعیت')]].map(([link,s])=>orgLink(link,s)).join('')
- modal(`<div class="market-view"><small class="stage-label">${statusOf(d)}${d.region?' · '+esc(d.region):''}</small>
+ applicationSheet(`<div class="market-view"><small class="stage-label">${statusOf(d)}${d.region?' · '+esc(d.region):''}</small>
   <h3 dir="auto">${esc(d.title)}</h3><p><bdi>${esc(d.location)}</bdi><br>${when(d)}</p>
   ${showPin?`<div class="venue-routes">${button('reportPin:'+id,ic('mapFold',17)+reportWords().pin,'soft-action')}${directions}</div>`:directions}
   ${point(d)&&reportFor(row)?'<small class="access-note">'+t('Kartpunktet viser arrangementsområdet. Avklar innkjøring med arrangøren.','The pin marks the event area. Confirm vehicle access with the organizer.','نشان، محوطهٔ رویداد را مشخص می‌کند. مسیر ورود خودرو را با برگزارکننده هماهنگ کنید.')+'</small>':''}
+  ${calendarCheck(row)}
   ${evidencePanel(row)}
   ${sharedFormNote(row)}
   ${reportSource(row)}
@@ -811,7 +885,7 @@ function marketDetails(id){
   <div class="atlas-sources">${links}</div>
   <div class="market-tools">${canRecordSubmission(row)?button('externalSubmission:'+id,ic('check',17)+externalLabel(),'soft-action external-mark'):''}${button('editMarket:'+id,ic('edit',17)+shiftWords().edit,'soft-action')}${row.suggested||canApply&&d.status==='apply'?'':button('letters:'+id,w.letters,'soft-action')}</div>
   ${canApply?`<div class="apply-actions">${orgLink(dst,applyLabel,'soft-action')}${d.status==='apply'?button('letters:'+id,t('Se utkast','Review drafts','بررسی پیش‌نویس‌ها'),'btn sun'):button('prepare:'+id,botIntro(row)?ic('edit',16)+t('Grok-utkast','Grok draft','پیش‌نویس Grok'):w.agent,'btn sun')}</div>`:''}
- </div>`,'sheetbody market-sheet')
+ </div>`)
 }
 
 
@@ -876,7 +950,7 @@ function companyProfile(next){
  const input=k=>field(names[k],k,({phone:'tel',email:'email',site:'url'})[k]||'text',data[k],k==='name','maxlength="160"')
  const forMarket=next&&findMarket(next)
  const detail=(label,html)=>`<details class="detail-fields" ${!forMarket||saved?'open':''}><summary>${label}</summary>${html}</details>`
- modal(`<h3>${w.profile}</h3>
+ applicationSheet(`<h3>${w.profile}</h3>
  ${forMarket?`<bdi>${esc(forMarket.data.title)}</bdi>${suggestion(forMarket)}
  <p class="source-note">${t('Fyll inn firmanavn for å lage et utkast. Du kan fullføre resten senere.','Enter the company name to draft. You can fill in the rest later.','برای تهیهٔ پیش‌نویس، نام شرکت را وارد کنید. بقیه را می‌توانید بعداً تکمیل کنید.')}</p>`:''}
  <form id="market-profile">
@@ -885,7 +959,7 @@ function companyProfile(next){
  ${detail(t('Kontakt og plassbehov','Contact, power and space','تماس، برق و فضا'),input('contact')+input('email')+input('phone')+input('site')+input('space')+input('power'))}
  ${detail(t('Bilder, dokumenter og presentasjon','Photos, documents and introduction','عکس، مدارک و معرفی'),`<p class="source-note">${t('Bare lenker som kan deles med arrangører. Én https-lenke per linje.','Use shareable links only. One HTTPS link per line.','فقط پیوندهایی را وارد کنید که قابل ارسال به برگزارکننده هستند. هر خط یک پیوند https.')}</p>
  ${['photos','certificates','notes'].map(k=>longField(names[k],k,data[k],2400)).join('')}`)}
- <div class="draft-save">${submitButton(forMarket?t('Lagre og fortsett','Save and continue','ذخیره و ادامه'):txtSave())}</div></form>`,'sheetbody market-sheet')
+ <div class="draft-save">${submitButton(forMarket?t('Lagre og fortsett','Save and continue','ذخیره و ادامه'):txtSave())}</div></form>`)
  $('#market-profile').addEventListener('invalid',e=>{const group=e.target.closest('details');if(group)group.open=true},true)
  formHandler('#market-profile',async data=>{
    await marketRpc('profileSave',{data,changed:saved?.changed})
@@ -970,9 +1044,10 @@ function prepareLetter(id){
  if(!acceptsMarket(d))return marketDetails(id)
  if(!c?.name)return companyProfile(id)
  const hasAI=desk.providers?.ai
- modal(`<h3>${t('Lag utkast','Prepare draft','تهیه پیش‌نویس')}</h3>
+ applicationSheet(`<h3>${t('Lag utkast','Prepare draft','تهیه پیش‌نویس')}</h3>
  <p><bdi>${esc(c.name)}</bdi> → <bdi>${esc(d.title)}</bdi></p>
  <p>${t('Se gjennom hele søknaden før du sender.','Review the full application before sending.','پیش از ارسال، کل درخواست را مرور کنید.')}</p>
+ ${calendarCheck(r)}
  ${sharedFormNote(r)}
  ${missingProfile(c)}
  ${button('profile:'+id,ic('user',17)+w.profile,'soft-action')}
@@ -980,7 +1055,7 @@ function prepareLetter(id){
  ${hasAI?`<p class="source-note">${t('Grok får firmaprofilen og markedets krav for dette utkastet.','Grok receives the company profile and organizer requirements for this draft.','برای تهیه پیش‌نویس، مشخصات شرکت و شرایط بازار به Grok فرستاده می‌شود.')}</p>
  ${button('makeLetter:'+id+':grok',t('Lag med Grok','Draft with Grok','تهیه با Grok'),'btn sun full')}`:''}
  ${button('makeLetter:'+id+':base',t('Bruk firmamal','Use company template','استفاده از الگوی شرکت'),'btn dark full')}
- ${!hasAI&&!botIntro(r)?`<p class="source-note">${t('Grok Bot kan lage utkast med «Utkast COCO». Lim inn forslaget på neste side.','Use “Utkast COCO” in Grok Bot and paste the result into the next screen.','در Grok Bot بنویسید «Utkast COCO» و متن پیشنهادی را در مرحله بعد وارد کنید.')}</p>`:''}`,'sheetbody market-sheet')
+ ${!hasAI&&!botIntro(r)?`<p class="source-note">${t('Grok Bot kan lage utkast med «Utkast COCO». Lim inn forslaget på neste side.','Use “Utkast COCO” in Grok Bot and paste the result into the next screen.','در Grok Bot بنویسید «Utkast COCO» و متن پیشنهادی را در مرحله بعد وارد کنید.')}</p>`:''}`)
 }
 async function createLetter(id,method,b){
  const row=findMarket(id);if(!row||b.disabled)return
@@ -1017,19 +1092,21 @@ function presentLetter(row,confirmed=false){
  const scene=`<span class="stage-label">${letterState(row.state)} · ${c.botReport?'Grok Bot':c.generated?'Grok':t('Firmamal','Company template','الگوی شرکت')} · ${c.language==='sv'?'SV':'NO'}</span><h3 dir="auto">${esc(c.market)}</h3>
  ${mail?`<p>${t('Til','To','به')} <bdi>${esc(c.recipient)}</bdi></p>`:''}`
  if(confirmed||!draft||readOnly){
-   modal(`${scene}
+   applicationSheet(`${scene}
    ${readOnly?`<p class="source-note">${t('Lagret utkast','Saved draft','پیش‌نویس ذخیره شده')} · ${currentMarket?statusOf(currentMarket.data):''}</p>`:''}
+   ${confirmed&&draft?calendarCheck(currentMarket):''}
    ${c.from&&mail?`<p>${t('Fra','From','از')} <bdi>${esc(c.from)}</bdi></p>`:''}
    <h4 dir="auto">${esc(c.subject)}</h4><p class="letter-body" dir="auto">${esc(c.body)}</p>
    ${letterFacts(c)}
    ${row.sent?'<p>'+new Date(row.sent).toLocaleString(locale())+'</p>':''}
    ${row.state==='unknown'?t('Sjekk e-postleverandøren. Ikke send igjen.','Check the email provider before another attempt.','پیش از ارسال دوباره، وضعیت ایمیل را بررسی کنید.'):''}
    ${usable?`<p class="source-note">${t('Sender én e-post. Ingen betaling eller automatisk godkjenning av vilkår.','Sends one email. No payment or automatic acceptance of terms.','فقط یک ایمیل فرستاده می‌شود. پرداخت یا پذیرش خودکار انجام نمی‌شود.')}</p>
-    ${button('deliverLetter:'+row.id,w.send,'btn sun full')+button('returnLetter',shiftWords().edit,'addmore')}`:''}`,'sheetbody market-sheet')
+    ${button('deliverLetter:'+row.id,w.send,'btn sun full')+button('returnLetter',shiftWords().edit,'addmore')}`:''}`)
    return
  }
- modal(`${scene}
+ applicationSheet(`${scene}
  ${c.enquiry?`<p class="source-note">${t('Forespørsel om matvognplass','Enquiry about food-truck space','استعلام دربارهٔ محل ماشین غذا')}</p>`:''}
+ ${calendarCheck(currentMarket)}
  ${sharedFormNote(currentMarket)}
  ${missingProfile(c.fields)}
  <form id="letter-editor">
@@ -1042,10 +1119,25 @@ function presentLetter(row,confirmed=false){
     ${Object.entries(c.fields).filter(([k,v])=>data[k]&&v).map(([k,v])=>button('copyAnswer:'+k,`<span><small>${data[k]}</small><bdi>${esc(v)}</bdi></span>${ic('copy',18)}`,'copy-line')).join('')}</details>`}
   ${letterFacts(c)}
   ${mail&&!usable&&!missingProfile(c.fields)?`<p class="source-note">${t('Bare eier kan sende fra en tilkoblet firmaadresse. Du kan kopiere utkastet.','Only the owner can send from a connected business address. You can copy the draft.','فقط مالک می‌تواند از ایمیل شرکت ارسال کند. می‌توانید متن را کپی کنید.')}</p>`:''}
-  <div class="draft-save">${submitButton(usable?t('Se gjennom før sending','Review before sending','بازبینی پیش از ارسال'):t('Lagre utkast','Save draft','ذخیره پیش‌نویس'))}</div>
- </form>`,'sheetbody market-sheet')
- formHandler('#letter-editor',async d=>{
-  const saved=await marketRpc('letterReview',{id:row.id,market:row.market,changed:row.changed,subject:d.subject,body:d.body})
+  <div class="draft-save">
+   <div class="draft-discard" hidden>
+    <b role="alert">${t('Endringene er ikke lagret','You have unsaved changes','تغییرات ذخیره نشده‌اند')}</b>
+    <div><button type="button" class="continue-edit">${t('Skriv videre','Keep editing','ادامهٔ ویرایش')}</button>
+    <button type="button" class="discard-edit">${t('Forkast endringer','Discard changes','لغو تغییرات')}</button></div>
+   </div>
+   ${submitButton(usable?t('Se gjennom før sending','Review before sending','بازبینی پیش از ارسال'):t('Lagre utkast','Save draft','ذخیره پیش‌نویس'))}
+  </div>
+ </form>`)
+ keepDraft($('#letter-editor'))
+ formHandler('#letter-editor',async(d,form)=>{
+  const status=form.querySelector('.draft-discard')
+  status.hidden=true
+  const fields=[form.elements.subject,form.elements.body]
+  for(const field of fields)field.readOnly=true
+  let saved
+  try{saved=await marketRpc('letterReview',{id:row.id,market:row.market,changed:row.changed,subject:d.subject,body:d.body})}
+  finally{for(const field of fields)field.readOnly=false}
+  if(!form.isConnected||!sheet.open)return
   if(usable)presentLetter(saved,true)
   else{close();say(t('Utkast lagret','Draft saved','پیش‌نویس ذخیره شد'))}
  })
