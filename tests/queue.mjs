@@ -142,7 +142,9 @@ for(const engine of [chromium,webkit]){
    await expectCount('1 foran deg')
    o.status=o.queue[2][1]=2
    await refresh()
-   await expectCount('Klar til henting')
+   await expectCount('Markert som klar')
+   assert.doesNotMatch(await p.innerText('.customer-line'),/til henting/i)
+   assert.match(await p.innerText('#show-pickup'),/Vis ordrenummer/)
    assert.equal(await p.locator('.line-position:visible').count(),0)
    assert.equal(await mine.innerText(),'D003')
    assert.ok(!await p.locator('.customer-line').getByText('foran deg',{exact:false}).count())
@@ -150,6 +152,7 @@ for(const engine of [chromium,webkit]){
    await p.click('#show-pickup')
    await p.waitForSelector('dialog.pickup-pass[open]')
    assert.equal(await p.innerText('.pass-face strong'),'D003')
+   assert.equal(await p.innerText('.pass-face p'),'Ingen mat utleveres')
    await p.waitForFunction(()=>{const r=document.querySelector('.pickup-pass').getBoundingClientRect();return r.width>=innerWidth-1&&r.height>=innerHeight-1&&Math.abs(r.y)<2})
    await shot('pass')
    // A staff undo returns this receipt to its original place.
@@ -199,6 +202,8 @@ for(const engine of [chromium,webkit]){
    assert.equal(await mine.innerText(),'#003')
    await p.click('#show-pickup')
    await p.waitForSelector('dialog.pickup-pass[open]')
+   assert.match(await p.innerText('#show-pickup'),/Vis hentenummer/)
+   assert.equal(await p.innerText('.pass-face p'),'Vis dette nummeret ved henting')
    offline=true
    await refresh()
    assert.equal(await p.locator('dialog.pickup-pass[open]').count(),0)

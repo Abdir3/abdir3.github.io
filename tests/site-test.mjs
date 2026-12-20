@@ -169,7 +169,7 @@ for(const engine of [chromium,webkit]){
    await wall.goto(base+'#display')
    await wall.waitForFunction(()=>document.body.textContent.includes('D001'))
    await p.waitForSelector('.orderpaper.done')
-   assert.equal(await p.innerText('.line-head [role=status]'),'Klar til henting')
+   assert.equal(await p.innerText('.line-head [role=status]'),'Markert som klar')
    assert.equal(await p.locator('.line-position:visible').count(),0)
    const receipt=await page()
    const href=f.messages[0].Body.split(' ').at(-1)

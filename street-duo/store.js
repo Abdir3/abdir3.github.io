@@ -759,7 +759,9 @@ const cashPaymentName=()=>t('Kontant','Cash','نقدی')
 // The method screen is local. Neither opening it nor changing the radio
 // selection starts an order. The history entry never holds contact details.
 let paymentDraft=null
-const noPickup=()=>t('Henting ikke tilgjengelig','Pickup unavailable','تحویل فعال نیست')
+// The D queue records real staff actions, but never promises a meal.
+const numberOnly=o=>!!(site.sandbox||o.siteTest||o.demo)
+const noPickup=()=>t('Ingen mat utleveres','No food pickup','غذا تحویل داده نمی‌شود')
 const paymentName=method=>method==='cash'?cashPaymentName():method==='vipps'?'Vipps':t('Kort','Card','کارت')
 function availableMethods(){
  const card=service.paymentMethods?.includes('stripe')??!!service.pk
@@ -1880,7 +1882,7 @@ function showLine(o,expanded){
  const compact=matchMedia('(max-width:760px),(max-height:760px) and (pointer:coarse)').matches
  const long=(info?.total??list.length)>6,expandable=long||compact&&list.length>1
  const open=expandable&&(expanded??(toggle.getAttribute('aria-expanded')==='true'))
- const stamp=JSON.stringify([mine,lang,open,compact,list,info])
+ const stamp=JSON.stringify([mine,o.status,numberOnly(o),lang,open,compact,list,info])
  queuePager(box,o,open)
  box.hidden=false
  if(box.lineStamp===stamp)return
@@ -1891,7 +1893,8 @@ function showLine(o,expanded){
  const readySize=info?info.total-info.waiting:ready.length
  const digits=n=>n.toLocaleString(locale())
  const count=digits(ahead),position=digits(ahead+1),total=digits(waitingSize)
- const main=done?t('Klar til henting','Ready for pickup','آمادهٔ تحویل'):
+ const readyTitle=t('Klar til henting','Ready for pickup','آمادهٔ تحویل')
+ const main=done?(numberOnly(o)?t('Markert som klar','Marked ready','آماده اعلام شد'):readyTitle):
    ahead===0?t('Ingen foran deg','No orders ahead','سفارش شما اول صف است'):
    t(count+' foran deg',count+(ahead===1?' order ahead':' orders ahead'),count+' سفارش جلوتر از شماست')
  const rank=done?'':t('Nr. '+position+' av '+total,position+' of '+total,position+' از '+total)
@@ -1910,7 +1913,7 @@ function showLine(o,expanded){
  const render=(group,isReady)=>{
    if(!open&&done===isReady&&info&&!group.some(([n])=>n===mine))group=[[mine,o.status]]
    if(!group.length)return ''
-   const title=isReady?t('Klar til henting','Ready for pickup','آمادهٔ تحویل'):t('I kø','In line','در صف')
+   const title=isReady?(numberOnly(o)?statusName(2):readyTitle):t('I kø','In line','در صف')
    const secondary=done!==isReady
    const short=long&&!open
    if(short&&secondary)return ''
@@ -1961,14 +1964,14 @@ function pickupTiming(o){
  if(Date.now()>=at)return t('Det tar litt lengre tid. Følg med her.','It’s taking a little longer. We’ll update this page.','آماده شدن سفارش کمی بیشتر طول می‌کشد. وضعیت را اینجا ببینید.')
  return t('Forventet klar','Estimated pickup','زمان تخمینی تحویل')+' · '+new Date(at).toLocaleTimeString(locale(),{hour:'2-digit',minute:'2-digit',timeZone:'Europe/Oslo'})
 }
-const passTitle=()=>t('Vis hentenummer','Show pickup number','نمایش شماره تحویل')
+const passTitle=o=>numberOnly(o)?t('Vis ordrenummer','Show order number','نمایش شماره سفارش'):
+ t('Vis hentenummer','Show pickup number','نمایش شماره تحویل')
 function dismissPass(){
  if(sheet.open&&sheet.classList.contains('pickup-pass'))close()
 }
 function presentPickup(o){
  if(active!=='order'||o.status!==2||!$('.orderpaper.done')||$('#pickup-gap')||!navigator.onLine)return
- const test=site.sandbox||o.siteTest||o.demo
- const message=test?noPickup():
+ const message=numberOnly(o)?noPickup():
   t('Vis dette nummeret ved henting','Show this number at pickup','این شماره را هنگام تحویل نشان دهید')
  modal(`<div class="pass-face"><p>${message}</p>
    <strong dir="ltr">${pickupCode(o)}</strong>
@@ -2078,7 +2081,7 @@ async function readTicket(){
  <div class="tickethead" role="status"><h2>${o.removed?t('Tatt ut av køen','Removed from queue','از صف خارج شد'):o.demo||o.siteTest?(o.status===0?t('Bestilling bekreftet!','Order confirmed!','سفارش تأیید شد!'):statusName(o.status)):ready?t('Maten er klar!','Ready for pickup!','غذا آماده است!'):o.status===0?t('Takk for bestillingen!','Thank you for ordering!','از سفارش شما متشکریم!'):statusName(o.status)}</h2><strong dir="ltr">${pickupCode(o)}</strong>
  <b>${esc(o.truckName)}</b>${o.location&&o.truckName!==o.location?`<p>${ic('pin',18)} ${esc(o.location)}</p>`:''}
  ${eta?`<p class="pickup-eta${o.kitchenStale?' outdated':''}">${esc(eta)}</p>`:''}
- ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle()}</button>`:''}</div>
+ ${ready?`<button id="show-pickup" type="button" aria-haspopup="dialog">${ic('expand',17)} ${passTitle(o)}</button>`:''}</div>
  ${o.removed?`<p class="pickup-note" role="status">${t('Vis nummeret til betjeningen før du bestiller på nytt.','Show your number to the staff before ordering again.','پیش از سفارش دوباره، شماره را به کارکنان نشان دهید.')}</p>`:''}
  ${pickupNote?'<p class="pickup-note">'+esc(pickupNote)+'</p>':''}
   <div class="ordersteps">${o.status>=3?'':[0,1,2].map(s=>`<span class="${s<=o.status?'reached':''}"${s===o.status?' aria-current="step"':''}>${ic(s<=o.status?'check':'clock',16)}${s?statusName(s):t('Mottatt','Received','دریافت شد')}</span>`).join('')}</div>
