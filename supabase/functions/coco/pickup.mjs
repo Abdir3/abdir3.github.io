@@ -1,14 +1,25 @@
-// Read the receipt and its truck's line from ONE database snapshot. The token
-// chooses the truck, never a caller-supplied truck or a guessable pickup number.
-// Only two integers per neighbour leave the database: pickup number and stage.
-export async function receiptWithQueue(query,token,{demo=false,siteTest=false,page}={}){
+// Both the public receipt and the SMS use this same truck, payment and
+// service-date policy. "mine" always comes from a trusted local SQL alias.
+function truckLine({demo=false,siteTest=false}){
   const orders=`select pickup_num as pickup,stage,paid as placed from coco.orders
       where truck=mine.truck and state='paid' and stage<3`
   const rehearsals=`select number as pickup,stage,created as placed from coco_demo.tickets
       where truck=mine.truck and stage<3 and created>now()-interval '24 hours'`
-  // During the switch to the public Stripe test, the kitchen can still finish
-  // pre-existing demo tickets. Never mix those into live food or sales.
-  const line=siteTest?orders+' union all '+rehearsals:demo?rehearsals:orders
+  return siteTest?orders+' union all '+rehearsals:demo?rehearsals:orders
+}
+
+// Count at claim time, including older preparing tickets and excluding
+// ready ones. Project only a count, even when the queue spans many pages.
+export function aheadForReceipt(siteTest){
+  return `(select count(*)::int from (${truckLine({siteTest})}) waiting
+    where waiting.stage<2 and (waiting.placed,waiting.pickup)<(mine.paid,mine.pickup_num))`
+}
+
+// Read the receipt and its truck's line from ONE database snapshot. The token
+// chooses the truck, never a caller-supplied truck or a guessable pickup number.
+// Only two integers per neighbour leave the database: pickup number and stage.
+export async function receiptWithQueue(query,token,{demo=false,siteTest=false,page}={}){
+  const line=truckLine({demo,siteTest})
   const source=demo?'coco_demo.tickets':'coco.orders'
   const mine=demo?'mine.number':'mine.pickup_num'
   const when=demo?'mine.created':'mine.paid'

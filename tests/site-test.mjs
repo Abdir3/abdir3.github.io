@@ -187,7 +187,7 @@ for(const engine of [chromium,webkit]){
    assert.equal(await p.innerText('.line-head [role=status]'),'Markert som klar')
    assert.equal(await p.locator('.line-position:visible').count(),0)
    const receipt=await page()
-   const href=f.messages[0].Body.split(' ').at(-1)
+   const href=f.messages[0].Body.split(/\s+/).at(-1)
    await receipt.goto(href)
    await receipt.waitForSelector('.orderpaper.done')
    assert.equal(await receipt.innerText('.tickethead strong'),'D001')

@@ -3,8 +3,9 @@ import {mobileNumber} from './service.mjs'
 import {settings,digest} from './test-settings.mjs'
 import {mtClient,mtConfigured} from './vipps-mt.mjs'
 import {testWalletDomain} from './google-pay.mjs'
-import {requireOK as ok} from './catalog.mjs'
+import {requireOK as ok,uuid} from './catalog.mjs'
 import {shopAddress} from './site.mjs'
+import {confirmationText} from './sms.mjs'
 
 const home='https://abdir3.github.io/street-duo/'
 const testOrders=/\bcoco\.(orders|outbox|events|pickup_counters|pickup|presence)\b/g
@@ -34,16 +35,13 @@ function testStorefront(value){
  }catch{return null}
 }
 
-function message(kind,number,token,snapshot,locale,custom){
+function message(kind,number,token,snapshot,locale,ahead,custom){
  const truck=snapshot.truckName.replace(/ê/g,'e').replace(/[^a-zA-Z0-9åÅæÆøØ -]/g,'').trim().slice(0,20)||'COCO'
  const ref=number.replace(/^#/,'D')
  const lead='COCO '+ref+' - '+truck
  const receipt=(custom&&snapshot.receiptHome===custom?custom:home)+'#receipt-'+token
  const en=locale==='en'||locale==='fa'
- if(kind==='receipt'){
-   const note=lead+(en?'. No charge. Track / stop SMS: ':'. Ingen trekk. Status / stopp SMS: ')+receipt
-   return note.length<=160?note:'COCO '+ref+' - Status / stopp SMS: '+receipt
- }
+ if(kind==='receipt')return confirmationText(ref,ahead,en,receipt)
  return lead+(en?'. Status: Ready. No food to collect.':'. Status: Klar. Ingen mat til henting.')
 }
 
@@ -64,16 +62,30 @@ export async function siteTest({raw,db:source,makeStripe,send=fetch,...options})
    try{return texts&&mobileNumber(phone)===phone&&(orderTexts||await digest(phone)===contact)}
    catch{return false}
  }
+ const custom=testStorefront(raw.COCO_TEST_SITE_URL)
+ const receiptPrefixes=[custom,home].filter(Boolean).map(root=>root+'#receipt-')
+ // Only the fixed confirmation and ready templates can use this test
+ // transport. Validate the exact confirmation including its first-party link.
+ function validBody(body){
+   if(!body||body.length>160)return false
+   if(/^COCO D\d+ - [a-zA-Z0-9åÅæÆøØ -]{1,20}\. Status: (?:Klar\. Ingen mat til henting|Ready\. No food to collect)\.$/.test(body))return true
+   const lines=body.split('\n'),link=lines.pop()
+   const prefix=receiptPrefixes.find(start=>link.startsWith(start))
+   if(!prefix||!uuid(link.slice(prefix.length)))return false
+   const ref=lines.join('\n').match(/\bD\d+\b/)?.[0]
+   const count=lines.at(-2)?.match(/^\d+/)?.[0]
+   if(!ref||!count||!Number.isSafeInteger(Number(count)))return false
+   return body===confirmationText(ref,Number(count),false,link)||body===confirmationText(ref,Number(count),true,link)
+ }
  const sendOrderMessage=async (url,request)=>{
    const data=request.body
    if(!await recipient(data.get('To')||'')||data.get('MessagingServiceSid')!==env.TWILIO_MESSAGING_SERVICE_SID||
-     !/^COCO D\d+ - [a-zA-Z0-9åÅæÆøØ .#:/-]+$/.test(data.get('Body')||'')||data.get('Body').length>160)
+     !validBody(data.get('Body')))
      return new Response(null,{status:403})
    return send(url,{...request,redirect:'error'})
  }
  const wallet=mtConfigured(raw)?mtClient(raw,options.walletTransport,options.clock):null
  const stripe=stripeOK?makeStripe(env.STRIPE_SECRET_KEY):null
- const custom=testStorefront(raw.COCO_TEST_SITE_URL)
  const profile={isolated:true,site:true,home,open:()=>stripeOK,recipient,
    domain:raw.COCO_TEST_GOOGLE_PAY==='off'?null:testWalletDomain(stripe,options.clock),
    wallet,walletEnabled:!!wallet&&raw.COCO_TEST_VIPPS_ENABLED==='true',

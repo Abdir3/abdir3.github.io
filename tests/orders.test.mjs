@@ -11,16 +11,26 @@ const id=()=>crypto.randomUUID()
 const owner='owner@example.invalid',manager='manager@example.invalid'
 test('live pickup messages match the language, truck and pickup point without leaking order details',()=>{
  const home='https://coco.invalid/street-duo/'
- const draft={token:id(),pickup_num:40000,snapshot:{truckName:'COCO Taco',location:'Torget\nOslo',
+ const draft={token:id(),pickup_num:40000,ahead:3,snapshot:{truckName:'COCO\nTaco',location:'Torget\nOslo',
     items:[{note:'Private note'}]},guest:'Private name'}
- for(const [locale,accepted,ready] of [['nb','mottatt','klar for henting'],['en','received','ready for pickup'],['fa','ثبت شد','آمادهٔ تحویل']]){
+ for(const [locale,accepted,ahead,next,ready] of [
+   ['nb','Bestilling bekreftet!','3 foran deg.','SMS når maten er klar.','klar for henting'],
+   ['en','Order confirmed!','3 orders ahead.','ready.','ready for pickup'],
+   ['fa','سفارش شما تأیید شد!','۳ سفارش جلوتر از شماست.','دوباره پیامک','آمادهٔ تحویل']
+ ]){
    const sent=orderMessage({...draft,locale,kind:'receipt'},home)
    const done=orderMessage({...draft,locale,kind:'ready'},home)
-   assert.ok(sent.includes(accepted)&&sent.endsWith(home+'#receipt-'+draft.token))
+   const parts=sent.split('\n')
+   assert.equal(parts.length,5)
+   assert.equal(parts[0],accepted)
+   assert.equal(parts[2],ahead)
+   assert.ok(parts[3].includes(next))
+   assert.equal(parts[4],home+'#receipt-'+draft.token)
+   assert.doesNotMatch(done,/\n/)
    assert.ok(done.includes(ready)&&done.includes('Torget Oslo')&&!done.includes(draft.token))
    for(const msg of [sent,done]){
      assert.ok(msg.includes('#40000')&&msg.includes('COCO Taco'))
-     assert.doesNotMatch(msg,/Private|[\r\n]/)
+     assert.doesNotMatch(msg,/Private|\r/)
    }
    if(locale!=='fa')assert.ok(sent.length<=160&&done.length<=160)
  }

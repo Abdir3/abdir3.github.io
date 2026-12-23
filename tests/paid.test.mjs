@@ -35,6 +35,7 @@ test('Customers with the same pickup number receive only their own texts, even a
  for(const p of people){
    const m=backend.messages.find(s=>s.Body.endsWith(p.token))
    assert.ok(m&&m.To===p.to&&m.Body.includes(p.title))
+   assert.equal(m.Body.split('\n')[2],(p===people[2]?1:0)+' foran deg.')
    assert.ok(!JSON.stringify(q).includes(p.to))
    if(p.optOut)await backend.command('noSMS',{token:p.token})
  }

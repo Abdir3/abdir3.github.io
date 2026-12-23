@@ -144,7 +144,7 @@ for(const [engine,name] of [[chromium,'Pixel 7'],[webkit,'iPhone 13']]){
     await p.waitForSelector('.tickethead strong')
     assert.equal(await p.innerText('.tickethead strong'),'D001')
     assert.equal(f.messages.length,1)
-    const href=f.messages[0].Body.split(' ').at(-1)
+    const href=f.messages[0].Body.split(/\s+/).at(-1)
     assert.ok(href.startsWith(storefront+'#receipt-'))
     const receipt=await tab()
     await receipt.goto(href)

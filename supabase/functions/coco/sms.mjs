@@ -1,34 +1,66 @@
 import {requireOK as ok,uuid} from './catalog.mjs'
+import {aheadForReceipt} from './pickup.mjs'
 
 // One logical job per (paid order, notification kind). Only an explicit
 // non-acceptance can be retried without risking a duplicate handset message.
 const code=o=>'#'+String(o.pickup_num).padStart(3,'0')
-// This is the sales template. The private sandbox and public test site
-// supply their own clearly labelled messages and never use a live locale
-// template. Only trusted truck details may appear in the message.
+
+// The full private receipt URL is never shortened. Use briefer phrasing
+// for long pickup numbers, queue counts and the older storefront address.
+export function confirmationText(ref,ahead,en,link,truck=''){
+  const id=truck?ref+(en?' at ':' hos ')+truck:ref
+  const heading=en?'Order confirmed!':'Bestillingen er bekreftet!'
+  const order=(en?'Order number: ':'Ordrenummer: ')+id
+  const line=en?ahead+(ahead===1?' order ahead.':' orders ahead.'):ahead+' foran deg.'
+  const next=en?"We'll text you when your food is ready.":'Du får en ny SMS når maten er klar.'
+  const short=en?'New text when your food is ready.':'Du får ny SMS når maten er klar.'
+  const compact=en?'Another SMS when ready.':'Ny SMS når maten er klar.'
+  const shortHeading=en?heading:'Bestilling bekreftet!'
+  const shortId=truck?id:(en?'Order: ':'Ordrenr. ')+ref
+  const choices=[
+    [heading,order,line,next],
+    [heading,order,line,short],
+    [heading,order,line,compact],
+    [heading,shortId,line,compact],
+    [shortHeading,order,line,compact],
+    [shortHeading,shortId,line,compact],
+    [shortHeading,shortId,ahead+(en?' ahead.':' foran.'),compact]
+  ]
+  for(const parts of choices){
+    const body=[...parts,link].join('\n')
+    if(body.length<=160)return body
+  }
+  // Leave room for a 65-character alternate storefront plus the full token.
+  return [en?'Order confirmed':'Ordre bekreftet!',id,ahead+(en?' ahead':' foran'),en?'SMS when ready':'SMS når klar',link].join('\n')
+}
+
+// Sales include the truck. Public D receipts and the private rehearsal
+// each use their own number, destination and transport restrictions.
 export function orderMessage(o,home){
   const label=s=>s.replace(/[\r\n]+/g,' ').trim()
   const ref=code(o),truck=label(o.snapshot.truckName)
-  const url=home+'#receipt-'+o.token
+  if(o.kind==='receipt'){
+    const url=home+'#receipt-'+o.token
+    if(o.locale==='fa')return [
+      'سفارش شما تأیید شد!',
+      'شماره سفارش: \u2066'+ref+'\u2069 در \u2066'+truck+'\u2069',
+      o.ahead.toLocaleString('fa-IR',{useGrouping:false})+' سفارش جلوتر از شماست.',
+      'وقتی غذا آماده شد، دوباره پیامک می‌فرستیم.',url
+    ].join('\n')
+    return confirmationText(ref,o.ahead,o.locale==='en',url,truck)
+  }
   const location=label(o.snapshot.location||'')
   const at=location&&location!==truck?' - '+location:''
-  const received=o.kind==='receipt'
-  if(o.locale==='en')return received
-    ?'Order '+ref+' at '+truck+' received. Track or stop texts: '+url
-    :ref+' is ready for pickup at '+truck+at
-  if(o.locale==='fa')return received
-    ?'سفارش \u2066'+ref+'\u2069 در \u2066'+truck+'\u2069 ثبت شد. پیگیری یا لغو پیامک: '+url
-    :'سفارش \u2066'+ref+'\u2069 در \u2066'+truck+'\u2069 آمادهٔ تحویل است.'+at
-  return received
-    ?'Bestilling '+ref+' hos '+truck+' er mottatt. Status / stopp SMS: '+url
-    :ref+' er klar for henting hos '+truck+at
+  if(o.locale==='en')return ref+' is ready for pickup at '+truck+at
+  if(o.locale==='fa')return 'سفارش \u2066'+ref+'\u2069 در \u2066'+truck+'\u2069 آمادهٔ تحویل است.'+at
+  return ref+' er klar for henting hos '+truck+at
 }
-export function messages({db,env,send=fetch,home,formatTest}){
+export function messages({db,env,send=fetch,home,siteTest=false,formatTest}){
   const {TWILIO_ACCOUNT_SID:account,TWILIO_MESSAGING_SERVICE_SID:service,TWILIO_KEY:key,TWILIO_SECRET:secret,TWILIO_AUTH_TOKEN:auth,TWILIO_CALLBACK:url,SMS_SUPPORT:support}=env
   const enabled=!!(home&&account&&service&&key&&secret&&auth&&url&&support&&env.SMS_ENABLED==='true')
   const statusURL=id=>url+'?job='+id
   async function deliver(o){
-    const text=formatTest?formatTest(o.kind,code(o),o.token,o.snapshot,o.locale):orderMessage(o,home)
+    const text=formatTest?formatTest(o.kind,code(o),o.token,o.snapshot,o.locale,o.ahead):orderMessage(o,home)
     let state='unknown',sid=null,reason='no_response',delay=0
     try{
       const r=await send('https://api.twilio.com/2010-04-01/Accounts/'+account+'/Messages.json',{
@@ -64,8 +96,9 @@ export function messages({db,env,send=fetch,home,formatTest}){
         order by b.due limit 12 for update of b skip locked
       )
       update coco.outbox b set state='sending',claimed_at=now(),attempts=attempts+1
-      from coco.orders o,pending p where b.delivery_id=p.delivery_id and o.num=b.num and b.state='queued'
-      returning b.delivery_id,b.kind,b.attempts,o.token,o.pickup_num,o.snapshot,o.contact,o.locale`)
+      from coco.orders mine,pending p where b.delivery_id=p.delivery_id and mine.num=b.num and b.state='queued'
+      returning b.delivery_id,b.kind,b.attempts,mine.token,mine.pickup_num,mine.snapshot,mine.contact,mine.locale,
+        case when b.kind='receipt' and mine.stage<2 then ${aheadForReceipt(siteTest)} else 0 end as ahead`)
     const results=await Promise.allSettled(jobs.map(deliver))
     if(results.some(r=>r.status==='rejected'))console.warn('COCO SMS job storage failure')
   }

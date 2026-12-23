@@ -8,7 +8,7 @@ const random=()=>randomBytes(16).toString('hex')
 const marker='COCO_TEST_'
 const identity=async token=>token==='staff'?'staff@example.invalid':token==='boss'?'boss@example.invalid':null
 
-export async function privateFixture({site=false}={}){
+export async function privateFixture({site=false,defer,siteUrl}={}){
  const contact='+4790000000',merchant='acct_'+random()
  const f=await providers({env:{STRIPE_ACCOUNT:merchant}})
  const values={
@@ -19,6 +19,7 @@ export async function privateFixture({site=false}={}){
  }
  const raw={...Object.fromEntries(Object.entries(values).map(([k,v])=>[marker+k,v])),
    ...(site?{COCO_SITE_TEST:'enabled',COCO_SITE_SMS:'orders',COCO_TEST_WINDOW_UNTIL:'',SITE_ORIGIN:'https://abdir3.github.io'}:{}),
+   ...(site&&siteUrl?{COCO_TEST_SITE_URL:siteUrl}:{}),
    SUPABASE_URL:'https://test.invalid',
    OWNER_EMAIL:'boss@example.invalid',GOOGLE_ENABLED:'true'}
  const base=raw.SUPABASE_URL+'/functions/v1/coco-sandbox'
@@ -54,7 +55,7 @@ export async function privateFixture({site=false}={}){
    connectionReads.push('sender')
    return Response.json({alpha_senders:[sender]})
  }
- const make=(rawValues=raw,clock=Date.now)=>sandbox({raw:rawValues,db:f.db,makeStripe:()=>f.stripe,identity,send,read,clock})
+ const make=(rawValues=raw,clock=Date.now)=>sandbox({raw:rawValues,db:f.db,makeStripe:()=>f.stripe,identity,defer,send,read,clock})
  const instance=await make()
  const confirmations=new Set()
  f.stripe.paymentIntents.confirm=async(id,data,opts)=>{
@@ -66,7 +67,7 @@ export async function privateFixture({site=false}={}){
    confirmations.add(id)
    return pi
  }
- const build=async(rawOverride={},walletTransport)=>siteTest({raw:{...raw,...rawOverride},db:f.db,makeStripe:()=>f.stripe,identity,send,walletTransport})
+ const build=async(rawOverride={},walletTransport)=>siteTest({raw:{...raw,...rawOverride},db:f.db,makeStripe:()=>f.stripe,identity,defer,send,walletTransport})
  const shop=site?await build():instance
  const api=(action,p={},token='boss',service=shop)=>service.respond(new Request(site?base.replace('-sandbox',''):base,{method:'POST',
     headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({action,p})}))

@@ -106,7 +106,7 @@ export function service({db,env,stripe,send,identity,marketTransport,readPlaces,
     if(siteTest)return true
     return !!(await q("select truck from coco.presence where truck=$1 and seen>now()-interval '75 seconds'",[id]))[0]
   }
-  const sms=messages({db,env,send,home:address,formatTest:testProfile?.formatMessage})
+  const sms=messages({db,env,send,home:address,siteTest,formatTest:testProfile?.formatMessage})
   const cash=cashDesk({db,store,price,siteTest,enabled:cashEnabled,clock,ticket})
   const research=markets({db,env,store,request:marketTransport})
   const pay=payments({db,env,stripe,online:stripeOnline,get,store,connected,clock,windowOpen:testProfile?.open,siteTest,price,googlePay})
